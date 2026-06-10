@@ -119,6 +119,13 @@ t('mergeSave v2: filters corrupt items, wrong-slot equips, junk quests', () => {
   assert(!r.quests.active.k1 && r.quests.active.a1.p === 5);
   assert(r.quests.done.length === 1, 'done dedupe/filter failed: ' + JSON.stringify(r.quests.done));
 });
+t('mergeSave clamps squad size to 1-4 and defaults to solo', () => {
+  assert(defaultSave().settings.party === 1);
+  assert(mergeSave({ settings: { party: 3 } }).settings.party === 3);
+  assert(mergeSave({ settings: { party: 99 } }).settings.party === 4);
+  assert(mergeSave({ settings: { party: -2 } }).settings.party === 1);
+  assert(mergeSave({ settings: { party: 'four' } }).settings.party === 1);
+});
 t('mergeSave migrates a v1 save, preserving cores/meta/stats', () => {
   const v1 = { v: 1, cores: 321, meta: { vit: 2 }, stats: { best: 100, kills: 50, runs: 3, wins: 1 },
     settings: { sound: false } };

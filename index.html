@@ -63,8 +63,16 @@
     font-size:12px;letter-spacing:.3em;color:#a8b8e8;}
   #topbar{position:fixed;top:26px;left:0;right:0;display:flex;align-items:center;
     justify-content:space-between;padding:0 26px;}
+  #hpcol{width:230px;}
   #hpwrap{width:230px;height:18px;background:rgba(20,8,16,.8);border:1px solid rgba(255,59,107,.5);
     border-radius:3px;position:relative;overflow:hidden;}
+  .pbar{position:relative;width:160px;height:15px;border:1px solid;border-radius:3px;
+    margin-bottom:5px;background:rgba(10,12,26,.85);overflow:hidden;}
+  .pfill{height:100%;transition:width .15s;}
+  .plabel{position:absolute;left:5px;top:0;font-size:9px;line-height:15px;
+    letter-spacing:.2em;font-weight:700;text-shadow:0 0 4px #000;}
+  #draftWho{font-size:15px;font-weight:700;letter-spacing:.45em;
+    text-shadow:0 0 14px currentColor;}
   #hpbar{height:100%;width:100%;background:linear-gradient(90deg,#ff3b6b,#ff7a5d);
     box-shadow:0 0 14px rgba(255,59,107,.8);transition:width .15s;}
   #hptext{position:absolute;inset:0;font-size:11px;letter-spacing:.15em;line-height:18px;
@@ -190,7 +198,7 @@
   <div id="xpwrap"><div id="xpbar"></div></div>
   <div id="lvltext">LV 1</div>
   <div id="topbar">
-    <div id="hpwrap"><div id="hpbar"></div><span id="hptext">100</span></div>
+    <div id="hpcol"><div id="hpwrap"><div id="hpbar"></div><span id="hptext">100</span></div><div id="partyBars"></div></div>
     <div id="timer">0:00</div>
     <div id="killwrap">✕ <span id="kills">0</span></div>
   </div>
@@ -202,12 +210,14 @@
   <p class="tag">survive the breach</p>
   <div class="menubtns">
     <button id="btnStart" class="big">⟶ Jack In</button>
+    <button id="btnParty">Squad · Solo</button>
     <button id="btnShop">⬡ Armory · <span class="cores" id="coreCount">0</span></button>
     <button id="btnMute">Sound · On</button>
   </div>
   <p id="menuStats" class="dim"></p>
   <p class="dim">Walk the strip · take faction work · gear up · dive the rift gates · seal the rift</p>
   <p class="dim">WASD move · E interact · I inventory · J journal · weapons fire automatically in dives</p>
+  <p class="dim">Co-op dives: P1 WASD · P2 arrows · P3/P4 gamepads — the squad jacks in at rift gates, down pilots can be revived</p>
 </div>
 
 <div id="shop" class="screen panelbg">
@@ -219,6 +229,7 @@
 
 <div id="levelup" class="screen dimbg">
   <h2>SYSTEM UPGRADE</h2>
+  <div id="draftWho"></div>
   <p class="dim">choose one — [1] [2] [3]</p>
   <div id="cards"></div>
   <button id="btnReroll">⟳ Reroll (<span id="rerolls">0</span>)</button>
@@ -311,7 +322,7 @@ function sanitizeItem(raw){
   const uid=(typeof raw.uid==='number'&&isFinite(raw.uid))?Math.floor(raw.uid):0;
   return {uid,name:raw.name,slot:raw.slot,rarity:raw.rarity,mods,price};
 }
-function defaultSave(){return {v:2,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0},settings:{sound:true},
+function defaultSave(){return {v:2,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0},settings:{sound:true,party:1},
   citySeed:0,uidc:1,rep:{kessler:0,aurora:0,forge:0},
   inventory:[],equip:{augment:null,shell:null,chip:null},
   quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}}};}
@@ -327,8 +338,11 @@ function mergeSave(raw){
     const v=raw.stats[k];
     if(typeof v==='number'&&isFinite(v)&&v>=0)s.stats[k]=v;
   }
-  if(raw.settings&&typeof raw.settings==='object'&&typeof raw.settings.sound==='boolean')
-    s.settings.sound=raw.settings.sound;
+  if(raw.settings&&typeof raw.settings==='object'){
+    if(typeof raw.settings.sound==='boolean')s.settings.sound=raw.settings.sound;
+    const pv=raw.settings.party;
+    if(typeof pv==='number'&&isFinite(pv))s.settings.party=clamp(Math.floor(pv),1,4);
+  }
   if(typeof raw.citySeed==='number'&&isFinite(raw.citySeed))s.citySeed=Math.max(0,Math.floor(raw.citySeed));
   if(typeof raw.uidc==='number'&&isFinite(raw.uidc))s.uidc=Math.max(1,Math.floor(raw.uidc));
   if(raw.rep&&typeof raw.rep==='object')for(const k of FACTION_IDS){
@@ -801,26 +815,90 @@ let run=null;
 let menuT=0;
 let lastPickupSfx=0;
 
+const PLAYER_COLORS=['#3df2ff','#ffe14d','#ff7ad9','#7dff8a'];
+const PLAYER_KEYS=[
+  {up:'w',down:'s',left:'a',right:'d'},
+  {up:'arrowup',down:'arrowdown',left:'arrowleft',right:'arrowright'},
+  {pad:0},
+  {pad:1},
+];
+function newPlayer(i,maxhp,party){
+  return {i,color:PLAYER_COLORS[i],
+    x:party>1?(i%2)*70-35:0,y:party>1?Math.floor(i/2)*70-35:0,
+    vx:0,vy:0,r:12,hp:maxhp,maxhp,inv:0,aim:0,
+    down:false,reviveT:0,
+    weapons:[{id:'blaster',lvl:1,cd:0,phase:0}],passives:{}};
+}
 function newRun(){
+  const party=clamp(SAVE.settings.party||1,1,4);
   const maxhp=100+20*(SAVE.meta.vit||0)+Math.round(itemStat('hp'));
+  const players=[];
+  for(let i=0;i<party;i++)players.push(newPlayer(i,maxhp,party));
   return {
     t:0,kills:0,bossKills:0,xp:0,lvl:1,xpNext:xpForLevel(1),pending:0,
     district:null,salvage:[],
     rerolls:SAVE.meta.reroll||0,choices:[],
-    p:{x:0,y:0,vx:0,vy:0,r:12,hp:maxhp,maxhp,inv:0,aim:0},
-    weapons:[{id:'blaster',lvl:1,cd:0,phase:0}],
-    passives:{},
+    party,players,draftIdx:-1,draftPl:null,
+    /* aliases so single-player code paths keep reading run.p / run.weapons */
+    get p(){return this.players[0];},
+    get weapons(){return this.players[0].weapons;},
+    get passives(){return this.players[0].passives;},
     enemies:[],bullets:[],ebullets:[],gems:[],hearts:[],
     parts:[],texts:[],fx:[],rings:[],
     spawnAcc:0,bossIdx:0,boss:null,shake:0,flash:0,
   };
 }
-function dmgMult(){return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(run.passives.power||0))*(1+itemStat('dmg')/100);}
-function cdMult(){return 1/((1+0.1*(run.passives.haste||0))*(1+itemStat('cdr')/100));}
-function moveSpeed(){return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(run.passives.boots||0)+itemStat('spd')/100);}
-function pickupR(){return 72*(1+0.3*(SAVE.meta.mag||0)+0.35*(run.passives.magnet||0)+itemStat('mag')/100);}
-function regenRate(){return 0.6*(SAVE.meta.regen||0)+1*(run.passives.regen||0)+itemStat('regen');}
+function partyMul(k){return 1+k*(((run&&run.party)||1)-1);}
+function dmgMult(pl){pl=pl||run.p;return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(pl.passives.power||0))*(1+itemStat('dmg')/100);}
+function cdMult(pl){pl=pl||run.p;return 1/((1+0.1*(pl.passives.haste||0))*(1+itemStat('cdr')/100));}
+function moveSpeed(pl){pl=pl||run.p;return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(pl.passives.boots||0)+itemStat('spd')/100);}
+function pickupR(pl){pl=pl||run.p;return 72*(1+0.3*(SAVE.meta.mag||0)+0.35*(pl.passives.magnet||0)+itemStat('mag')/100);}
+function regenRate(pl){pl=pl||run.p;return 0.6*(SAVE.meta.regen||0)+1*(pl.passives.regen||0)+itemStat('regen');}
 function armorVal(){return (SAVE.meta.armor||0)+itemStat('armor');}
+function nearestPlayer(x,y){
+  let best=null,bd=Infinity;
+  for(const pl of run.players){
+    if(pl.down)continue;
+    const d=dist2(x,y,pl.x,pl.y);
+    if(d<bd){bd=d;best=pl;}
+  }
+  return best;
+}
+function camCenter(){
+  let n=0,x=0,y=0;
+  for(const pl of run.players){if(pl.down)continue;x+=pl.x;y+=pl.y;n++;}
+  if(!n)for(const pl of run.players){x+=pl.x;y+=pl.y;n++;}
+  return {x:x/n,y:y/n};
+}
+function playerInput(pl,pads){
+  let mx=0,my=0;
+  const map=PLAYER_KEYS[pl.i];
+  if(map.pad!=null){
+    const gp=pads[map.pad];
+    if(gp&&gp.axes){
+      const ax=gp.axes[0]||0,ay=gp.axes[1]||0;
+      if(Math.abs(ax)>0.25)mx=ax;
+      if(Math.abs(ay)>0.25)my=ay;
+      const b=gp.buttons||[];
+      if(b[12]&&b[12].pressed)my=-1;
+      if(b[13]&&b[13].pressed)my=1;
+      if(b[14]&&b[14].pressed)mx=-1;
+      if(b[15]&&b[15].pressed)mx=1;
+    }
+  } else {
+    if(keys[map.up])my-=1;
+    if(keys[map.down])my+=1;
+    if(keys[map.left])mx-=1;
+    if(keys[map.right])mx+=1;
+    if(pl.i===0&&run.party===1){
+      if(keys['arrowup'])my-=1;
+      if(keys['arrowdown'])my+=1;
+      if(keys['arrowleft'])mx-=1;
+      if(keys['arrowright'])mx+=1;
+    }
+  }
+  return {mx,my};
+}
 
 /* ---------- helpers on entities ---------- */
 function nearestEnemy(x,y,maxd,excl){
@@ -880,13 +958,13 @@ function hpScale(t){return 1+(t/60)*0.45+Math.pow(t/300,2)*0.8;}
 function spawnEnemy(type,fx,fy){
   if(run.enemies.length>330)return null;
   const d=ENEMY_TYPES[type];if(!d)return null;
-  const p=run.p;
+  const c=camCenter();
   let x=fx,y=fy;
   if(x==null){
     const a=rand(0,Math.PI*2),r=Math.hypot(W,H)/2+90;
-    x=p.x+Math.cos(a)*r;y=p.y+Math.sin(a)*r;
+    x=c.x+Math.cos(a)*r;y=c.y+Math.sin(a)*r;
   }
-  const sc=hpScale(run.t)*((run.district&&run.district.mod.hp)||1);
+  const sc=hpScale(run.t)*((run.district&&run.district.mod.hp)||1)*partyMul(0.3);
   const elite=fx==null&&run.t>120&&Math.random()<Math.min(0.16,(run.t-120)/2400);
   const e={
     type,x,y,vx:0,vy:0,
@@ -902,28 +980,28 @@ function spawnEnemy(type,fx,fy){
   return e;
 }
 function spawnBoss(def){
-  const p=run.p,a=rand(0,Math.PI*2),r=Math.hypot(W,H)/2+120;
+  const c=camCenter(),a=rand(0,Math.PI*2),r=Math.hypot(W,H)/2+120;
+  const bhp=def.hp*partyMul(0.5);
   const e={
     type:'boss',boss:true,name:def.name,acts:def.acts,actI:0,actT:2,
-    x:p.x+Math.cos(a)*r,y:p.y+Math.sin(a)*r,vx:0,vy:0,
-    r:def.r,hp:def.hp,maxhp:def.hp,spd:def.spd,dmg:def.dmg,xp:30,
+    x:c.x+Math.cos(a)*r,y:c.y+Math.sin(a)*r,vx:0,vy:0,
+    r:def.r,hp:bhp,maxhp:bhp,spd:def.spd,dmg:def.dmg,xp:30,
     color:def.color,sides:8,flash:0,orbT:0,rot:0,chargeT:0,
   };
   run.enemies.push(e);run.boss=e;
   run.shake=Math.min(16,run.shake+10);
-  addText(p.x,p.y-120,'⚠ '+def.name+' ⚠',def.color,24);
+  addText(c.x,c.y-120,'⚠ '+def.name+' ⚠',def.color,24);
   SFX.boss();
   return e;
 }
 
 /* ---------- weapons ---------- */
-function fireWeapons(dt){
-  const p=run.p;
-  for(const w of run.weapons){
-    if(w.id==='orbit'){updateOrbit(w,dt);continue;}
+function fireWeaponsFor(p,dt){
+  for(const w of p.weapons){
+    if(w.id==='orbit'){updateOrbit(p,w,dt);continue;}
     w.cd-=dt;
     if(w.cd>0)continue;
-    const lvl=w.lvl,M=dmgMult();
+    const lvl=w.lvl,M=dmgMult(p);
     if(w.id==='blaster'){
       const t=nearestEnemy(p.x,p.y,560);
       if(!t){w.cd=0.12;continue;}
@@ -934,7 +1012,7 @@ function fireWeapons(dt){
         run.bullets.push({x:p.x,y:p.y,vx:Math.cos(a)*580,vy:Math.sin(a)*580,
           dmg:(8+3.5*lvl)*M,r:4,life:1.15,pierce:lvl>=5?1:0,color:WEAPONS.blaster.color});
       }
-      w.cd=0.52*Math.pow(0.87,lvl-1)*cdMult();
+      w.cd=0.52*Math.pow(0.87,lvl-1)*cdMult(p);
       SFX.shoot();
     }
     else if(w.id==='bolt'){
@@ -948,12 +1026,12 @@ function fireWeapons(dt){
         cur=nearestEnemy(cur.x,cur.y,250,hit);
       }
       run.fx.push({type:'bolt',pts,t:0.22,color:WEAPONS.bolt.color});
-      w.cd=(2.4-0.16*lvl)*cdMult();
+      w.cd=(2.4-0.16*lvl)*cdMult(p);
     }
     else if(w.id==='nova'){
       run.rings.push({x:p.x,y:p.y,r:10,maxR:135+38*lvl,spd:430,
         dmg:(16+8*lvl)*M,hit:new Set(),color:WEAPONS.nova.color});
-      w.cd=(4.4-0.3*lvl)*cdMult();
+      w.cd=(4.4-0.3*lvl)*cdMult(p);
       run.shake=Math.min(10,run.shake+2);
       SFX.nova();
     }
@@ -967,7 +1045,7 @@ function fireWeapons(dt){
         if(!e.dead&&segDist(e.x,e.y,p.x,p.y,x2,y2)<width+e.r)damageEnemy(e,dmg);
       run.fx.push({type:'beam',x1:p.x,y1:p.y,x2,y2,t:0.18,color:WEAPONS.rail.color,w:width});
       run.shake=Math.min(10,run.shake+3);
-      w.cd=(3.1-0.2*lvl)*cdMult();
+      w.cd=(3.1-0.2*lvl)*cdMult(p);
     }
     else if(w.id==='seeker'){
       const n=1+Math.floor(lvl/2);
@@ -977,14 +1055,14 @@ function fireWeapons(dt){
           dmg:(18+8*lvl)*M,r:5,life:3.2,pierce:0,seeker:true,aoe:62,
           color:WEAPONS.seeker.color,target:null});
       }
-      w.cd=(1.9-0.13*lvl)*cdMult();
+      w.cd=(1.9-0.13*lvl)*cdMult(p);
     }
   }
 }
-function updateOrbit(w,dt){
-  const p=run.p,lvl=w.lvl;
+function updateOrbit(p,w,dt){
+  const lvl=w.lvl;
   w.phase+=dt*(2.1+0.15*lvl);
-  const n=1+lvl,radius=70+7*lvl,dmg=(10+4.5*lvl)*dmgMult();
+  const n=1+lvl,radius=70+7*lvl,dmg=(10+4.5*lvl)*dmgMult(p);
   w.blades=[];
   for(let i=0;i<n;i++){
     const a=w.phase+i*Math.PI*2/n;
@@ -1004,29 +1082,48 @@ function updateOrbit(w,dt){
 /* ---------- update ---------- */
 function update(dt){
   if(state!=='run'||!run)return;
-  const p=run.p;
   run.t+=dt;
+  const pads=(typeof navigator!=='undefined'&&navigator.getGamepads)?(navigator.getGamepads()||[]):[];
 
-  /* player movement */
-  let mx=0,my=0;
-  if(keys['w']||keys['arrowup'])my-=1;
-  if(keys['s']||keys['arrowdown'])my+=1;
-  if(keys['a']||keys['arrowleft'])mx-=1;
-  if(keys['d']||keys['arrowright'])mx+=1;
-  if(mx||my){
-    const l=Math.hypot(mx,my);
-    p.vx=mx/l*moveSpeed();p.vy=my/l*moveSpeed();
-    p.aim=Math.atan2(p.vy,p.vx);
-    if(run.parts.length<520&&Math.random()<0.6)
-      run.parts.push({x:p.x-Math.cos(p.aim)*14,y:p.y-Math.sin(p.aim)*14,
-        vx:-p.vx*0.18+rand(-25,25),vy:-p.vy*0.18+rand(-25,25),
-        t:0.3,life:0.3,color:'#3df2ff',r:2.2});
-  } else {p.vx*=0.82;p.vy*=0.82;}
-  p.x+=p.vx*dt;p.y+=p.vy*dt;
-  p.inv=Math.max(0,p.inv-dt);
-  p.hp=Math.min(p.maxhp,p.hp+regenRate()*dt);
-
-  fireWeapons(dt);
+  /* squad movement, revives, regen */
+  for(const pl of run.players){
+    if(pl.down){
+      let medic=false;
+      for(const o of run.players)
+        if(o!==pl&&!o.down&&dist2(o.x,o.y,pl.x,pl.y)<70*70){medic=true;break;}
+      if(medic){
+        pl.reviveT+=dt;
+        if(pl.reviveT>=2.5){
+          pl.down=false;pl.hp=Math.max(1,Math.round(pl.maxhp*0.4));pl.inv=1.5;pl.reviveT=0;
+          addText(pl.x,pl.y-22,'REVIVED','#7dff8a',16);
+          SFX.levelup();
+        }
+      } else pl.reviveT=Math.max(0,pl.reviveT-dt*0.7);
+      continue;
+    }
+    const inp=playerInput(pl,pads);
+    if(inp.mx||inp.my){
+      const l=Math.hypot(inp.mx,inp.my);
+      pl.vx=inp.mx/l*moveSpeed(pl);pl.vy=inp.my/l*moveSpeed(pl);
+      pl.aim=Math.atan2(pl.vy,pl.vx);
+      if(run.parts.length<520&&Math.random()<0.6)
+        run.parts.push({x:pl.x-Math.cos(pl.aim)*14,y:pl.y-Math.sin(pl.aim)*14,
+          vx:-pl.vx*0.18+rand(-25,25),vy:-pl.vy*0.18+rand(-25,25),
+          t:0.3,life:0.3,color:pl.color,r:2.2});
+    } else {pl.vx*=0.82;pl.vy*=0.82;}
+    pl.x+=pl.vx*dt;pl.y+=pl.vy*dt;
+    pl.inv=Math.max(0,pl.inv-dt);
+    pl.hp=Math.min(pl.maxhp,pl.hp+regenRate(pl)*dt);
+  }
+  /* keep the squad on one screen */
+  if(run.party>1){
+    const cb=camCenter();
+    for(const pl of run.players){
+      pl.x=clamp(pl.x,cb.x-(W/2-50),cb.x+(W/2-50));
+      pl.y=clamp(pl.y,cb.y-(H/2-50),cb.y+(H/2-50));
+    }
+  }
+  for(const pl of run.players)if(!pl.down)fireWeaponsFor(pl,dt);
 
   /* player bullets */
   for(const b of run.bullets){
@@ -1080,12 +1177,14 @@ function update(dt){
   run.rings=run.rings.filter(r=>r.r<r.maxR);
 
   /* enemies */
+  const cc=camCenter();
   for(const e of run.enemies){
     if(e.dead)continue;
     e.flash=Math.max(0,e.flash-dt);
     e.orbT=Math.max(0,e.orbT-dt);
     e.rot+=dt*(e.boss?0.7:1.6);
-    const dx=p.x-e.x,dy=p.y-e.y,d=Math.hypot(dx,dy)||1;
+    const tgt=nearestPlayer(e.x,e.y)||run.p;
+    const dx=tgt.x-e.x,dy=tgt.y-e.y,d=Math.hypot(dx,dy)||1;
 
     if(e.boss){
       e.actT-=dt;
@@ -1133,12 +1232,14 @@ function update(dt){
     /* teleport far stragglers back to the edge to keep pressure on */
     if(!e.boss&&d>1700){
       const a=rand(0,Math.PI*2),r=Math.hypot(W,H)/2+90;
-      e.x=p.x+Math.cos(a)*r;e.y=p.y+Math.sin(a)*r;
+      e.x=cc.x+Math.cos(a)*r;e.y=cc.y+Math.sin(a)*r;
     }
 
     /* contact damage */
-    if(p.inv<=0&&dist2(e.x,e.y,p.x,p.y)<(e.r+p.r)*(e.r+p.r)){
-      hurtPlayer(Math.max(1,Math.round(e.dmg-armorVal())));
+    for(const pl of run.players){
+      if(pl.down||pl.inv>0)continue;
+      if(dist2(e.x,e.y,pl.x,pl.y)<(e.r+pl.r)*(e.r+pl.r))
+        hurtPlayer(pl,Math.max(1,Math.round(e.dmg-armorVal())));
     }
   }
   run.enemies=run.enemies.filter(e=>!e.dead);
@@ -1147,22 +1248,27 @@ function update(dt){
   for(const b of run.ebullets){
     b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
     if(b.life<=0){b.dead=true;continue;}
-    if(p.inv<=0&&dist2(b.x,b.y,p.x,p.y)<(b.r+p.r)*(b.r+p.r)){
-      hurtPlayer(Math.max(1,Math.round(b.dmg-armorVal())));
-      b.dead=true;
+    for(const pl of run.players){
+      if(pl.down||pl.inv>0)continue;
+      if(dist2(b.x,b.y,pl.x,pl.y)<(b.r+pl.r)*(b.r+pl.r)){
+        hurtPlayer(pl,Math.max(1,Math.round(b.dmg-armorVal())));
+        b.dead=true;break;
+      }
     }
   }
   run.ebullets=run.ebullets.filter(b=>!b.dead);
 
   /* gems & hearts */
-  const pr=pickupR();
   for(const g of run.gems){
-    const d=Math.hypot(p.x-g.x,p.y-g.y);
+    const pl=nearestPlayer(g.x,g.y);
+    if(!pl)break;
+    const pr=pickupR(pl);
+    const d=Math.hypot(pl.x-g.x,pl.y-g.y);
     if(d<pr){
       const pull=lerp(620,140,clamp(d/pr,0,1));
-      g.x+=(p.x-g.x)/d*pull*dt;g.y+=(p.y-g.y)/d*pull*dt;
+      g.x+=(pl.x-g.x)/d*pull*dt;g.y+=(pl.y-g.y)/d*pull*dt;
     }
-    if(d<p.r+10){
+    if(d<pl.r+10){
       g.dead=true;gainXP(g.v);
       questEvent('gems',null,g.v);
       if(run.t-lastPickupSfx>0.09){lastPickupSfx=run.t;SFX.pickup();}
@@ -1170,11 +1276,15 @@ function update(dt){
   }
   run.gems=run.gems.filter(g=>!g.dead);
   for(const h of run.hearts){
-    if(dist2(h.x,h.y,p.x,p.y)<(p.r+14)*(p.r+14)){
-      h.dead=true;
-      p.hp=Math.min(p.maxhp,p.hp+25);
-      addText(p.x,p.y-20,'+25','#7dff8a',15);
-      SFX.pickup();
+    for(const pl of run.players){
+      if(pl.down)continue;
+      if(dist2(h.x,h.y,pl.x,pl.y)<(pl.r+14)*(pl.r+14)){
+        h.dead=true;
+        pl.hp=Math.min(pl.maxhp,pl.hp+25);
+        addText(pl.x,pl.y-20,'+25','#7dff8a',15);
+        SFX.pickup();
+        break;
+      }
     }
   }
   run.hearts=run.hearts.filter(h=>!h.dead);
@@ -1191,10 +1301,10 @@ function update(dt){
 
   /* spawning */
   const bossMul=run.boss?0.35:1;
-  run.spawnAcc+=dt*Math.min(7,0.8+run.t*0.018)*bossMul;
+  run.spawnAcc+=dt*Math.min(7*partyMul(0.45),(0.8+run.t*0.018)*partyMul(0.55))*bossMul;
   while(run.spawnAcc>=1){run.spawnAcc-=1;spawnEnemy(pickType(run.t));}
   if(Math.floor(run.t/30)!==Math.floor((run.t-dt)/30)&&!run.boss){
-    const n=Math.min(20,6+Math.floor(run.t/30));
+    const n=Math.round(Math.min(20,6+Math.floor(run.t/30))*partyMul(0.5));
     for(let i=0;i<n;i++)spawnEnemy(pickType(run.t));
   }
   if(run.bossIdx<BOSSES.length&&run.t>=BOSSES[run.bossIdx].at&&!run.boss){
@@ -1203,7 +1313,7 @@ function update(dt){
 
   /* win / lose / level up */
   if(run.t>=WIN_TIME){endRun(true);return;}
-  if(p.hp<=0){endRun(false);return;}
+  if(run.players.every(pl=>pl.down)){endRun(false);return;}
   if(run.pending>0)openLevelUp();
 }
 function pickType(t){
@@ -1216,13 +1326,20 @@ function pickType(t){
   if(run.district&&run.district.mod.bias&&t>30)pool.push(run.district.mod.bias,run.district.mod.bias);
   return pool[Math.floor(Math.random()*pool.length)];
 }
-function hurtPlayer(dmg){
-  const p=run.p;
-  p.hp-=dmg;p.inv=0.8;
+function hurtPlayer(pl,dmg){
+  pl.hp-=dmg;pl.inv=0.8;
   run.shake=Math.min(14,run.shake+5);run.flash=0.5;
-  addText(p.x,p.y-20,'-'+dmg,'#ff3b6b',16);
-  burst(p.x,p.y,'#ff3b6b',12,220);
+  addText(pl.x,pl.y-20,'-'+dmg,'#ff3b6b',16);
+  burst(pl.x,pl.y,'#ff3b6b',12,220);
   SFX.hurt();
+  if(pl.hp<=0){
+    pl.hp=0;pl.down=true;pl.reviveT=0;pl.vx=0;pl.vy=0;
+    burst(pl.x,pl.y,pl.color,30,300);
+    if(run.party>1&&!run.players.every(o=>o.down)){
+      addText(pl.x,pl.y-32,'P'+(pl.i+1)+' DOWN — stand close to revive',pl.color,15);
+      SFX.die();
+    }
+  }
 }
 function gainXP(v){
   run.xp+=v*((run.district&&run.district.mod.xp)||1)*(1+itemStat('xp')/100);
@@ -1233,17 +1350,18 @@ function gainXP(v){
 }
 
 /* ---------- level-up draft ---------- */
-function buildChoices(){
+function buildChoices(pl){
+  pl=pl||run.p;
   const opts=[];
   for(const id in WEAPONS){
     const wd=WEAPONS[id];
     if(wd.unlock&&!(SAVE.meta[wd.unlock]>0))continue;
-    const owned=run.weapons.find(w=>w.id===id);
+    const owned=pl.weapons.find(w=>w.id===id);
     if(owned){if(owned.lvl<wd.max)opts.push({kind:'w',id,lvl:owned.lvl+1});}
-    else if(run.weapons.length<4)opts.push({kind:'w',id,lvl:1});
+    else if(pl.weapons.length<4)opts.push({kind:'w',id,lvl:1});
   }
   for(const id in PASSIVES){
-    const cur=run.passives[id]||0;
+    const cur=pl.passives[id]||0;
     if(cur<PASSIVES[id].max)opts.push({kind:'p',id,lvl:cur+1});
   }
   shuffle(opts);
@@ -1251,26 +1369,36 @@ function buildChoices(){
   if(out.length===0)out=[{kind:'heal'}];
   return out;
 }
-function applyChoice(c){
+function applyChoice(c,pl){
+  pl=pl||run.p;
   if(c.kind==='w'){
-    const w=run.weapons.find(x=>x.id===c.id);
+    const w=pl.weapons.find(x=>x.id===c.id);
     if(w)w.lvl=Math.min(WEAPONS[c.id].max,w.lvl+1);
-    else run.weapons.push({id:c.id,lvl:1,cd:0,phase:rand(0,6)});
+    else pl.weapons.push({id:c.id,lvl:1,cd:0,phase:rand(0,6)});
   } else if(c.kind==='p'){
-    run.passives[c.id]=Math.min(PASSIVES[c.id].max,(run.passives[c.id]||0)+1);
+    pl.passives[c.id]=Math.min(PASSIVES[c.id].max,(pl.passives[c.id]||0)+1);
     if(c.id==='vital'){
-      run.p.maxhp+=20;
-      run.p.hp=Math.min(run.p.maxhp,run.p.hp+20);
+      pl.maxhp+=20;
+      pl.hp=Math.min(pl.maxhp,pl.hp+20);
     }
   } else if(c.kind==='heal'){
-    run.p.hp=run.p.maxhp;
+    pl.hp=pl.maxhp;
   }
+}
+function setupDraft(){
+  /* round-robin the draft through the squad, skipping downed pilots */
+  for(let tries=0;tries<run.players.length;tries++){
+    run.draftIdx=(run.draftIdx+1)%run.players.length;
+    if(!run.players[run.draftIdx].down)break;
+  }
+  run.draftPl=run.players[run.draftIdx];
+  run.choices=buildChoices(run.draftPl);
+  renderCards();
 }
 function openLevelUp(){
   state='levelup';
   run.pending--;
-  run.choices=buildChoices();
-  renderCards();
+  setupDraft();
   show('levelup');
   SFX.levelup();
 }
@@ -1297,20 +1425,24 @@ function renderCards(){
   $('cards').innerHTML=html;
   $('rerolls').textContent=run.rerolls;
   $('btnReroll').style.display=run.rerolls>0?'':'none';
+  const dp=run.draftPl||run.p;
+  $('draftWho').textContent='P'+(dp.i+1)+' SYSTEMS';
+  $('draftWho').style.color=dp.color;
+  $('draftWho').style.display=run.party>1?'':'none';
 }
 function pickCard(i){
   if(state!=='levelup'||!run||!run.choices[i])return;
-  applyChoice(run.choices[i]);
+  applyChoice(run.choices[i],run.draftPl||run.p);
   SFX.click();
   if(run.pending>0){
-    run.choices=buildChoices();run.pending--;renderCards();
+    run.pending--;setupDraft();
   } else {
     state='run';show(null);
   }
 }
 function doReroll(){
   if(state!=='levelup'||!run||run.rerolls<=0)return;
-  run.rerolls--;run.choices=buildChoices();renderCards();SFX.click();
+  run.rerolls--;run.choices=buildChoices(run.draftPl||run.p);renderCards();SFX.click();
 }
 
 /* ---------- run lifecycle ---------- */
@@ -1356,10 +1488,14 @@ function endRun(won){
 function togglePause(){
   if(state==='run'){
     state='pause';
-    let info='LV '+run.lvl+' · '+fmtTime(run.t)+' · '+run.kills+' kills<br><br>';
-    info+=run.weapons.map(w=>WEAPONS[w.id].icon+' '+WEAPONS[w.id].name+' <b>LV'+w.lvl+'</b>').join('<br>');
-    const pas=Object.keys(run.passives);
-    if(pas.length)info+='<br><br>'+pas.map(id=>PASSIVES[id].icon+' '+PASSIVES[id].name+' <b>LV'+run.passives[id]+'</b>').join('<br>');
+    let info='LV '+run.lvl+' · '+fmtTime(run.t)+' · '+run.kills+' kills';
+    for(const pl of run.players){
+      info+='<br><br>';
+      if(run.party>1)info+='<b style="color:'+pl.color+'">P'+(pl.i+1)+(pl.down?' · DOWN':'')+'</b><br>';
+      info+=pl.weapons.map(w=>WEAPONS[w.id].icon+' '+WEAPONS[w.id].name+' <b>LV'+w.lvl+'</b>').join('<br>');
+      const pas=Object.keys(pl.passives);
+      if(pas.length)info+='<br>'+pas.map(id=>PASSIVES[id].icon+' '+PASSIVES[id].name+' <b>LV'+pl.passives[id]+'</b>').join('<br>');
+    }
     $('pauseInfo').innerHTML=info;
     show('pause');
   } else if(state==='pause'){
@@ -1374,11 +1510,10 @@ function render(){
   ctx.fillStyle='#05060f';
   ctx.fillRect(0,0,W,H);
 
-  const p=run?run.p:null;
   let camx,camy;
-  if(p){
-    const sh=run.shake;
-    camx=p.x-W/2+rand(-sh,sh);camy=p.y-H/2+rand(-sh,sh);
+  if(run){
+    const cc=camCenter(),sh=run.shake;
+    camx=cc.x-W/2+rand(-sh,sh);camy=cc.y-H/2+rand(-sh,sh);
   } else {
     camx=Math.cos(menuT*0.07)*260;camy=Math.sin(menuT*0.05)*260;
   }
@@ -1475,7 +1610,7 @@ function render(){
     ctx.globalAlpha=1;
   }
   /* orbit blades */
-  for(const w of run.weapons){
+  for(const pl of run.players)for(const w of pl.weapons){
     if(w.id!=='orbit'||!w.blades)continue;
     for(const bl of w.blades){
       drawGlow(bl.x,bl.y,18,WEAPONS.orbit.color,1);
@@ -1516,19 +1651,41 @@ function render(){
     }
   }
 
-  /* player ship */
-  ctx.globalCompositeOperation='lighter';
-  drawGlow(p.x,p.y,34,'#3df2ff',0.5);
-  ctx.globalCompositeOperation='source-over';
-  if(p.inv<=0||Math.floor(run.t*14)%2===0){
-    ctx.save();
-    ctx.translate(p.x,p.y);ctx.rotate(p.aim);
-    ctx.beginPath();
-    ctx.moveTo(15,0);ctx.lineTo(-10,9);ctx.lineTo(-5,0);ctx.lineTo(-10,-9);
-    ctx.closePath();
-    ctx.fillStyle='rgba(8,14,30,0.95)';ctx.fill();
-    ctx.strokeStyle='#3df2ff';ctx.lineWidth=2;ctx.stroke();
-    ctx.restore();
+  /* squad ships */
+  for(const pl of run.players){
+    if(pl.down){
+      /* downed wreck + revive ring */
+      ctx.globalAlpha=0.45+0.3*Math.sin(run.t*6);
+      ctx.save();
+      ctx.translate(pl.x,pl.y);ctx.rotate(pl.aim);
+      ctx.beginPath();
+      ctx.moveTo(15,0);ctx.lineTo(-10,9);ctx.lineTo(-5,0);ctx.lineTo(-10,-9);
+      ctx.closePath();
+      ctx.strokeStyle=pl.color;ctx.lineWidth=2;ctx.stroke();
+      ctx.restore();
+      ctx.globalAlpha=1;
+      ctx.beginPath();ctx.arc(pl.x,pl.y,26,0,Math.PI*2);
+      ctx.strokeStyle='rgba(255,255,255,0.22)';ctx.lineWidth=3;ctx.stroke();
+      if(pl.reviveT>0){
+        ctx.beginPath();
+        ctx.arc(pl.x,pl.y,26,-Math.PI/2,-Math.PI/2+Math.PI*2*clamp(pl.reviveT/2.5,0,1));
+        ctx.strokeStyle='#7dff8a';ctx.lineWidth=4;ctx.stroke();
+      }
+      continue;
+    }
+    ctx.globalCompositeOperation='lighter';
+    drawGlow(pl.x,pl.y,34,pl.color,0.5);
+    ctx.globalCompositeOperation='source-over';
+    if(pl.inv<=0||Math.floor(run.t*14)%2===0){
+      ctx.save();
+      ctx.translate(pl.x,pl.y);ctx.rotate(pl.aim);
+      ctx.beginPath();
+      ctx.moveTo(15,0);ctx.lineTo(-10,9);ctx.lineTo(-5,0);ctx.lineTo(-10,-9);
+      ctx.closePath();
+      ctx.fillStyle='rgba(8,14,30,0.95)';ctx.fill();
+      ctx.strokeStyle=pl.color;ctx.lineWidth=2;ctx.stroke();
+      ctx.restore();
+    }
   }
 
   /* damage numbers */
@@ -1564,6 +1721,8 @@ function show(id){
 function refreshMenu(){
   $('coreCount').textContent='⬡ '+SAVE.cores;
   $('btnMute').textContent='Sound · '+(SAVE.settings.sound?'On':'Off');
+  const np=SAVE.settings.party||1;
+  $('btnParty').textContent='Squad · '+(np===1?'Solo':np+' Pilots');
   const st=SAVE.stats;
   $('menuStats').textContent=st.runs
     ? 'best '+fmtTime(st.best)+' · '+st.runs+' runs · '+st.kills+' total kills'+(st.wins?' · '+st.wins+' rift'+(st.wins>1?'s':'')+' sealed':'')
@@ -1602,6 +1761,10 @@ function buyMeta(id){
 }
 
 $('btnStart').addEventListener('click',()=>enterCity(lastDistrict?lastDistrict.i:2));
+$('btnParty').addEventListener('click',()=>{
+  SAVE.settings.party=(SAVE.settings.party||1)%4+1;
+  persist();refreshMenu();SFX.click();
+});
 $('btnAgain').addEventListener('click',()=>startRun(lastDistrict));
 $('btnShop').addEventListener('click',()=>{shopFromCity=false;refreshShop();show('shop');SFX.click();});
 $('btnShopBack').addEventListener('click',()=>{
@@ -1630,13 +1793,29 @@ $('shopGrid').addEventListener('click',e=>{
 function updateHUD(){
   if(!run){$('vignette').style.opacity=0;return;}
   const p=run.p;
-  $('hpbar').style.width=clamp(p.hp/p.maxhp*100,0,100)+'%';
-  $('hptext').textContent=Math.max(0,Math.ceil(p.hp))+' / '+p.maxhp;
+  if(run.party>1){
+    $('hpwrap').style.display='none';
+    let html='';
+    for(const pl of run.players){
+      const pct=pl.down?clamp(pl.reviveT/2.5*100,0,100):clamp(pl.hp/pl.maxhp*100,0,100);
+      html+='<div class="pbar" style="border-color:'+pl.color+'">'+
+        '<div class="pfill" style="width:'+pct+'%;background:'+(pl.down?'#7dff8a':pl.color)+'"></div>'+
+        '<span class="plabel" style="color:'+(pl.down?'#ff3b6b':pl.color)+'">P'+(pl.i+1)+(pl.down?' DOWN':'')+'</span></div>';
+    }
+    $('partyBars').innerHTML=html;
+  } else {
+    $('hpwrap').style.display='';
+    if($('partyBars').innerHTML)$('partyBars').innerHTML='';
+    $('hpbar').style.width=clamp(p.hp/p.maxhp*100,0,100)+'%';
+    $('hptext').textContent=Math.max(0,Math.ceil(p.hp))+' / '+p.maxhp;
+  }
   $('xpbar').style.width=clamp(run.xp/run.xpNext*100,0,100)+'%';
   $('lvltext').textContent='LV '+run.lvl;
   $('timer').textContent=fmtTime(run.t);
   $('kills').textContent=run.kills;
-  $('vignette').style.opacity=(state!=='over'&&p.hp/p.maxhp<0.3)?String(0.6+0.4*Math.sin(run.t*6)):0;
+  let worst=1;
+  for(const pl of run.players)if(!pl.down)worst=Math.min(worst,pl.hp/pl.maxhp);
+  $('vignette').style.opacity=(state!=='over'&&worst<0.3)?String(0.6+0.4*Math.sin(run.t*6)):0;
   const boss=run.boss;
   $('bosswrap').classList.toggle('on',!!boss);
   if(boss){
@@ -1745,7 +1924,8 @@ function cityUpdate(dt){
     hint.style.display='block';
     if(nearThing.kind==='gate'){
       const d=city.districts[nearThing.gate.d];
-      hint.textContent='[E] DIVE — '+d.mod.label+' · '+d.mod.desc;
+      const np=SAVE.settings.party||1;
+      hint.textContent='[E] DIVE'+(np>1?' ×'+np+' SQUAD':'')+' — '+d.mod.label+' · '+d.mod.desc;
     } else {
       const n=nearThing.npc;
       const ready=NPCQuestReady(n);
@@ -2183,11 +2363,17 @@ if(HASH==='#city'||HASH==='#citydlg'){
     keys['s']=Math.sin(menuT*0.9)<-0.4;
   },200);
 }
-const DEMO=HASH==='#demo';
+const DEMO=HASH==='#demo'||HASH==='#demo2';
 if(DEMO){
   SAVE.settings.sound=false;
+  if(HASH==='#demo2')SAVE.settings.party=2;
   startRun();
   gainXP(60);
+  if(HASH==='#demo2')setInterval(()=>{
+    keys['arrowup']=Math.random()<0.4;keys['arrowleft']=Math.random()<0.5;
+    keys['arrowdown']=!keys['arrowup']&&Math.random()<0.5;
+    keys['arrowright']=!keys['arrowleft']&&Math.random()<0.6;
+  },350);
   setInterval(()=>{for(let i=0;i<6&&state==='run';i++)update(1/60);},16);
   setInterval(()=>{
     if(state==='levelup'){pickCard(Math.floor(Math.random()*run.choices.length));return;}
@@ -2224,6 +2410,8 @@ window.__TEST={
   vendorStock,openVendor,buyVendor,vendPrice,
   FACTIONS,DISTRICT_DEFS,NPC_DEFS,QUEST_DEFS,CHAINS,RARITIES,
   npc:id=>city?city.npcs.find(n=>n.id===id):null,
+  /* co-op */
+  hurtPlayer,nearestPlayer,camCenter,playerInput,PLAYER_KEYS,PLAYER_COLORS,
 };
 </script>
 </body>

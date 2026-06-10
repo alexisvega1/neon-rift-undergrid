@@ -46,9 +46,19 @@ Unchanged at its core: WASD to steer, six auto-firing weapons, passive modules,
 level-up drafts, elites, three scheduled bosses, permanent Armory upgrades, win at
 10:00. District modifiers and equipped gear now feed into it.
 
+### Co-op (1–4 pilots)
+Pick a squad size on the title screen — the whole squad jacks in at rift gates.
+Shared screen, shared XP, **separate builds**: level-up drafts rotate through the
+squad ("P2 SYSTEMS"), so each pilot assembles their own arsenal. Enemies hunt the
+nearest pilot and scale with squad size (+55% spawn rate, +30% HP per extra pilot;
+bosses +50%). A downed pilot drops a revive ring — a teammate standing in it for
+2.5s brings them back at 40% HP. The run ends only on a full squad wipe.
+Solo play is completely unchanged.
+
 ### Controls
 City: **WASD** move · **E** interact · **I** inventory · **J** journal · **1-4** dialogue ·
-**Esc** close. Dive: **WASD** move · **1-3** draft picks · **R** reroll · **Esc** pause.
+**Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
+**1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
 
 ### Saves
 Everything — cores, armory, inventory, equipment, reputation, quest state, bounty
@@ -58,8 +68,8 @@ saves are sanitized field-by-field).
 ## Development
 
 ```sh
-node tests/pure.test.js    # 16 tests: XP/cost curves, save sanitizing, item validation, rep tiers
-node tests/smoke.test.js   # 33 tests: headless playthrough of combat AND the RPG loop
+node tests/pure.test.js    # 17 tests: XP/cost curves, save sanitizing, item validation, rep tiers
+node tests/smoke.test.js   # 40 tests: headless playthrough of combat, the RPG loop, and co-op
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -67,7 +77,8 @@ talks to Vex, accepts and completes quests, turns them in for rep, buys from ven
 equips gear, verifies district modifiers, and checks persistence.
 
 QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
-`#city` wanders the strip, `#citydlg` opens a quest dialogue.
+`#demo2` auto-plays a two-pilot squad dive, `#city` wanders the strip,
+`#citydlg` opens a quest dialogue.
 
 ## Tech notes
 

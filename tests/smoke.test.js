@@ -408,5 +408,103 @@ t('exit to title returns to the menu', () => {
   assert(T.state === 'menu');
 });
 
+/* ================= co-op ================= */
+
+t('squad of two spawns with separate builds and split controls', () => {
+  T.getSave().settings.party = 2;
+  T.startRun();
+  const r = T.getRun();
+  assert(r.party === 2 && r.players.length === 2, 'squad not created');
+  assert(r.players[0].weapons !== r.players[1].weapons, 'builds are shared objects');
+  assert(r.p === r.players[0], 'run.p alias broken');
+  const x1 = r.players[0].x, x2 = r.players[1].x;
+  key('d', true); step(30); key('d', false);
+  assert(r.players[0].x > x1 + 40, 'P1 did not move on WASD');
+  assert(Math.abs(r.players[1].x - x2) < 25, 'P2 moved on WASD');
+  const y2 = r.players[1].y, px = r.players[0].x;
+  key('arrowdown', true); step(30); key('arrowdown', false);
+  assert(r.players[1].y > y2 + 40, 'P2 did not move on arrows');
+  assert(Math.abs(r.players[0].x - px) < 25, 'P1 moved on arrows in squad mode');
+});
+
+t('enemies hunt the nearest pilot', () => {
+  const r = T.getRun();
+  r.enemies = [];
+  r.players[0].x = -300; r.players[0].y = 0;
+  r.players[1].x = 300; r.players[1].y = 0;
+  const e = T.spawnEnemy('grunt', 240, 200);
+  e.hp = e.maxhp = 999999;
+  const d0 = Math.hypot(e.x - r.players[1].x, e.y - r.players[1].y);
+  step(20);
+  const d1 = Math.hypot(e.x - r.players[1].x, e.y - r.players[1].y);
+  assert(d1 < d0, 'enemy did not close on P2 (nearest)');
+});
+
+t('level-up drafts rotate through the squad', () => {
+  const seen = new Set();
+  T.gainXP(3000);
+  step(1);
+  assert(T.state === 'levelup', 'no draft opened');
+  let guard = 0;
+  while (T.state === 'levelup' && guard++ < 30) {
+    seen.add(T.getRun().draftPl.i);
+    T.pickCard(0);
+  }
+  assert(seen.has(0) && seen.has(1), 'draft did not rotate: ' + [...seen]);
+});
+
+t('a downed pilot leaves the run going and can be revived', () => {
+  const r = T.getRun();
+  const p2 = r.players[1];
+  r.enemies = [];
+  p2.hp = 0.01; p2.inv = 0;
+  const killer = T.spawnEnemy('grunt', p2.x + 4, p2.y);
+  killer.hp = killer.maxhp = 999999;
+  step(10);
+  assert(p2.down, 'P2 not downed');
+  assert(T.state === 'run', 'run ended with P1 still alive');
+  r.enemies = [];
+  r.players[0].x = p2.x + 30; r.players[0].y = p2.y;
+  step(220); // > 2.5s channel
+  assert(!p2.down && p2.hp > 0, 'P2 not revived by proximity');
+});
+
+t('full squad wipe ends the run', () => {
+  const r = T.getRun();
+  for (const pl of r.players) {
+    pl.hp = 0.01; pl.inv = 0;
+    const e = T.spawnEnemy('grunt', pl.x + 4, pl.y);
+    e.hp = e.maxhp = 999999;
+  }
+  step(60);
+  assert(T.state === 'over', 'squad wipe did not end the run');
+});
+
+t('enemy pressure scales with squad size', () => {
+  T.getSave().settings.party = 1;
+  T.startRun();
+  const solo = T.spawnEnemy('grunt', 0, 0).maxhp;
+  T.endRun(false);
+  T.getSave().settings.party = 2;
+  T.startRun();
+  const duo = T.spawnEnemy('grunt', 0, 0).maxhp;
+  const r = T.getRun();
+  const boss = T.spawnBoss(T.BOSSES[0]);
+  assert(Math.abs(duo / solo - 1.3) < 0.01, `expected 1.3x grunt HP, got ${(duo / solo).toFixed(3)}`);
+  assert(Math.abs(boss.maxhp / T.BOSSES[0].hp - 1.5) < 0.01, 'boss HP not squad-scaled');
+  T.endRun(false);
+  T.getSave().settings.party = 1;
+});
+
+t('solo runs are unchanged: one pilot, arrows still steer P1', () => {
+  T.startRun();
+  const r = T.getRun();
+  assert(r.party === 1 && r.players.length === 1, 'solo created a squad');
+  const x0 = r.p.x;
+  key('arrowright', true); step(30); key('arrowright', false);
+  assert(r.p.x > x0 + 40, 'arrows stopped working for P1 in solo');
+  T.endRun(false);
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
