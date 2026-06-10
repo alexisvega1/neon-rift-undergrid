@@ -236,5 +236,177 @@ t('long stress run: 30 simulated seconds with all weapons, no crash', () => {
   console.log(`      (survived ${r.t.toFixed(1)}s, ${r.kills} kills, ${r.enemies.length} enemies alive, state=${T.state})`);
 });
 
+/* ================= RPG layer ================= */
+function cstep(n) { for (let i = 0; i < n; i++) { T.cityUpdate(1 / 60); T.cityRender(); T.updateHUD(); } }
+
+t('city generates deterministically from the seed', () => {
+  const a = T.genCity(42), b = T.genCity(42), c = T.genCity(43);
+  assert(a.districts.length === 5 && a.gates.length === 5, 'expected 5 districts/gates');
+  assert(a.buildings.length > 30, 'too few buildings: ' + a.buildings.length);
+  assert(a.npcs.length === T.NPC_DEFS.length, 'NPCs missing');
+  assert(JSON.stringify(a.buildings) === JSON.stringify(b.buildings), 'same seed differs');
+  assert(JSON.stringify(a.buildings) !== JSON.stringify(c.buildings), 'different seeds identical');
+});
+
+t('entering the city lands downtown and renders', () => {
+  T.enterCity(2);
+  assert(T.state === 'city');
+  const c = T.getCity();
+  assert(c.districts[2].id === 'downtown');
+  assert(Math.abs(T.cityPos.x - c.districts[2].cx) < 1);
+  cstep(30);
+});
+
+t('walking the strip moves the player and tracks districts', () => {
+  const x0 = T.cityPos.x;
+  key('a', true); cstep(40); key('a', false);
+  assert(T.cityPos.x < x0 - 60, 'did not walk west');
+});
+
+t('talking to a fixer offers the first chain quest; accepting tracks it', () => {
+  const vex = T.npc('vex');
+  T.cityPos.x = vex.x + 30; T.cityPos.y = vex.y;
+  cstep(2);
+  assert(T.getNear() && T.getNear().kind === 'npc' && T.getNear().npc.id === 'vex', 'vex not in range');
+  T.interact();
+  assert(T.getCityPanel() === 'dialog', 'dialog did not open');
+  assert(T.getDlg().opts[0].label.includes('Pest Control'), 'k1 not offered: ' + T.getDlg().opts[0].label);
+  T.dlgChoose(0);
+  assert(T.getSave().quests.active.k1, 'k1 not active after accepting');
+  assert(T.getCityPanel() === null, 'dialog did not close');
+});
+
+t('kills during a dive advance the kill quest', () => {
+  T.startRun();
+  const r = T.getRun();
+  T.spawnEnemy('grunt', r.p.x + 140, r.p.y);
+  step(240);
+  assert(T.getSave().quests.active.k1.p > 0, 'no quest progress from kills');
+});
+
+t('turning in a complete quest pays cores, rep, and chains to the next', () => {
+  const save = T.getSave();
+  save.quests.active.k1.p = 60;
+  const cores0 = save.cores;
+  T.enterCity(0);
+  T.openDialog(T.npc('vex'));
+  assert(T.getDlg().opts[0].label.includes('Collect'), 'turn-in option missing');
+  T.dlgChoose(0);
+  assert(save.cores === cores0 + 60, 'cores not paid');
+  assert(save.rep.kessler === 20, 'rep not granted');
+  assert(save.quests.done.includes('k1') && !save.quests.active.k1, 'k1 not closed out');
+  assert(T.getDlg().opts[0].label.includes('Marked Targets'), 'k2 not offered next');
+  T.closePanel();
+});
+
+t('finished chains roll over to deterministic procedural bounties', () => {
+  const save = T.getSave();
+  save.quests.done.push('k2', 'k3');
+  const q1 = T.getQuest('bounty_kessler_0'), q2 = T.getQuest('bounty_kessler_0');
+  assert(q1 && q1.type === 'kill' && q1.count >= 30, 'bounty malformed');
+  assert(q1.etype === q2.etype && q1.count === q2.count, 'bounty not deterministic');
+  T.openDialog(T.npc('vex'));
+  assert(T.getDlg().opts[0].label.includes('bounty'), 'bounty not offered: ' + T.getDlg().opts[0].label);
+  T.dlgChoose(0);
+  assert(save.quests.active.bounty_kessler_0, 'bounty not accepted');
+  delete save.quests.active.bounty_kessler_0;
+});
+
+t('survive-type quests complete from run results', () => {
+  T.acceptQuest('f1');
+  T.startRun();
+  T.getRun().t = 250;
+  T.endRun(false);
+  assert(T.questComplete('f1'), 'survive quest did not complete at 250s');
+  delete T.getSave().quests.active.f1;
+});
+
+t('level-type quests complete from in-run levels; win event works', () => {
+  T.acceptQuest('a2');
+  T.startRun();
+  T.gainXP(50000);
+  assert(T.questComplete('a2'), 'level quest did not complete');
+  delete T.getSave().quests.active.a2;
+  T.acceptQuest('seal');
+  T.questEvent('win', 1);
+  assert(T.questComplete('seal'), 'win event ignored');
+  delete T.getSave().quests.active.seal;
+  T.endRun(false);
+});
+
+t('equipped gear feeds dive stats', () => {
+  const save = T.getSave();
+  save.inventory.push({ uid: 901, name: 'Test Shell', slot: 'shell', rarity: 'rare',
+    mods: { hp: 30, dmg: 10 }, price: 50 });
+  const idx = save.inventory.length - 1;
+  assert(T.equipItem(idx), 'equip failed');
+  assert(T.itemStat('hp') === 30 && T.itemStat('dmg') === 10, 'itemStat wrong');
+  T.startRun();
+  assert(T.getRun().p.maxhp === 150, 'expected 100 +20 meta vit +30 item = 150, got ' + T.getRun().p.maxhp);
+  T.endRun(false);
+  assert(T.unequipItem('shell'), 'unequip failed');
+  T.sellItem(save.inventory.length - 1);
+});
+
+t('boss kills always drop salvage into the run', () => {
+  T.startRun();
+  const r = T.getRun();
+  r.enemies = [];
+  const b = T.spawnBoss(T.BOSSES[0]);
+  b.hp = 0.01; b.x = r.p.x + 120; b.y = r.p.y;
+  step(120);
+  assert(r.bossKills === 1, 'boss not killed');
+  assert(r.salvage.length === 1, 'boss dropped no salvage');
+  assert(r.salvage[0].rarity === 'rare', 'first boss should drop rare, got ' + r.salvage[0].rarity);
+  const inv0 = T.getSave().inventory.length;
+  T.endRun(false);
+  assert(T.getSave().inventory.length === inv0 + 1, 'salvage not banked at run end');
+});
+
+t('vendors sell, deduct cores, and mark stock sold', () => {
+  const save = T.getSave();
+  save.cores = 5000;
+  T.enterCity(0);
+  const mama = T.npc('mama');
+  T.openVendor(mama);
+  const stock = T.vendorStock(mama);
+  assert(stock.length === 3 && stock.every(Boolean), 'bad stock');
+  const inv0 = save.inventory.length, cores0 = save.cores;
+  assert(T.buyVendor(0), 'purchase failed');
+  assert(save.inventory.length === inv0 + 1, 'item not delivered');
+  assert(save.cores === cores0 - T.vendPrice(mama, stock[0]), 'wrong price charged');
+  assert(!T.buyVendor(0), 'double-bought the same stock slot');
+  T.closePanel();
+});
+
+t('district modifiers change the dive (undergrid +25% enemy HP)', () => {
+  T.startRun();
+  const base = T.spawnEnemy('grunt', 0, 0).maxhp;
+  T.endRun(false);
+  T.startRun(T.getCity().districts[4]);
+  const buffed = T.spawnEnemy('grunt', 0, 0).maxhp;
+  assert(Math.abs(buffed / base - 1.25) < 0.01, `expected 1.25x HP, got ${(buffed / base).toFixed(3)}`);
+  T.endRun(false);
+});
+
+t('journal and inventory panels render without crashing', () => {
+  T.enterCity(2);
+  T.togglePanel('journal'); T.closePanel();
+  T.togglePanel('inv'); T.closePanel();
+});
+
+t('RPG state persists through localStorage round-trip', () => {
+  const raw = JSON.parse(store.get('neonrift_save_v1'));
+  assert(raw.v === 2, 'save not v2');
+  assert(raw.rep.kessler === 20, 'rep not persisted');
+  assert(raw.quests.done.includes('k1'), 'quest completion not persisted');
+  assert(typeof raw.citySeed === 'number' && raw.citySeed > 0, 'citySeed missing');
+});
+
+t('exit to title returns to the menu', () => {
+  T.exitToTitle();
+  assert(T.state === 'menu');
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

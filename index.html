@@ -118,6 +118,67 @@
   .statline b{color:var(--cyan);font-weight:700;}
   #overEarn{font-size:24px;color:var(--gold);text-shadow:0 0 16px rgba(255,225,77,.7);
     letter-spacing:.1em;margin:4px 0;}
+
+  /* ---- city HUD ---- */
+  #cityhud{position:fixed;inset:0;z-index:5;pointer-events:none;display:none;}
+  #cityhud.on{display:block;}
+  #districtName{position:fixed;top:18px;left:50%;transform:translateX(-50%);text-align:center;}
+  #districtName .dn{font-size:22px;letter-spacing:.4em;font-weight:700;
+    text-shadow:0 0 16px currentColor;}
+  #districtName .df{font-size:11px;letter-spacing:.22em;color:#8fa6d9;margin-top:3px;}
+  #cityCores{position:fixed;top:22px;right:26px;font-size:18px;letter-spacing:.1em;}
+  #cityHint{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);
+    font-size:11.5px;letter-spacing:.18em;color:#8fa6d9;background:rgba(8,12,26,.72);
+    padding:8px 18px;border:1px solid var(--line);border-radius:4px;}
+  #interactHint{position:fixed;bottom:62px;left:50%;transform:translateX(-50%);
+    font-size:15px;letter-spacing:.18em;color:var(--cyan);
+    text-shadow:0 0 12px var(--cyan);display:none;}
+  #toasts{position:fixed;top:64px;right:26px;display:flex;flex-direction:column;
+    gap:8px;align-items:flex-end;z-index:30;pointer-events:none;}
+  .toast{background:rgba(10,16,34,.93);border:1px solid var(--gold);color:var(--gold);
+    padding:10px 16px;font-size:13px;letter-spacing:.08em;border-radius:4px;
+    box-shadow:0 0 18px rgba(255,225,77,.22);animation:toastin .3s;max-width:380px;text-align:right;}
+  @keyframes toastin{from{opacity:0;transform:translateX(30px)}}
+
+  /* ---- dialogue ---- */
+  #dialog{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);
+    width:min(680px,92vw);z-index:20;display:none;background:var(--panel);
+    border:1px solid var(--line);border-radius:8px;padding:18px 22px;text-align:left;
+    backdrop-filter:blur(8px);box-shadow:0 0 34px rgba(61,242,255,.12);}
+  #dialog.on{display:block;}
+  #dlgName{font-size:16px;font-weight:700;letter-spacing:.2em;}
+  #dlgRole{font-size:10px;color:#7e90bd;letter-spacing:.3em;text-transform:uppercase;
+    margin:2px 0 10px;}
+  #dlgText{font-size:14px;line-height:1.65;color:#cfe0ff;min-height:46px;margin-bottom:12px;}
+  .dopt{display:block;width:100%;text-align:left;min-width:0;padding:9px 14px;
+    margin-top:6px;font-size:13px;letter-spacing:.06em;text-transform:none;}
+
+  /* ---- city panels ---- */
+  .citypanel{position:fixed;inset:0;z-index:18;display:none;flex-direction:column;
+    align-items:center;justify-content:center;gap:12px;background:rgba(3,5,14,.8);
+    backdrop-filter:blur(6px);padding:24px;text-align:center;}
+  .citypanel.on{display:flex;}
+  #invGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));
+    gap:10px;width:min(840px,92vw);max-height:40vh;overflow-y:auto;padding:4px;}
+  .item{background:var(--panel);border:1px solid var(--ic,#445);border-radius:6px;
+    padding:10px;font-size:12px;transition:transform .12s,box-shadow .12s;}
+  .item:hover{transform:translateY(-3px);box-shadow:0 0 16px var(--ic);}
+  .item .iname{font-weight:700;color:var(--ic);}
+  .item .imods,.eqslot .imods{color:#9db0de;line-height:1.5;margin:4px 0 6px;font-size:11.5px;}
+  .eqrow{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;}
+  .eqslot{width:200px;min-height:96px;border:1px dashed rgba(61,242,255,.3);
+    border-radius:6px;padding:10px;font-size:12px;background:rgba(10,14,28,.5);}
+  .eqslot .slabel{font-size:10px;letter-spacing:.3em;color:#7e90bd;text-transform:uppercase;}
+  .eqslot .iname{font-weight:700;margin-top:4px;}
+  .repbar{width:100%;height:9px;background:rgba(20,28,54,.9);border:1px solid var(--line);
+    border-radius:3px;overflow:hidden;margin:4px 0 2px;}
+  .repfill{height:100%;}
+  #questList{display:flex;flex-direction:column;gap:10px;max-height:34vh;
+    overflow-y:auto;width:min(580px,90vw);}
+  .qentry{text-align:left;background:var(--panel);border:1px solid var(--line);
+    border-radius:6px;padding:12px 16px;font-size:13px;}
+  .qbar{height:6px;background:rgba(20,28,54,.9);border-radius:3px;overflow:hidden;margin-top:7px;}
+  .qfill{height:100%;background:linear-gradient(90deg,var(--purple),var(--cyan));}
 </style>
 </head>
 <body>
@@ -140,12 +201,13 @@
   <h1 class="title">NEON RIFT</h1>
   <p class="tag">survive the breach</p>
   <div class="menubtns">
-    <button id="btnStart" class="big">⟶ Deploy</button>
+    <button id="btnStart" class="big">⟶ Jack In</button>
     <button id="btnShop">⬡ Armory · <span class="cores" id="coreCount">0</span></button>
     <button id="btnMute">Sound · On</button>
   </div>
   <p id="menuStats" class="dim"></p>
-  <p class="dim">WASD / arrows to move · weapons fire automatically · survive 10:00 to seal the rift · Esc pauses</p>
+  <p class="dim">Walk the strip · take faction work · gear up · dive the rift gates · seal the rift</p>
+  <p class="dim">WASD move · E interact · I inventory · J journal · weapons fire automatically in dives</p>
 </div>
 
 <div id="shop" class="screen panelbg">
@@ -173,8 +235,47 @@
   <h2 id="overTitle">SIGNAL LOST</h2>
   <div id="overStats" class="statline"></div>
   <div id="overEarn"></div>
-  <button id="btnAgain" class="big">⟳ Redeploy</button>
-  <button id="btnMenu">Menu</button>
+  <button id="btnAgain" class="big">⟳ Dive Again</button>
+  <button id="btnMenu">Return to City</button>
+</div>
+
+<div id="cityhud">
+  <div id="districtName"><div class="dn" id="dnName"></div><div class="df" id="dnFaction"></div></div>
+  <div id="cityCores" class="cores"></div>
+  <div id="interactHint"></div>
+  <div id="cityHint">[WASD] move · [E] interact · [I] inventory · [J] journal</div>
+</div>
+<div id="toasts"></div>
+
+<div id="dialog">
+  <div id="dlgName"></div>
+  <div id="dlgRole"></div>
+  <div id="dlgText"></div>
+  <div id="dlgOpts"></div>
+</div>
+
+<div id="inv" class="citypanel">
+  <h2>INVENTORY</h2>
+  <p class="dim"><span class="cores">⬡ <span id="invCores">0</span></span> · equipped gear applies to every dive</p>
+  <div class="eqrow" id="eqRow"></div>
+  <div id="invGrid"></div>
+  <button id="btnInvClose">Close [I]</button>
+</div>
+
+<div id="journal" class="citypanel">
+  <h2>JOURNAL</h2>
+  <div id="repList" style="width:min(460px,86vw)"></div>
+  <div id="questList"></div>
+  <p id="journalDone" class="dim"></p>
+  <button id="btnJournalClose">Close [J]</button>
+  <button id="btnExitTitle">Exit to Title</button>
+</div>
+
+<div id="vendor" class="citypanel">
+  <h2 id="vendorTitle">VENDOR</h2>
+  <p class="dim">stock rotates after every dive · faction rep lowers prices · <span class="cores">⬡ <span id="vendCores">0</span></span></p>
+  <div id="vendGrid" class="eqrow"></div>
+  <button id="btnVendClose">Close</button>
 </div>
 
 <script>
@@ -189,7 +290,31 @@ function metaCost(base,lvl){return Math.round(base*Math.pow(1.9,lvl));}
 function coresEarned(kills,time,bossKills,greedLvl,won){
   return Math.max(1,Math.round((kills*0.4+(time/60)*18+bossKills*40+(won?250:0))*(1+0.1*greedLvl)));
 }
-function defaultSave(){return {v:1,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0},settings:{sound:true}};}
+const SLOT_NAMES=['augment','shell','chip'];
+const RARITY_NAMES=['common','rare','epic'];
+const REP_TIERS=[{at:0,name:'Outsider'},{at:60,name:'Associate'},{at:150,name:'Trusted'},{at:320,name:'Inner Circle'}];
+const FACTION_IDS=['kessler','aurora','forge'];
+function repTier(v){let t=0;for(let i=0;i<REP_TIERS.length;i++)if(v>=REP_TIERS[i].at)t=i;return t;}
+function sanitizeItem(raw){
+  if(!raw||typeof raw!=='object')return null;
+  if(typeof raw.name!=='string'||raw.name.length<1||raw.name.length>60)return null;
+  if(SLOT_NAMES.indexOf(raw.slot)<0)return null;
+  if(RARITY_NAMES.indexOf(raw.rarity)<0)return null;
+  if(!raw.mods||typeof raw.mods!=='object')return null;
+  const mods={};
+  for(const k of['dmg','hp','spd','mag','armor','regen','cdr','xp','cores']){
+    const v=raw.mods[k];
+    if(typeof v==='number'&&isFinite(v)&&v>0)mods[k]=Math.round(v*10)/10;
+  }
+  if(Object.keys(mods).length===0)return null;
+  const price=(typeof raw.price==='number'&&isFinite(raw.price))?Math.max(0,Math.round(raw.price)):10;
+  const uid=(typeof raw.uid==='number'&&isFinite(raw.uid))?Math.floor(raw.uid):0;
+  return {uid,name:raw.name,slot:raw.slot,rarity:raw.rarity,mods,price};
+}
+function defaultSave(){return {v:2,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0},settings:{sound:true},
+  citySeed:0,uidc:1,rep:{kessler:0,aurora:0,forge:0},
+  inventory:[],equip:{augment:null,shell:null,chip:null},
+  quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}}};}
 function mergeSave(raw){
   const s=defaultSave();
   if(!raw||typeof raw!=='object')return s;
@@ -204,6 +329,31 @@ function mergeSave(raw){
   }
   if(raw.settings&&typeof raw.settings==='object'&&typeof raw.settings.sound==='boolean')
     s.settings.sound=raw.settings.sound;
+  if(typeof raw.citySeed==='number'&&isFinite(raw.citySeed))s.citySeed=Math.max(0,Math.floor(raw.citySeed));
+  if(typeof raw.uidc==='number'&&isFinite(raw.uidc))s.uidc=Math.max(1,Math.floor(raw.uidc));
+  if(raw.rep&&typeof raw.rep==='object')for(const k of FACTION_IDS){
+    const v=raw.rep[k];
+    if(typeof v==='number'&&isFinite(v))s.rep[k]=Math.max(0,Math.floor(v));
+  }
+  if(Array.isArray(raw.inventory))for(const it of raw.inventory.slice(0,24)){
+    const c=sanitizeItem(it);if(c)s.inventory.push(c);
+  }
+  if(raw.equip&&typeof raw.equip==='object')for(const k of SLOT_NAMES){
+    const c=sanitizeItem(raw.equip[k]);
+    if(c&&c.slot===k)s.equip[k]=c;
+  }
+  if(raw.quests&&typeof raw.quests==='object'){
+    if(raw.quests.active&&typeof raw.quests.active==='object')for(const k in raw.quests.active){
+      const q=raw.quests.active[k];
+      if(k.length<40&&q&&typeof q.p==='number'&&isFinite(q.p))s.quests.active[k]={p:Math.max(0,q.p)};
+    }
+    if(Array.isArray(raw.quests.done))for(const id of raw.quests.done.slice(0,300))
+      if(typeof id==='string'&&id.length<40&&s.quests.done.indexOf(id)<0)s.quests.done.push(id);
+    if(raw.quests.bounties&&typeof raw.quests.bounties==='object')for(const k of FACTION_IDS){
+      const v=raw.quests.bounties[k];
+      if(typeof v==='number'&&isFinite(v))s.quests.bounties[k]=Math.max(0,Math.floor(v));
+    }
+  }
   return s;
 }
 function fmtTime(t){
@@ -227,6 +377,7 @@ const SAVE_KEY='neonrift_save_v1';
 function loadSave(){let raw=null;try{raw=JSON.parse(localStorage.getItem(SAVE_KEY));}catch(e){}return mergeSave(raw);}
 let SAVE=loadSave();
 function persist(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(SAVE));}catch(e){}}
+if(!SAVE.citySeed){SAVE.citySeed=1+Math.floor(Math.random()*2147483000);persist();}
 
 /* ---------- audio (synthesized, no assets) ---------- */
 let AC=null;
@@ -273,6 +424,16 @@ window.addEventListener('keydown',e=>{
   if(state==='levelup'){
     if(k>='1'&&k<='3')pickCard(+k-1);
     if(k==='r')doReroll();
+  }
+  if(state==='city'){
+    if(cityPanel==='dialog'&&k>='1'&&k<='4')dlgChoose(+k-1);
+    else if(k==='e')interact();
+    else if(k==='i'&&!shopFromCity)togglePanel('inv');
+    else if(k==='j'&&!shopFromCity)togglePanel('journal');
+    else if(k==='escape'){
+      if(shopFromCity){shopFromCity=false;show(null);$('cityhud').classList.add('on');}
+      else if(cityPanel)closePanel();
+    }
   }
 });
 window.addEventListener('keyup',e=>{keys[(e.key||'').toLowerCase()]=false;});
@@ -344,6 +505,281 @@ const META_ITEMS=[
   {id:'railgun',icon:'☰',name:'Unlock · Railgun',desc:'Adds the Railgun to the upgrade pool',max:1,base:150},
   {id:'missiles',icon:'➶',name:'Unlock · Seeker Swarm',desc:'Adds homing missiles to the upgrade pool',max:1,base:150},
 ];
+/* ---------- RPG layer: factions, districts, NPCs, quests, items ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function hashStr(s){let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h>>>0;}
+
+const FACTIONS={
+  kessler:{name:'Kessler Syndicate',color:'#ff3b6b',icon:'♦',rival:'aurora',
+    blurb:'Smugglers and fixers. They keep the lanes open and take their cut.'},
+  aurora:{name:'Aurora Collective',color:'#b96bff',icon:'✦',rival:'forge',
+    blurb:'Rift-worshipping technomystics. They call the shards "prayers".'},
+  forge:{name:'Forge Union',color:'#ffe14d',icon:'⚒',rival:'kessler',
+    blurb:'Heavy industry holdouts. They melt rift salvage into honest steel.'},
+};
+const DISTRICT_DEFS=[
+  {id:'market',name:'NEON MARKET',faction:'kessler',
+    mod:{label:'Syndicate Turf',desc:'+25% cores · darter packs',cores:1.25,bias:'darter'}},
+  {id:'stacks',name:'THE STACKS',faction:'aurora',
+    mod:{label:'Datafall',desc:'+20% XP · more shooters',xp:1.2,bias:'shooter'}},
+  {id:'downtown',name:'DOWNTOWN CORE',faction:null,
+    mod:{label:'Open Breach',desc:'standard rift conditions'}},
+  {id:'forgeworks',name:'FORGEWORKS',faction:'forge',
+    mod:{label:'Heavy Industry',desc:'+50% salvage drops · armored tanks',drop:1.5,bias:'tank'}},
+  {id:'undergrid',name:'THE UNDERGRID',faction:null,
+    mod:{label:'Deep Rift',desc:'+40% cores & salvage · enemies +25% HP',cores:1.4,drop:1.4,hp:1.25,bias:'splitter'}},
+];
+const NPC_DEFS=[
+  {id:'vex',name:'Vex',role:'giver',faction:'kessler',d:0,ox:-170,oy:-70,icon:'♦',
+    lines:['The rift eats the careless. I pay the careful.']},
+  {id:'mama',name:'Mama Static',role:'vendor',faction:'kessler',d:0,ox:80,oy:120,icon:'⌬',
+    lines:['Fresh tech. Barely bloodstained.','Buy something or stop blocking my stall.']},
+  {id:'patch',name:'Patch',role:'flavor',faction:null,d:0,ox:-60,oy:140,icon:'◌',
+    lines:['I saw the rift blink once. Like it was looking back.',
+      'Vex pays well. Just don\'t ask what the cargo was.',
+      'The Undergrid hums at night. Mama says don\'t listen to it.']},
+  {id:'echo',name:'Sister Echo',role:'giver',faction:'aurora',d:1,ox:-150,oy:-80,icon:'✦',
+    lines:['The rift is not a wound. It is a door left ajar.']},
+  {id:'cantor',name:'Cantor-9',role:'vendor',faction:'aurora',d:1,ox:120,oy:100,icon:'⌬',
+    lines:['UNIT CANTOR-9. SALVAGE SANCTIFIED. PRICES FINAL.','THE COLLECTIVE PROVIDES. FOR A FEE.']},
+  {id:'lune',name:'Drifter Lune',role:'flavor',faction:null,d:1,ox:40,oy:-140,icon:'◌',
+    lines:['The Stacks used to be server farms. Now they farm something else.',
+      'Echo says the shards sing. I just hear my rent.',
+      'Forge Union won\'t set foot here. Old grudges run on backup power.']},
+  {id:'broker',name:'The Broker',role:'broker',faction:null,d:2,ox:0,oy:-110,icon:'◈',
+    lines:['Everything in this city is for sale. Even endings.']},
+  {id:'mendel',name:'Rig-Doc Mendel',role:'armory',faction:null,d:2,ox:-180,oy:80,icon:'⬡',
+    lines:['Your rig\'s held together by luck and solder. Let me fix the luck part.']},
+  {id:'opi',name:'OPI-8',role:'flavor',faction:null,d:2,ox:150,oy:-60,icon:'◌',
+    lines:['TONIGHT: rift activity at record highs. Sponsors remain optimistic.',
+      'REMINDER: dives are undertaken at your own risk. Salvage tax applies.',
+      'WEATHER: rain. Tomorrow: rain. The Core misses the sky.']},
+  {id:'brakka',name:'Brakka',role:'giver',faction:'forge',d:3,ox:-160,oy:-90,icon:'⚒',
+    lines:['Steel doesn\'t pray and steel doesn\'t smuggle. Steel holds.']},
+  {id:'tully',name:'Tully Sparks',role:'vendor',faction:'forge',d:3,ox:110,oy:110,icon:'⌬',
+    lines:['Union-stamped gear. Heavy, ugly, and it\'ll outlive you.','You break it, you bought it. You died in it, no refunds.']},
+  {id:'silas',name:'Silas',role:'vendor',faction:null,epic:true,d:4,ox:-120,oy:120,icon:'⌬',
+    lines:['No questions about where it came from. That\'s the discount.','Top shelf only. The rift keeps me stocked.']},
+  {id:'whisper',name:'Whisper',role:'flavor',faction:null,d:4,ox:90,oy:-130,icon:'◌',
+    lines:['Three titans guard the deep rift. The Warden. The Hierophant. The Maw.',
+      'Kill all three and the Broker will finally tell you what he\'s buying.',
+      'The rift didn\'t open. Something opened it. Sleep tight.']},
+];
+const CHAINS={kessler:['k1','k2','k3'],aurora:['a1','a2','a3'],forge:['f1','f2','f3']};
+const QUEST_DEFS={
+  k1:{faction:'kessler',giver:'vex',name:'Pest Control',type:'kill',etype:'grunt',count:60,
+    reward:{cores:60,rep:20},
+    offer:'Grunt-class spawn are chewing through my smuggling lanes. Cull sixty of them — make it loud enough that the rest remember.',
+    active:'Lanes are still crawling. Keep culling.',
+    done:'Clean work. The lanes breathe again, and the Syndicate notices people who deliver.'},
+  k2:{faction:'kessler',giver:'vex',name:'Marked Targets',type:'killElite',count:8,
+    reward:{cores:140,rep:30,item:'rare'},
+    offer:'The gold-trimmed ones — elites — carry rift-grade cores. Bring down eight. And don\'t skim; I count better than you.',
+    active:'Eight elites. Gold trim. You\'ll know them when they hurt.',
+    done:'Eight cores, all accounted for. Take this off the top shelf — you\'ve earned the good rack.'},
+  k3:{faction:'kessler',giver:'vex',name:'The Warden Falls',type:'boss',boss:'WARDEN',count:1,
+    reward:{cores:300,rep:60,item:'epic'},
+    offer:'The thing they call the WARDEN surfaces around 2:30 into a dive. It taxed my last three crews in blood. End it.',
+    active:'The Warden\'s still standing. My patience isn\'t.',
+    done:'The Warden\'s down. You just became the most expensive friend I have. Keep the hardware.'},
+  a1:{faction:'aurora',giver:'echo',name:'Datafall',type:'gems',count:150,
+    reward:{cores:60,rep:20},
+    offer:'Each shard the rift sheds is a syllable of something vast. Gather one hundred and fifty. Listen while you do.',
+    active:'The verse is incomplete. Keep gathering.',
+    done:'One hundred and fifty syllables. The Collective hears the sentence forming. So should you.'},
+  a2:{faction:'aurora',giver:'echo',name:'Ascension Protocol',type:'level',count:12,
+    reward:{cores:140,rep:30,item:'rare'},
+    offer:'Flesh ascends in thresholds. Reach the twelfth within a single dive — let the rift see what you are becoming.',
+    active:'The twelfth threshold waits. One dive. No shortcuts.',
+    done:'Twelve thresholds in one breath of the rift. You are closer to the door than you know.'},
+  a3:{faction:'aurora',giver:'echo',name:'Silence the Hierophant',type:'boss',boss:'HIEROPHANT',count:1,
+    reward:{cores:300,rep:60,item:'epic'},
+    offer:'A false priest preaches in the deep rift — the HIEROPHANT, around 6:00 in. Its sermon is a lie. Silence it.',
+    active:'The false sermon continues. Silence it.',
+    done:'The Hierophant is silent. The true signal comes through clean now. Take this — it was meant for you.'},
+  f1:{faction:'forge',giver:'brakka',name:'Stress Test',type:'survive',count:240,
+    reward:{cores:60,rep:20},
+    offer:'Words are cheap and divers die young. Hold the rift floor for four straight minutes, then we talk like colleagues.',
+    active:'Four minutes. The floor will tell me if you held it.',
+    done:'Four minutes, no cracks. You\'re Union material — even if you don\'t know which end of a wrench bites.'},
+  f2:{faction:'forge',giver:'brakka',name:'Heavy Salvage',type:'kill',etype:'tank',count:25,
+    reward:{cores:140,rep:30,item:'rare'},
+    offer:'Tank-class hulls smelt into the best plate this side of the rift. Crack twenty-five of them open for the Union.',
+    active:'The smelters are hungry. Twenty-five hulls.',
+    done:'Twenty-five hulls in the smelter. The Union forgets nothing — debts or favors. This is a favor.'},
+  f3:{faction:'forge',giver:'brakka',name:'Feed the Riftmaw',type:'boss',boss:'RIFTMAW',count:1,
+    reward:{cores:300,rep:60,item:'epic'},
+    offer:'The RIFTMAW surfaces at 9:00, deep in a dive. It ate the first Forgeworks. Feed it something it can\'t chew.',
+    active:'The Maw still hungers. Don\'t become the meal.',
+    done:'The Maw choked on you and died. The first Forgeworks rests easier. So do I.'},
+  seal:{faction:null,giver:'broker',name:'Seal the Rift',type:'win',count:1,
+    reward:{cores:1000,item:'epic'},
+    offer:'Three titans dead, three factions in your debt — and still the rift breathes. Survive a full dive, all ten minutes, and seal it. Name your price afterward.',
+    active:'The rift is still open. Ten minutes, one dive. Seal it.',
+    done:'It\'s done. The city won\'t thank you — it doesn\'t know how. I do. Payment in full.'},
+};
+function giverOf(f){return f==='kessler'?'vex':f==='aurora'?'echo':'brakka';}
+function bountyId(f){return 'bounty_'+f+'_'+SAVE.quests.bounties[f];}
+function getQuest(qid){
+  if(QUEST_DEFS[qid])return Object.assign({id:qid},QUEST_DEFS[qid]);
+  const m=/^bounty_([a-z]+)_(\d+)$/.exec(qid);
+  if(!m||!FACTIONS[m[1]])return null;
+  const f=m[1],n=+m[2];
+  const rng=mulberry32(((SAVE.citySeed^hashStr(qid))>>>0)||1);
+  const types=['grunt','darter','tank','splitter','shooter'];
+  const etype=types[Math.floor(rng()*types.length)];
+  const count=30+Math.floor(rng()*4)*10+Math.min(n,10)*10;
+  return {id:qid,faction:f,giver:giverOf(f),bounty:true,
+    name:'Bounty: '+etype+' cull',type:'kill',etype,count,
+    reward:{cores:40+count,rep:12},
+    offer:'Standing contract: '+count+' '+etype+'-class riftspawn. Standard rates, no deadline.',
+    active:'Contract\'s still open. '+count+' '+etype+'-class.',
+    done:'Contract closed. Payment cleared.'};
+}
+function questComplete(qid){
+  const a=SAVE.quests.active[qid];if(!a)return false;
+  const q=getQuest(qid);return !!q&&a.p>=q.count;
+}
+function acceptQuest(qid){
+  if(SAVE.quests.active[qid]||Object.keys(SAVE.quests.active).length>=4)return false;
+  const q=getQuest(qid);if(!q)return false;
+  SAVE.quests.active[qid]={p:0};persist();
+  notify('Quest accepted: '+q.name);
+  return true;
+}
+function questEvent(kind,value,amt){
+  for(const qid in SAVE.quests.active){
+    const q=getQuest(qid);if(!q)continue;
+    const a=SAVE.quests.active[qid];
+    if(a.p>=q.count)continue;
+    let inc=0;
+    if(q.type==='kill'&&kind==='kill'&&value===q.etype)inc=1;
+    else if(q.type==='killElite'&&kind==='elite')inc=1;
+    else if(q.type==='gems'&&kind==='gems')inc=amt||1;
+    else if(q.type==='boss'&&kind==='boss'&&value===q.boss)inc=q.count;
+    else if(q.type==='level'&&kind==='level'&&value>=q.count)inc=q.count;
+    else if(q.type==='survive'&&kind==='survive'&&value>=q.count)inc=q.count;
+    else if(q.type==='win'&&kind==='win')inc=q.count;
+    if(inc){
+      a.p=Math.min(q.count,a.p+inc);
+      if(a.p>=q.count){
+        const npc=NPC_DEFS.find(n=>n.id===q.giver);
+        notify('✔ '+q.name+' — return to '+(npc?npc.name:'the giver'));
+      }
+    }
+  }
+}
+function turnInQuest(qid){
+  const q=getQuest(qid);
+  if(!q||!questComplete(qid))return false;
+  delete SAVE.quests.active[qid];
+  if(q.bounty)SAVE.quests.bounties[q.faction]++;
+  else if(SAVE.quests.done.indexOf(qid)<0)SAVE.quests.done.push(qid);
+  SAVE.cores+=q.reward.cores;
+  let msg='+'+q.reward.cores+' ⬡';
+  if(q.faction&&q.reward.rep){
+    SAVE.rep[q.faction]+=q.reward.rep;
+    const rv=FACTIONS[q.faction].rival;
+    SAVE.rep[rv]=Math.max(0,SAVE.rep[rv]-Math.floor(q.reward.rep/3));
+    msg+=' · +'+q.reward.rep+' '+FACTIONS[q.faction].name+' rep';
+  }
+  if(q.reward.item){
+    const it=genItem(q.reward.item);
+    if(addItem(it))msg+=' · '+it.name;
+  }
+  persist();notify(msg);
+  if(city)refreshCityHUD();
+  SFX.buy();
+  return true;
+}
+
+/* ---------- items ---------- */
+const RARITIES={
+  common:{color:'#9db0de',mult:1,n:1,price:45},
+  rare:{color:'#3df2ff',mult:1.7,n:2,price:120},
+  epic:{color:'#b96bff',mult:2.6,n:3,price:280},
+};
+const AFFIXES=[
+  {stat:'dmg',adj:'Lethal',base:7,unit:'%',label:'weapon damage'},
+  {stat:'hp',adj:'Bulwark',base:16,unit:'',label:'max HP'},
+  {stat:'spd',adj:'Slipstream',base:5,unit:'%',label:'move speed'},
+  {stat:'mag',adj:'Tractor',base:14,unit:'%',label:'pickup range'},
+  {stat:'armor',adj:'Deflector',base:1,unit:'',label:'contact armor'},
+  {stat:'regen',adj:'Mending',base:0.5,unit:'/s',label:'HP regen'},
+  {stat:'cdr',adj:'Overclocked',base:5,unit:'%',label:'fire rate'},
+  {stat:'xp',adj:'Sage',base:9,unit:'%',label:'XP gain'},
+  {stat:'cores',adj:'Gilded',base:9,unit:'%',label:'core gain'},
+];
+const SLOT_INFO={augment:{noun:'Augment',icon:'⌖'},shell:{noun:'Shell',icon:'▣'},chip:{noun:'Chip',icon:'▤'}};
+function genItem(rarity,rng){
+  rng=rng||Math.random;
+  const rar=RARITIES[rarity]?rarity:'common';
+  const slot=SLOT_NAMES[Math.floor(rng()*3)];
+  const pool=AFFIXES.slice(),mods={};
+  let adj='';
+  for(let i=0;i<RARITIES[rar].n;i++){
+    const a=pool.splice(Math.floor(rng()*pool.length),1)[0];
+    if(i===0)adj=a.adj;
+    let v=a.base*RARITIES[rar].mult*(0.8+rng()*0.5);
+    if(a.stat==='armor')v=Math.max(1,Math.round(v));
+    else if(a.stat==='hp')v=Math.round(v);
+    mods[a.stat]=Math.round(v*10)/10;
+  }
+  return sanitizeItem({uid:SAVE.uidc++,name:adj+' '+SLOT_INFO[slot].noun,slot,rarity:rar,
+    mods,price:Math.round(RARITIES[rar].price*(0.85+rng()*0.4))});
+}
+function addItem(it){
+  if(!it)return false;
+  if(SAVE.inventory.length>=24){
+    SAVE.cores+=Math.floor(it.price*0.4);
+    notify('Inventory full — '+it.name+' auto-sold');
+    return false;
+  }
+  SAVE.inventory.push(it);
+  return true;
+}
+function itemStat(s){
+  let v=0;
+  for(const k of SLOT_NAMES){const it=SAVE.equip[k];if(it&&it.mods[s])v+=it.mods[s];}
+  return v;
+}
+function modText(mods){
+  return Object.keys(mods).map(k=>{
+    const a=AFFIXES.find(x=>x.stat===k);
+    return '+'+mods[k]+a.unit+' '+a.label;
+  }).join('<br>');
+}
+function equipItem(i){
+  const it=SAVE.inventory[i];if(!it)return false;
+  SAVE.inventory.splice(i,1);
+  const old=SAVE.equip[it.slot];
+  SAVE.equip[it.slot]=it;
+  if(old)SAVE.inventory.push(old);
+  persist();return true;
+}
+function unequipItem(slot){
+  const it=SAVE.equip[slot];
+  if(!it||SAVE.inventory.length>=24)return false;
+  SAVE.equip[slot]=null;SAVE.inventory.push(it);
+  persist();return true;
+}
+function sellItem(i){
+  const it=SAVE.inventory[i];if(!it)return false;
+  SAVE.inventory.splice(i,1);
+  SAVE.cores+=Math.floor(it.price*0.4);
+  persist();return true;
+}
+
+/* ---------- toasts ---------- */
+function notify(msg){
+  try{
+    const d=document.createElement('div');
+    d.className='toast';d.textContent=msg;
+    $('toasts').appendChild(d);
+    setTimeout(()=>{try{$('toasts').removeChild(d);}catch(e){}},4200);
+  }catch(e){}
+}
+
 const ENEMY_TYPES={
   grunt:{r:12,hp:18,spd:72,dmg:9,xp:1,color:'#ff3b6b',sides:3},
   darter:{r:9,hp:11,spd:158,dmg:7,xp:1,color:'#ff9b3d',sides:3},
@@ -366,9 +802,10 @@ let menuT=0;
 let lastPickupSfx=0;
 
 function newRun(){
-  const maxhp=100+20*(SAVE.meta.vit||0);
+  const maxhp=100+20*(SAVE.meta.vit||0)+Math.round(itemStat('hp'));
   return {
     t:0,kills:0,bossKills:0,xp:0,lvl:1,xpNext:xpForLevel(1),pending:0,
+    district:null,salvage:[],
     rerolls:SAVE.meta.reroll||0,choices:[],
     p:{x:0,y:0,vx:0,vy:0,r:12,hp:maxhp,maxhp,inv:0,aim:0},
     weapons:[{id:'blaster',lvl:1,cd:0,phase:0}],
@@ -378,12 +815,12 @@ function newRun(){
     spawnAcc:0,bossIdx:0,boss:null,shake:0,flash:0,
   };
 }
-function dmgMult(){return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(run.passives.power||0));}
-function cdMult(){return 1/(1+0.1*(run.passives.haste||0));}
-function moveSpeed(){return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(run.passives.boots||0));}
-function pickupR(){return 72*(1+0.3*(SAVE.meta.mag||0)+0.35*(run.passives.magnet||0));}
-function regenRate(){return 0.6*(SAVE.meta.regen||0)+1*(run.passives.regen||0);}
-function armorVal(){return SAVE.meta.armor||0;}
+function dmgMult(){return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(run.passives.power||0))*(1+itemStat('dmg')/100);}
+function cdMult(){return 1/((1+0.1*(run.passives.haste||0))*(1+itemStat('cdr')/100));}
+function moveSpeed(){return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(run.passives.boots||0)+itemStat('spd')/100);}
+function pickupR(){return 72*(1+0.3*(SAVE.meta.mag||0)+0.35*(run.passives.magnet||0)+itemStat('mag')/100);}
+function regenRate(){return 0.6*(SAVE.meta.regen||0)+1*(run.passives.regen||0)+itemStat('regen');}
+function armorVal(){return (SAVE.meta.armor||0)+itemStat('armor');}
 
 /* ---------- helpers on entities ---------- */
 function nearestEnemy(x,y,maxd,excl){
@@ -416,6 +853,12 @@ function damageEnemy(e,dmg,kx,ky){
 }
 function killEnemy(e){
   e.dead=true;run.kills++;
+  questEvent('kill',e.type);
+  if(e.elite)questEvent('elite');
+  const dropMul=(run.district&&run.district.mod.drop)||1;
+  if(e.boss)run.salvage.push(genItem(run.bossKills>=1?'epic':'rare'));
+  else if(e.elite&&Math.random()<0.09*dropMul)
+    run.salvage.push(genItem(Math.random()<0.25?'rare':'common'));
   burst(e.x,e.y,e.color,e.boss?60:(e.elite?22:10),e.boss?420:200);
   run.shake=Math.min(14,run.shake+(e.boss?12:(e.elite?3:0.6)));
   const gems=e.boss?15:(e.elite?4:1);
@@ -427,6 +870,7 @@ function killEnemy(e){
     run.bossKills++;run.boss=null;
     run.hearts.push({x:e.x,y:e.y});
     addText(e.x,e.y,e.name+' DOWN',e.color,22);
+    questEvent('boss',e.name);
     SFX.boss();
   } else if(Math.random()<0.022){
     run.hearts.push({x:e.x,y:e.y});
@@ -442,7 +886,7 @@ function spawnEnemy(type,fx,fy){
     const a=rand(0,Math.PI*2),r=Math.hypot(W,H)/2+90;
     x=p.x+Math.cos(a)*r;y=p.y+Math.sin(a)*r;
   }
-  const sc=hpScale(run.t);
+  const sc=hpScale(run.t)*((run.district&&run.district.mod.hp)||1);
   const elite=fx==null&&run.t>120&&Math.random()<Math.min(0.16,(run.t-120)/2400);
   const e={
     type,x,y,vx:0,vy:0,
@@ -720,6 +1164,7 @@ function update(dt){
     }
     if(d<p.r+10){
       g.dead=true;gainXP(g.v);
+      questEvent('gems',null,g.v);
       if(run.t-lastPickupSfx>0.09){lastPickupSfx=run.t;SFX.pickup();}
     }
   }
@@ -768,6 +1213,7 @@ function pickType(t){
   if(t>150)pool.push('splitter');
   if(t>210)pool.push('shooter','tank');
   if(t>330)pool.push('shooter','splitter','tank');
+  if(run.district&&run.district.mod.bias&&t>30)pool.push(run.district.mod.bias,run.district.mod.bias);
   return pool[Math.floor(Math.random()*pool.length)];
 }
 function hurtPlayer(dmg){
@@ -779,9 +1225,10 @@ function hurtPlayer(dmg){
   SFX.hurt();
 }
 function gainXP(v){
-  run.xp+=v;
+  run.xp+=v*((run.district&&run.district.mod.xp)||1)*(1+itemStat('xp')/100);
   while(run.xp>=run.xpNext){
     run.xp-=run.xpNext;run.lvl++;run.xpNext=xpForLevel(run.lvl);run.pending++;
+    questEvent('level',run.lvl);
   }
 }
 
@@ -867,20 +1314,32 @@ function doReroll(){
 }
 
 /* ---------- run lifecycle ---------- */
-function startRun(){
+function startRun(district){
   run=newRun();
+  run.district=district||null;
+  if(district)lastDistrict=district;
   state='run';
+  closePanel();
+  $('cityhud').classList.remove('on');
   show(null);
   $('hud').classList.add('on');
+  if(district)notify(district.name+' dive — '+district.mod.label);
   SFX.click();
 }
 function endRun(won){
-  const earned=coresEarned(run.kills,run.t,run.bossKills,SAVE.meta.greed||0,won);
+  questEvent('survive',run.t);
+  if(won)questEvent('win',1);
+  const coreMul=((run.district&&run.district.mod.cores)||1)*(1+itemStat('cores')/100);
+  const earned=Math.round(coresEarned(run.kills,run.t,run.bossKills,SAVE.meta.greed||0,won)*coreMul);
   SAVE.cores+=earned;
   SAVE.stats.runs++;
   SAVE.stats.kills+=run.kills;
   if(run.t>SAVE.stats.best)SAVE.stats.best=Math.floor(run.t);
   if(won)SAVE.stats.wins++;
+  let salvageHtml='';
+  for(const it of run.salvage){
+    if(addItem(it))salvageHtml+='<span style="color:'+RARITIES[it.rarity].color+'">'+SLOT_INFO[it.slot].icon+' '+it.name+'</span> · ';
+  }
   persist();
   state='over';
   $('overTitle').textContent=won?'RIFT SEALED':'SIGNAL LOST';
@@ -888,7 +1347,8 @@ function endRun(won){
   $('overStats').innerHTML=
     'survived <b>'+fmtTime(run.t)+'</b> · level <b>'+run.lvl+'</b> · <b>'+run.kills+'</b> kills'+
     (run.bossKills?' · <b>'+run.bossKills+'</b> boss'+(run.bossKills>1?'es':'')+' destroyed':'')+
-    '<br>best: <b>'+fmtTime(SAVE.stats.best)+'</b>';
+    '<br>best: <b>'+fmtTime(SAVE.stats.best)+'</b>'+
+    (salvageHtml?'<br><br>SALVAGE — '+salvageHtml.slice(0,-3):'');
   $('overEarn').textContent='+ '+earned+' ⬡ cores';
   show('over');
   won?SFX.win():SFX.die();
@@ -1141,16 +1601,20 @@ function buyMeta(id){
   return true;
 }
 
-$('btnStart').addEventListener('click',startRun);
-$('btnAgain').addEventListener('click',startRun);
-$('btnShop').addEventListener('click',()=>{refreshShop();show('shop');SFX.click();});
-$('btnShopBack').addEventListener('click',()=>{show('menu');SFX.click();});
+$('btnStart').addEventListener('click',()=>enterCity(lastDistrict?lastDistrict.i:2));
+$('btnAgain').addEventListener('click',()=>startRun(lastDistrict));
+$('btnShop').addEventListener('click',()=>{shopFromCity=false;refreshShop();show('shop');SFX.click();});
+$('btnShopBack').addEventListener('click',()=>{
+  SFX.click();
+  if(shopFromCity){shopFromCity=false;show(null);$('cityhud').classList.add('on');}
+  else show('menu');
+});
 $('btnMute').addEventListener('click',()=>{
   SAVE.settings.sound=!SAVE.settings.sound;persist();refreshMenu();
 });
 $('btnResume').addEventListener('click',togglePause);
 $('btnQuit').addEventListener('click',()=>{if(state==='pause')endRun(false);});
-$('btnMenu').addEventListener('click',()=>{run=null;state='menu';show('menu');SFX.click();});
+$('btnMenu').addEventListener('click',()=>{SFX.click();enterCity(lastDistrict?lastDistrict.i:2);});
 $('btnReroll').addEventListener('click',doReroll);
 $('cards').addEventListener('click',e=>{
   let n=e.target;
@@ -1181,6 +1645,507 @@ function updateHUD(){
   }
 }
 
+/* ---------- city: generation ---------- */
+const DW=980,DH=1150;
+const SIGN_GLYPHS='ネオリフ電脳市場鋼雨光霊';
+let city=null,cityPanel=null,nearThing=null,lastDistrict=null,shopFromCity=false;
+const cityPos={x:0,y:40,aim:0,d:2};
+let dlg=null,vendorSold={};
+function genCity(seed){
+  const rng=mulberry32(seed||1);
+  const c={seed:seed||1,districts:[],buildings:[],npcs:[],gates:[],
+    bounds:{x0:0,x1:DISTRICT_DEFS.length*DW,y0:-DH/2,y1:DH/2}};
+  DISTRICT_DEFS.forEach((def,i)=>{
+    const x0=i*DW;
+    const d=Object.assign({i,x0,x1:x0+DW,cx:x0+DW/2,cy:40},def);
+    c.districts.push(d);
+    const col=d.faction?FACTIONS[d.faction].color:'#3df2ff';
+    const alts=['#ff7ad9','#7dff8a','#ff9b3d','#3df2ff'];
+    const nb=9+Math.floor(rng()*5);
+    for(let b=0;b<nb;b++){
+      const top=rng()<0.5;
+      const w=90+rng()*150,h=80+rng()*160;
+      const bx=x0+40+rng()*(DW-80-w);
+      const by=top?(-DH/2+30+rng()*(315-h)):(230+rng()*(315-h));
+      c.buildings.push({x:bx,y:by,w,h,d:i,
+        color:rng()<0.7?col:alts[Math.floor(rng()*alts.length)],
+        sign:rng()<0.45,
+        signTxt:Array.from({length:2+Math.floor(rng()*3)},()=>SIGN_GLYPHS[Math.floor(rng()*SIGN_GLYPHS.length)]).join('')});
+    }
+    c.gates.push({x:d.cx+270,y:40,d:i});
+  });
+  for(const n of NPC_DEFS){
+    const d=c.districts[n.d];
+    c.npcs.push(Object.assign({x:d.cx+n.ox,y:n.oy},n));
+  }
+  return c;
+}
+function hitsBuilding(x,y){
+  for(const b of city.buildings)
+    if(x>b.x-14&&x<b.x+b.w+14&&y>b.y-14&&y<b.y+b.h+14)return true;
+  return false;
+}
+function enterCity(dIdx){
+  if(!city)city=genCity(SAVE.citySeed);
+  const d=city.districts[clamp(dIdx==null?2:dIdx,0,city.districts.length-1)];
+  cityPos.x=d.cx;cityPos.y=110;cityPos.d=d.i;
+  run=null;state='city';cityPanel=null;shopFromCity=false;
+  show(null);
+  $('cityhud').classList.add('on');
+  refreshCityHUD();
+  persist();
+}
+function exitToTitle(){
+  closePanel();
+  run=null;state='menu';
+  $('cityhud').classList.remove('on');
+  show('menu');
+}
+function refreshCityHUD(){
+  if(!city)return;
+  const d=city.districts[cityPos.d];
+  const f=d.faction?FACTIONS[d.faction]:null;
+  $('dnName').textContent=d.name;
+  $('dnName').style.color=f?f.color:'#3df2ff';
+  $('dnFaction').textContent=(f?f.name:'CONTESTED')+' · '+d.mod.label+' · '+d.mod.desc;
+  $('cityCores').textContent='⬡ '+SAVE.cores;
+}
+/* ---------- city: update ---------- */
+function cityUpdate(dt){
+  const sp=300;
+  let mx=0,my=0;
+  if(keys['w']||keys['arrowup'])my-=1;
+  if(keys['s']||keys['arrowdown'])my+=1;
+  if(keys['a']||keys['arrowleft'])mx-=1;
+  if(keys['d']||keys['arrowright'])mx+=1;
+  if(mx||my){
+    const l=Math.hypot(mx,my);
+    mx/=l;my/=l;
+    cityPos.aim=Math.atan2(my,mx);
+    const nx=cityPos.x+mx*sp*dt,ny=cityPos.y+my*sp*dt;
+    if(!hitsBuilding(nx,cityPos.y))cityPos.x=nx;
+    if(!hitsBuilding(cityPos.x,ny))cityPos.y=ny;
+    cityPos.x=clamp(cityPos.x,city.bounds.x0+24,city.bounds.x1-24);
+    cityPos.y=clamp(cityPos.y,city.bounds.y0+24,city.bounds.y1-24);
+  }
+  const dIdx=clamp(Math.floor(cityPos.x/DW),0,city.districts.length-1);
+  if(dIdx!==cityPos.d){cityPos.d=dIdx;refreshCityHUD();}
+  nearThing=null;
+  let bd=85*85;
+  for(const n of city.npcs){
+    const d2=dist2(cityPos.x,cityPos.y,n.x,n.y);
+    if(d2<bd){bd=d2;nearThing={kind:'npc',npc:n};}
+  }
+  for(const g of city.gates){
+    const d2=dist2(cityPos.x,cityPos.y,g.x,g.y);
+    if(d2<bd){bd=d2;nearThing={kind:'gate',gate:g};}
+  }
+  const hint=$('interactHint');
+  if(nearThing){
+    hint.style.display='block';
+    if(nearThing.kind==='gate'){
+      const d=city.districts[nearThing.gate.d];
+      hint.textContent='[E] DIVE — '+d.mod.label+' · '+d.mod.desc;
+    } else {
+      const n=nearThing.npc;
+      const ready=NPCQuestReady(n);
+      hint.textContent='[E] TALK — '+n.name+(ready?' ✔':'');
+    }
+  } else hint.style.display='none';
+}
+function NPCQuestReady(n){
+  for(const qid in SAVE.quests.active){
+    const q=getQuest(qid);
+    if(q&&q.giver===n.id&&questComplete(qid))return true;
+  }
+  return false;
+}
+function interact(){
+  if(!nearThing||cityPanel||shopFromCity)return;
+  if(nearThing.kind==='gate'){
+    startRun(city.districts[nearThing.gate.d]);
+  } else openDialog(nearThing.npc);
+}
+/* ---------- city: render ---------- */
+function cityRender(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.globalCompositeOperation='source-over';
+  const sky=ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,'#070512');sky.addColorStop(1,'#0b0719');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  const camx=cityPos.x-W/2,camy=cityPos.y-H/2;
+  /* distant stars */
+  ctx.fillStyle='#5a6c9a';
+  for(let i=0;i<40;i++){
+    const sx=(hash(i,5,3)*1.5*W-camx*0.1)%W,sy=hash(i,6,3)*H*0.5;
+    ctx.globalAlpha=0.4;
+    ctx.fillRect(((sx%W)+W)%W,sy,1.5,1.5);
+  }
+  ctx.globalAlpha=1;
+  ctx.save();
+  ctx.translate(-camx,-camy);
+  /* district grounds + plaza rings */
+  for(const d of city.districts){
+    if(d.x1<camx-60||d.x0>camx+W+60)continue;
+    const col=d.faction?FACTIONS[d.faction].color:'#3df2ff';
+    ctx.fillStyle='rgba(255,255,255,0.015)';
+    ctx.fillRect(d.x0+8,city.bounds.y0,DW-16,DH);
+    ctx.strokeStyle=col+'26';ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(d.cx,d.cy,210,0,Math.PI*2);ctx.stroke();
+    ctx.beginPath();ctx.arc(d.cx,d.cy,214,0,Math.PI*2);ctx.stroke();
+  }
+  /* main strip road */
+  ctx.fillStyle='rgba(0,0,0,0.4)';
+  ctx.fillRect(city.bounds.x0,-46,city.bounds.x1-city.bounds.x0,92);
+  ctx.strokeStyle='rgba(255,225,77,0.12)';
+  ctx.lineWidth=2;ctx.setLineDash([26,30]);
+  ctx.beginPath();ctx.moveTo(city.bounds.x0,0);ctx.lineTo(city.bounds.x1,0);ctx.stroke();
+  ctx.setLineDash([]);
+  /* buildings */
+  for(const b of city.buildings){
+    if(b.x+b.w<camx-60||b.x>camx+W+60)continue;
+    ctx.fillStyle='#0a0d1d';
+    ctx.fillRect(b.x,b.y,b.w,b.h);
+    ctx.strokeStyle=b.color+'55';ctx.lineWidth=1.5;
+    ctx.strokeRect(b.x,b.y,b.w,b.h);
+    ctx.globalCompositeOperation='lighter';
+    ctx.fillStyle=b.color+'2e';
+    ctx.fillRect(b.x,b.y,b.w,3);
+    ctx.globalCompositeOperation='source-over';
+    for(let wx=b.x+9;wx<b.x+b.w-12;wx+=23)for(let wy=b.y+11;wy<b.y+b.h-12;wy+=27){
+      const hsh=hash(Math.floor(wx*0.7),Math.floor(wy*0.7),city.seed%97);
+      if(hsh>0.45){
+        ctx.fillStyle=hsh>0.86?b.color+'bb':'rgba(255,238,170,0.15)';
+        ctx.fillRect(wx,wy,6,9);
+      }
+    }
+    if(b.sign){
+      const sx=b.x+b.w/2;
+      ctx.globalCompositeOperation='lighter';
+      drawGlow(sx,b.y+26,26,b.color,0.45);
+      ctx.globalCompositeOperation='source-over';
+      ctx.font='700 15px monospace';ctx.textAlign='center';
+      ctx.fillStyle=b.color;
+      for(let ci=0;ci<b.signTxt.length;ci++)
+        ctx.fillText(b.signTxt[ci],sx,b.y+20+ci*17);
+    }
+  }
+  /* rift gates */
+  for(const g of city.gates){
+    if(g.x<camx-120||g.x>camx+W+120)continue;
+    const pulse=1+0.13*Math.sin(menuT*3+g.d*2);
+    ctx.globalCompositeOperation='lighter';
+    drawGlow(g.x,g.y,46*pulse,'#3df2ff',0.75);
+    drawGlow(g.x,g.y,20,'#ffffff',0.55);
+    ctx.globalCompositeOperation='source-over';
+    ctx.strokeStyle='#3df2ff';ctx.lineWidth=2;
+    for(let ri=0;ri<2;ri++){
+      ctx.globalAlpha=0.55;
+      const a0=menuT*(ri?1.5:-1.1)+ri*2;
+      ctx.beginPath();ctx.arc(g.x,g.y,27+ri*12,a0,a0+Math.PI*1.4);ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+    ctx.font='10px monospace';ctx.textAlign='center';
+    ctx.fillStyle='#8fd6ff';
+    ctx.fillText('RIFT GATE',g.x,g.y+62);
+  }
+  /* npcs */
+  for(const n of city.npcs){
+    if(n.x<camx-80||n.x>camx+W+80)continue;
+    const col=n.faction?FACTIONS[n.faction].color:'#8fd6ff';
+    const bob=Math.sin(menuT*2+n.x*0.01)*3;
+    ctx.globalCompositeOperation='lighter';
+    drawGlow(n.x,n.y,24,col,0.35);
+    ctx.globalCompositeOperation='source-over';
+    ctx.fillStyle='#0c1022';ctx.strokeStyle=col;ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.ellipse(n.x,n.y+4,7,12,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.arc(n.x,n.y-13,6,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.font='14px monospace';ctx.textAlign='center';
+    ctx.fillStyle=col;
+    ctx.fillText(NPCQuestReady(n)?'✔':n.icon,n.x,n.y-26+bob);
+    if(nearThing&&nearThing.npc===n){
+      ctx.font='11px monospace';ctx.fillStyle='#cfe0ff';
+      ctx.fillText(n.name,n.x,n.y+32);
+    }
+  }
+  /* player rig */
+  ctx.globalCompositeOperation='lighter';
+  drawGlow(cityPos.x,cityPos.y,30,'#3df2ff',0.5);
+  ctx.globalCompositeOperation='source-over';
+  ctx.save();
+  ctx.translate(cityPos.x,cityPos.y);ctx.rotate(cityPos.aim);
+  ctx.beginPath();
+  ctx.moveTo(14,0);ctx.lineTo(-9,8);ctx.lineTo(-5,0);ctx.lineTo(-9,-8);
+  ctx.closePath();
+  ctx.fillStyle='rgba(8,14,30,0.95)';ctx.fill();
+  ctx.strokeStyle='#3df2ff';ctx.lineWidth=2;ctx.stroke();
+  ctx.restore();
+  ctx.restore();
+  /* rain (screen space, derived from menuT so it never desyncs) */
+  ctx.globalCompositeOperation='lighter';
+  ctx.strokeStyle='rgba(140,200,255,0.12)';ctx.lineWidth=1;
+  ctx.beginPath();
+  const wrap=(v,m)=>((v%m)+m)%m;
+  for(let i=0;i<110;i++){
+    const spd=520+hash(i,3,11)*420;
+    const rx=wrap(hash(i,1,11)*(W+60)-menuT*70,W+60)-30;
+    const ry=wrap(hash(i,2,11)*(H+90)+menuT*spd,H+90)-45;
+    ctx.moveTo(rx,ry);ctx.lineTo(rx-3,ry+14);
+  }
+  ctx.stroke();
+  ctx.globalCompositeOperation='source-over';
+  /* minimap */
+  const mw=170,mh=30,mx0=W-mw-22,my0=H-mh-50;
+  ctx.fillStyle='rgba(8,12,26,0.8)';
+  ctx.fillRect(mx0-4,my0-4,mw+8,mh+8);
+  ctx.strokeStyle='rgba(61,242,255,0.3)';ctx.lineWidth=1;
+  ctx.strokeRect(mx0-4,my0-4,mw+8,mh+8);
+  const bw=mw/city.districts.length;
+  city.districts.forEach((d,i)=>{
+    const col=d.faction?FACTIONS[d.faction].color:'#3df2ff';
+    ctx.fillStyle=col+(i===cityPos.d?'66':'22');
+    ctx.fillRect(mx0+i*bw+1,my0,bw-2,mh);
+  });
+  ctx.fillStyle='#ffffff';
+  const px=mx0+clamp(cityPos.x/(city.bounds.x1-city.bounds.x0),0,1)*mw;
+  ctx.fillRect(px-1.5,my0+mh/2-1.5,3,3);
+}
+/* ---------- dialogue ---------- */
+function roleLabel(r){
+  return {giver:'Fixer',vendor:'Vendor',flavor:'Local',broker:'Information Broker',armory:'Rig-Doc'}[r]||'';
+}
+function fmtProgress(q,a){
+  if(q.type==='survive')return fmtTime(Math.min(a.p,q.count))+' / '+fmtTime(q.count);
+  return Math.floor(a.p)+' / '+q.count;
+}
+function openDialog(npc){
+  closePanel();
+  cityPanel='dialog';dlg={npc};
+  $('dialog').classList.add('on');
+  renderDialog(rootNode(npc));
+  SFX.click();
+}
+function renderDialog(node){
+  const npc=dlg.npc;
+  $('dlgName').textContent=npc.name;
+  $('dlgName').style.color=npc.faction?FACTIONS[npc.faction].color:'#3df2ff';
+  $('dlgRole').textContent=(npc.faction?FACTIONS[npc.faction].name+' · ':'')+roleLabel(npc.role);
+  $('dlgText').textContent=node.text;
+  dlg.opts=node.opts;
+  let html='';
+  node.opts.forEach((o,i)=>{html+='<button class="dopt" data-o="'+i+'">['+(i+1)+'] '+o.label+'</button>';});
+  $('dlgOpts').innerHTML=html;
+}
+function dlgChoose(i){
+  if(!dlg||!dlg.opts||!dlg.opts[i])return;
+  const o=dlg.opts[i];
+  SFX.click();
+  if(o.act==='close'){closePanel();return;}
+  if(typeof o.act==='function'){o.act();return;}
+  if(o.go)renderDialog(o.go());
+}
+function flavorLine(npc){
+  return npc.lines[Math.floor(Math.random()*npc.lines.length)];
+}
+function rootNode(npc){
+  if(npc.role==='giver'||npc.role==='broker')return giverNode(npc);
+  if(npc.role==='vendor')return {
+    text:flavorLine(npc),
+    opts:[
+      {label:'Show me your stock',act:()=>openVendor(npc)},
+      {label:'Who are you?',go:()=>({text:vendorAbout(npc),opts:[{label:'Back',go:()=>rootNode(npc)},{label:'Leave',act:'close'}]})},
+      {label:'Leave',act:'close'},
+    ]};
+  if(npc.role==='armory')return {
+    text:flavorLine(npc),
+    opts:[
+      {label:'Open the Armory (permanent upgrades)',act:()=>{closePanel();shopFromCity=true;$('cityhud').classList.remove('on');refreshShop();show('shop');}},
+      {label:'Leave',act:'close'},
+    ]};
+  return {text:flavorLine(npc),opts:[
+    {label:'Anything else?',go:()=>rootNode(npc)},
+    {label:'Leave',act:'close'},
+  ]};
+}
+function vendorAbout(npc){
+  if(npc.faction)return FACTIONS[npc.faction].blurb+' Rep tier '+(repTier(SAVE.rep[npc.faction])+1)+' — '+REP_TIERS[repTier(SAVE.rep[npc.faction])].name+'. Better standing, better prices.';
+  return 'Independent operator. No faction, no discounts, no paperwork.';
+}
+function giverNode(npc){
+  /* active quest from this giver? */
+  let activeQ=null;
+  for(const qid in SAVE.quests.active){
+    const q=getQuest(qid);
+    if(q&&q.giver===npc.id){activeQ=q;break;}
+  }
+  if(activeQ){
+    const a=SAVE.quests.active[activeQ.id];
+    if(a.p>=activeQ.count)return {text:activeQ.done,opts:[
+      {label:'Collect reward',act:()=>{turnInQuest(activeQ.id);renderDialog(giverNode(npc));}},
+      {label:'Leave',act:'close'}]};
+    return {text:activeQ.active+'  ['+fmtProgress(activeQ,a)+']',opts:[{label:'On it.',act:'close'}]};
+  }
+  if(npc.role==='broker'){
+    if(SAVE.quests.done.indexOf('seal')>=0)
+      return {text:'The rift is sealed and the city is dreaming again. Whatever you need, it\'s yours — I always settle my accounts.',
+        opts:[{label:'Leave',act:'close'}]};
+    const allChains=CHAINS.kessler.concat(CHAINS.aurora,CHAINS.forge);
+    const remaining=allChains.filter(id=>SAVE.quests.done.indexOf(id)<0).length;
+    if(remaining>0)return {
+      text:'I broker endings, and yours isn\'t writable yet. Finish what Vex, Echo and Brakka started — '+remaining+' job'+(remaining>1?'s':'')+' remain between you and my offer.',
+      opts:[{label:'I\'ll be back.',act:'close'}]};
+    const q=getQuest('seal');
+    return {text:q.offer,opts:[
+      {label:'Accept — '+q.name,act:()=>{acceptQuest('seal');closePanel();}},
+      {label:'Not yet',act:'close'}]};
+  }
+  const nextQ=CHAINS[npc.faction].find(id=>SAVE.quests.done.indexOf(id)<0);
+  if(nextQ){
+    const q=getQuest(nextQ);
+    return {text:q.offer,opts:[
+      {label:'Accept — '+q.name+' (+'+q.reward.cores+' ⬡, +'+q.reward.rep+' rep)',act:()=>{acceptQuest(nextQ);closePanel();}},
+      {label:'Not now',act:'close'}]};
+  }
+  const bq=getQuest(bountyId(npc.faction));
+  return {text:'Our business is settled — but contracts never stop. '+bq.offer,opts:[
+    {label:'Take the bounty — '+bq.count+' '+bq.etype+' (+'+bq.reward.cores+' ⬡)',act:()=>{acceptQuest(bq.id);closePanel();}},
+    {label:'Leave',act:'close'}]};
+}
+/* ---------- panels: inventory / journal / vendor ---------- */
+function togglePanel(p){
+  if(cityPanel===p){closePanel();return;}
+  closePanel();
+  cityPanel=p;
+  if(p==='inv')renderInv();
+  if(p==='journal')renderJournal();
+  $(p).classList.add('on');
+  SFX.click();
+}
+function closePanel(){
+  if(!cityPanel)return;
+  $(cityPanel).classList.remove('on');
+  cityPanel=null;dlg=null;
+}
+function renderInv(){
+  $('invCores').textContent=SAVE.cores;
+  $('eqRow').innerHTML=SLOT_NAMES.map(s=>{
+    const it=SAVE.equip[s];
+    return '<div class="eqslot"><div class="slabel">'+SLOT_INFO[s].icon+' '+s+'</div>'+
+      (it?'<div class="iname" style="color:'+RARITIES[it.rarity].color+'">'+it.name+'</div>'+
+          '<div class="imods">'+modText(it.mods)+'</div>'+
+          '<button class="sbuy" data-uneq="'+s+'">Unequip</button>'
+        :'<div class="dim" style="margin-top:14px">— empty —</div>')+
+      '</div>';
+  }).join('');
+  $('invGrid').innerHTML=SAVE.inventory.map((it,i)=>
+    '<div class="item" style="--ic:'+RARITIES[it.rarity].color+'">'+
+    '<div class="iname">'+SLOT_INFO[it.slot].icon+' '+it.name+'</div>'+
+    '<div class="imods">'+modText(it.mods)+'</div>'+
+    '<button class="sbuy" data-eq="'+i+'">Equip</button> '+
+    '<button class="sbuy" data-sell="'+i+'">Sell ⬡'+Math.floor(it.price*0.4)+'</button></div>'
+  ).join('')||'<p class="dim">No gear yet — elites and bosses drop salvage in the rift.</p>';
+}
+function renderJournal(){
+  let rep='';
+  for(const f of FACTION_IDS){
+    const fd=FACTIONS[f],v=SAVE.rep[f],t=repTier(v);
+    const next=REP_TIERS[t+1];
+    rep+='<div style="margin-bottom:6px"><span style="color:'+fd.color+'">'+fd.icon+' '+fd.name+'</span>'+
+      ' — '+REP_TIERS[t].name+' ('+v+(next?' / '+next.at:'')+' rep)'+
+      '<div class="repbar"><div class="repfill" style="background:'+fd.color+';width:'+
+      (next?clamp(v/next.at*100,0,100):100)+'%"></div></div></div>';
+  }
+  $('repList').innerHTML=rep;
+  const qids=Object.keys(SAVE.quests.active);
+  $('questList').innerHTML=qids.map(qid=>{
+    const q=getQuest(qid);if(!q)return '';
+    const a=SAVE.quests.active[qid];
+    const fd=q.faction?FACTIONS[q.faction]:null;
+    const npc=NPC_DEFS.find(n=>n.id===q.giver);
+    return '<div class="qentry"><b style="color:'+(fd?fd.color:'#3df2ff')+'">'+q.name+'</b>'+
+      ' <span class="dim">· '+(npc?npc.name:'')+(a.p>=q.count?' · ✔ ready to turn in':'')+'</span>'+
+      '<div class="dim" style="margin-top:3px">'+q.active+'</div>'+
+      '<div class="qbar"><div class="qfill" style="width:'+clamp(a.p/q.count*100,0,100)+'%"></div></div>'+
+      '<div class="dim" style="margin-top:3px">'+fmtProgress(q,a)+'</div></div>';
+  }).join('')||'<p class="dim">No active quests — fixers mark their districts on the strip.</p>';
+  $('journalDone').textContent=SAVE.quests.done.length+' quests completed · '+
+    (SAVE.quests.bounties.kessler+SAVE.quests.bounties.aurora+SAVE.quests.bounties.forge)+' bounties closed';
+}
+function vendPrice(npc,it){
+  const tier=npc.faction?repTier(SAVE.rep[npc.faction]):0;
+  return Math.max(5,Math.round(it.price*(1-0.06*tier)));
+}
+function vendorStock(npc){
+  const rng=mulberry32(((SAVE.citySeed^hashStr(npc.id))+SAVE.stats.runs*7919)>>>0||1);
+  const tier=npc.faction?repTier(SAVE.rep[npc.faction]):0;
+  const stock=[];
+  for(let i=0;i<3;i++){
+    const roll=rng();
+    const rar=npc.epic?'epic':(roll<0.14+0.1*tier?'epic':roll<0.55?'rare':'common');
+    stock.push(genItem(rar,rng));
+  }
+  return stock;
+}
+function openVendor(npc){
+  closePanel();
+  cityPanel='vendor';dlg={npc};
+  $('vendor').classList.add('on');
+  renderVendor(npc);
+}
+function renderVendor(npc){
+  $('vendorTitle').textContent=npc.name.toUpperCase();
+  $('vendCores').textContent=SAVE.cores;
+  const key=npc.id+'_'+SAVE.stats.runs;
+  const sold=vendorSold[key]||{};
+  const stock=vendorStock(npc);
+  $('vendGrid').innerHTML=stock.map((it,i)=>{
+    const price=vendPrice(npc,it);
+    return '<div class="item" style="--ic:'+RARITIES[it.rarity].color+';width:200px">'+
+      '<div class="iname">'+SLOT_INFO[it.slot].icon+' '+it.name+'</div>'+
+      '<div class="imods">'+modText(it.mods)+'</div>'+
+      (sold[i]?'<button class="sbuy" disabled>SOLD</button>'
+        :'<button class="sbuy" data-vbuy="'+i+'" '+(SAVE.cores<price?'disabled':'')+'>⬡ '+price+'</button>')+
+      '</div>';
+  }).join('');
+}
+function buyVendor(idx){
+  const npc=dlg&&dlg.npc;if(!npc)return false;
+  const key=npc.id+'_'+SAVE.stats.runs;
+  vendorSold[key]=vendorSold[key]||{};
+  if(vendorSold[key][idx])return false;
+  const stock=vendorStock(npc);
+  const it=stock[idx];if(!it)return false;
+  const price=vendPrice(npc,it);
+  if(SAVE.cores<price||SAVE.inventory.length>=24)return false;
+  SAVE.cores-=price;
+  it.uid=SAVE.uidc++;
+  SAVE.inventory.push(it);
+  vendorSold[key][idx]=true;
+  persist();renderVendor(npc);refreshCityHUD();
+  SFX.buy();
+  return true;
+}
+/* ---------- city UI wiring ---------- */
+$('btnInvClose').addEventListener('click',closePanel);
+$('btnJournalClose').addEventListener('click',closePanel);
+$('btnVendClose').addEventListener('click',closePanel);
+$('btnExitTitle').addEventListener('click',exitToTitle);
+$('dlgOpts').addEventListener('click',e=>{
+  let n=e.target;
+  while(n&&n!==$('dlgOpts')&&(!n.dataset||n.dataset.o==null))n=n.parentNode;
+  if(n&&n.dataset&&n.dataset.o!=null)dlgChoose(+n.dataset.o);
+});
+$('inv').addEventListener('click',e=>{
+  const t=e.target;if(!t||!t.dataset)return;
+  if(t.dataset.eq!=null){equipItem(+t.dataset.eq);renderInv();SFX.click();}
+  else if(t.dataset.sell!=null){sellItem(+t.dataset.sell);renderInv();refreshCityHUD();SFX.buy();}
+  else if(t.dataset.uneq!=null){unequipItem(t.dataset.uneq);renderInv();SFX.click();}
+});
+$('vendGrid').addEventListener('click',e=>{
+  const t=e.target;
+  if(t&&t.dataset&&t.dataset.vbuy!=null)buyVendor(+t.dataset.vbuy);
+});
+
 /* ---------- main loop ---------- */
 let last=0;
 function frame(ts){
@@ -1189,14 +2154,36 @@ function frame(ts){
   last=ts;
   menuT+=dt;
   if(state==='run')update(dt);
-  render();
+  else if(state==='city'&&!cityPanel&&!shopFromCity)cityUpdate(dt);
+  if(state==='city')cityRender();else render();
   updateHUD();
 }
 show('menu');
 requestAnimationFrame(frame);
 
-/* demo hook for screenshots/QA: open index.html#demo to auto-play */
-const DEMO=!!(window.location&&window.location.hash==='#demo');
+/* demo hooks for screenshots/QA: #demo auto-plays a dive, #city walks the strip */
+const HASH=(window.location&&window.location.hash)||'';
+if(HASH==='#city'||HASH==='#citydlg'){
+  SAVE.settings.sound=false;
+  enterCity(HASH==='#citydlg'?0:2);
+  let didDlg=false;
+  setInterval(()=>{menuT+=1/60;if(state==='city'&&!cityPanel)cityUpdate(1/60);},16);
+  setInterval(()=>{
+    if(state!=='city'||cityPanel)return;
+    if(HASH==='#citydlg'&&!didDlg&&menuT>2){
+      didDlg=true;
+      const vex=city.npcs.find(n=>n.id==='vex');
+      cityPos.x=vex.x+34;cityPos.y=vex.y;
+      cityUpdate(1/60);interact();
+      return;
+    }
+    keys['d']=Math.sin(menuT*0.25)>-0.6;
+    keys['a']=!keys['d'];
+    keys['w']=Math.sin(menuT*0.9)>0.4;
+    keys['s']=Math.sin(menuT*0.9)<-0.4;
+  },200);
+}
+const DEMO=HASH==='#demo';
 if(DEMO){
   SAVE.settings.sound=false;
   startRun();
@@ -1228,6 +2215,15 @@ window.__TEST={
   spawnEnemy,spawnBoss,gainXP,buildChoices,applyChoice,pickCard,doReroll,
   endRun,togglePause,buyMeta,refreshShop,keys,
   BOSSES,WEAPONS,PASSIVES,META_ITEMS,
+  /* RPG layer */
+  genCity,enterCity,exitToTitle,cityUpdate,cityRender,interact,cityPos,
+  getCity:()=>city,getCityPanel:()=>cityPanel,getNear:()=>nearThing,
+  openDialog,dlgChoose,getDlg:()=>dlg,closePanel,togglePanel,
+  getQuest,acceptQuest,turnInQuest,questEvent,questComplete,bountyId,
+  genItem,addItem,itemStat,equipItem,unequipItem,sellItem,
+  vendorStock,openVendor,buyVendor,vendPrice,
+  FACTIONS,DISTRICT_DEFS,NPC_DEFS,QUEST_DEFS,CHAINS,RARITIES,
+  npc:id=>city?city.npcs.find(n=>n.id===id):null,
 };
 </script>
 </body>
