@@ -49,6 +49,7 @@ const windowListeners = {};
 
 global.window = {
   innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1,
+  location: { hash: '' },
   addEventListener(ev, fn) { (windowListeners[ev] = windowListeners[ev] || []).push(fn); },
   AudioContext: undefined, webkitAudioContext: undefined,
 };
@@ -1149,6 +1150,61 @@ t('cyberware survives a reload and migrates into old saves', () => {
   const s = T.getSave();
   assert(s.v === T.SAVE_VERSION && Array.isArray(s.cyberOwned) && s.cyberOwned.length === 0,
     'v3 save did not gain cyber fields');
+});
+
+t('boost drains energy while active in dive', () => {
+  T.startRun();
+  T.resetBoost(100);
+  T.keys['w'] = true;
+  T.keys['shift'] = true;
+  const e0 = T.getBoostState().energy;
+  step(15);
+  assert(T.getBoostState().energy < e0, 'energy did not drain');
+  T.endRun(false);
+});
+
+t('boost recharges when idle in dive', () => {
+  T.startRun();
+  T.resetBoost(40);
+  T.keys['w'] = false;
+  T.keys['shift'] = false;
+  step(30);
+  assert(T.getBoostState().energy > 40, 'energy did not recharge');
+  T.endRun(false);
+});
+
+t('boost increases movement speed in dive', () => {
+  T.startRun();
+  const r = T.getRun();
+  r.p.x = 0; r.p.y = 0; r.p.vx = 0; r.p.vy = 0;
+  T.keys['w'] = true;
+  T.keys['shift'] = false;
+  step(5);
+  const dNormal = Math.hypot(r.p.x, r.p.y);
+  r.p.x = 0; r.p.y = 0;
+  T.resetBoost(100);
+  T.keys['shift'] = true;
+  step(5);
+  const dBoost = Math.hypot(r.p.x, r.p.y);
+  assert(dBoost > dNormal * 1.4, `boost ${dBoost} vs normal ${dNormal}`);
+  T.endRun(false);
+});
+
+t('touch BOOST button appears on mobile', () => {
+  T.setTouchEnabled(true);
+  T.enterCity(2);
+  T.refreshTouchHUD(true);
+  assert(elements.touchBoost.style.display !== 'none');
+  T.exitToTitle();
+});
+
+t('#2p5d demo renders without console errors', () => {
+  global.window.location.hash = '#2p5d';
+  T.enterCity(2);
+  assert(T.use2p5dDemo());
+  T.cityRender();
+  T.cityUpdate(1 / 60);
+  global.window.location.hash = '';
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);

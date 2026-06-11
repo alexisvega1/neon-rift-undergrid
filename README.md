@@ -108,13 +108,17 @@ maps to **Hated → Hostile → Neutral → Trusted → Allied**, changing vendo
 patrol aggression, metro travel cost, business permits, and mission access.
 
 ### Controls
-City: **WASD** move · **E** interact (dives, NPCs, street activities) · **M** metro map · **I** inventory · **J** journal · **1-4** dialogue ·
+City: **WASD** move · **Shift** boost (hold while moving) · **E** interact (dives, NPCs, street activities) · **M** metro map · **I** inventory · **J** journal · **1-4** dialogue ·
 **Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
-**1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
+**Shift** / gamepad RT or **A** to boost · **1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
 The title screen opens the Garage directly; Rig-Doc Mendel opens the Garage and Workshop from the city.
 
+**Boost** drains a rechargeable energy meter (shown under hull/XP in dives and top-left in the city). It multiplies ship speed and leaves a chassis-colored exhaust trail — you cannot hold it forever.
+
+**Damage visuals** (no change to actual damage numbers): at 60% hull, light sparks; 35%, smoke and flicker; 20%, alarm pulse and reactor glow; near death, intermittent engine sputter. Hits flash armor, spray directional sparks, nudge the ship, and glitch the HUD briefly.
+
 Touch devices auto-enable a mobile HUD: left thumb virtual joystick for movement,
-large action buttons for interact, inventory, journal, build, and pause, plus
+**BOOST** button (hold while moving), large action buttons for interact, inventory, journal, build, and pause, plus
 large draft/reroll buttons during level-up. The layout respects phone safe areas
 for notches and rounded corners.
 
@@ -149,8 +153,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 48 tests: migrations, faction tiers, property math, metro, economy
-node tests/smoke.test.js   # 88 tests: metro travel, property purchase, faction prices, full RPG loop
+node tests/pure.test.js    # 53 tests: migrations, boost math, faction tiers, property math, metro, economy
+node tests/smoke.test.js   # 93 tests: boost movement, 2.5D demo, metro travel, property purchase, full RPG loop
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -160,6 +164,7 @@ equips gear, verifies district modifiers, and checks persistence.
 QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#demo2` auto-plays a two-pilot squad dive, `#city` wanders the grid,
 `#citydlg` opens a quest dialogue, `#map` opens the Metro Map with all districts revealed,
+`#2p5d` / `#isodemo` preview the isolated **2.5D cyberpunk city** rendering prototype (isometric skew, fake-height buildings, depth-sorted entities, neon signs, long shadows, parallax skyline),
 `#ship` showcases chassis variants in a dive,
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
 `#race` auto-starts a street race, `#highlevel` opens a level-1420 draft screen,

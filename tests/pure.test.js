@@ -19,6 +19,8 @@ new Function(`${m[1]}
     defaultWorkshop, sanitizeWorkshop, defaultCityStats, sanitizeCityStats,
     rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
     activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS,
+    stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
+    BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
     propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
@@ -33,6 +35,8 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   defaultWorkshop, sanitizeWorkshop, defaultCityStats, sanitizeCityStats,
   rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
   activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS,
+  stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
+  BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
   businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
   propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
@@ -438,6 +442,33 @@ t('composeEnding: uneasy peace middle path', () => {
     choices: { spoils: 'forge' }, dead: [], saved: [], log: [] });
   assert(e.title === 'AN UNEASY PEACE', 'title: ' + e.title);
   assert(e.lines.join(' ').includes('the Forge Union'), 'spoils recipient missing');
+});
+t('boost drains energy while active', () => {
+  let e = BOOST_MAX;
+  e = stepBoostEnergy(e, true, 0.5);
+  assert(e < BOOST_MAX, 'energy did not drain: ' + e);
+});
+t('boost recharges when idle', () => {
+  let e = 40;
+  e = stepBoostEnergy(e, false, 1);
+  assert(e > 40, 'energy did not recharge: ' + e);
+});
+t('boost increases movement speed multiplier', () => {
+  assert(boostSpeedMul(true, 50) === BOOST_SPEED_MUL, 'active boost mul wrong');
+  assert(boostSpeedMul(false, 50) === 1, 'idle mul wrong');
+  assert(boostSpeedMul(true, 0) === 1, 'empty tank should not boost');
+});
+t('invalid visualMode sanitizes to classic', () => {
+  assert(sanitizeVisualMode('garbage') === 'classic');
+  assert(sanitizeVisualMode('2.5d-demo') === '2.5d-demo');
+  const r = mergeSave(JSON.parse(JSON.stringify({ ...defaultSave(), settings: { visualMode: 'hack', sound: true, party: 1 } })));
+  assert(r.settings.visualMode === 'classic');
+});
+t('damageVisualTier tracks hull thresholds', () => {
+  assert(damageVisualTier(1) === 0);
+  assert(damageVisualTier(0.55) === 2);
+  assert(damageVisualTier(0.3) === 3);
+  assert(damageVisualTier(0.15) === 4);
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);
