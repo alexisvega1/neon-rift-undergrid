@@ -160,8 +160,9 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
   and can be fought with katana or rifle. Procedural white-armor troopers are the
   default; the knight uses the CC-BY-4.0 medieval knight GLB when loaded. `#hostiles`
   QA hash drops you in the Undergrid on foot with rifle mode armed.
-- **Luxury ground garage:** four purchasable **ground-only** street hulls swap in
-  CC-BY-4.0 GLBs when loaded (930 Turbo, RX-7, 488 Pista widebody, LAPD cruiser) —
+- **Luxury ground garage:** eight purchasable **ground-only** street hulls swap in
+  CC-BY-4.0 GLBs when loaded (930 Turbo, 911 Turbo 3.3 '77, RX-7, 488 Pista widebody,
+  LaFerrari, 296 GT3, 918 Spyder, LAPD cruiser) —
   procedural wedges remain the fallback. They ride on the street (not rift ships) and
   **cannot breach rift gates**; swap to a rift hull at the Garage Bay to dive. The
   same models appear in NPC traffic (`porsche`, `rx7`, `lapd`, `delivery` kinds).
@@ -174,6 +175,12 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
   deterministic per city seed, ~6 per district, with district-colored emissive
   strips (van-heavy over Forgeworks, racer-heavy in the Undergrid). Traffic is
   ambience only: no gameplay collision yet. The perf guard thins it by tier.
+- **Emergent city chaos:** pseudo-random street crime spawns across districts — muggings,
+  mass shootings (including white-armor trooper rampages), faction gang firefights, and
+  high-speed car chases with return fire. Metro police cruisers and ambulances respond on
+  a delayed timer (always a bit late); if criminals are still active when police arrive,
+  they engage. Crowds flee incident zones. Session-only — no save impact. `#chaos` QA hash
+  forces incidents in the Undergrid for screenshots.
 - **Slum-layer props:** city readability cues generated per seed — stacked
   balconies with neon rails, catwalks bridging close towers, hanging cables
   sagging over the boulevards, rooftop water tanks and vents, low alley
@@ -358,8 +365,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 103 tests: migrations, vehicle manifest, level chase camera, heading-relative drive + collision, …
-node tests/smoke.test.js   # 167 tests: 3D vehicle-relative driving, manifest fallback, cyberpunk sprites, on-foot/garage cycle, full RPG loop
+node tests/pure.test.js    # 107 tests: migrations, vehicle manifest, city chaos simulation, level chase camera, …
+node tests/smoke.test.js   # 170 tests: 3D apartment zones, emergent street crime, vehicle-relative driving, …
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -383,6 +390,7 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#3dvehicle-fallback` forces the procedural wedge hull to verify fallback safety,
 `#onfoot` auto-disembarks in the 3D city for on-foot avatar, katana, and garage-bay screenshots,
 `#hostiles` drops into the Undergrid on foot with rifle mode for patrol-hostile screenshots,
+`#chaos` forces street crime + delayed police/ambulance response in the Undergrid,
 `#porsche` drives the 930 Turbo ground hull in 3D (GLB when loaded; rift gates blocked),
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
 `#race` auto-starts a street race with AI rivals and auto-drive,

@@ -37,6 +37,8 @@ new Function(`${m[1]}
     genFootPatrols, footHostileStep, footHostileNearPlayer, footRifleStep, footRifleHit,
     FOOT_HOSTILE_ALERT_R, FOOT_RIFLE_RANGE, GROUND_CHASSIS_IDS,
     genStreetTraffic, streetVehiclePos, streetMixFor, STREET_TRAFFIC_MIX,
+    CHAOS_CRIME_IDS, CHAOS_CRIME_LABELS, genChaosIncident, stepChaosIncident, chaosIncidentActive,
+    chaosDistrictWeight, pickChaosDistrict, chaosSpawnRoll, chaosFleeOffset, chaosDistrictLanes,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -72,6 +74,8 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   genFootPatrols, footHostileStep, footHostileNearPlayer, footRifleStep, footRifleHit,
   FOOT_HOSTILE_ALERT_R, FOOT_RIFLE_RANGE, GROUND_CHASSIS_IDS,
   genStreetTraffic, streetVehiclePos, streetMixFor, STREET_TRAFFIC_MIX,
+  CHAOS_CRIME_IDS, CHAOS_CRIME_LABELS, genChaosIncident, stepChaosIncident, chaosIncidentActive,
+  chaosDistrictWeight, pickChaosDistrict, chaosSpawnRoll, chaosFleeOffset, chaosDistrictLanes,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
   businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -201,7 +205,7 @@ t('mergeSave v6: garage, materials, consumables, and capacity sanitize safely', 
 });
 t('chassis and trail sanitizers default invalid ids', () => {
   assert(sanitizeChassis('lightcycle') === 'lightcycle' && sanitizeChassis('x') === 'skiff');
-  assert(TRAIL_IDS.includes('cyan') && CHASSIS_IDS.length === 9);
+  assert(TRAIL_IDS.includes('cyan') && CHASSIS_IDS.length === 13);
 });
 t('mergeSave migrates a v1 save, preserving cores/meta/stats', () => {
   const v1 = { v: 1, cores: 321, meta: { vit: 2 }, stats: { best: 100, kills: 50, runs: 3, wins: 1 },
@@ -262,9 +266,11 @@ t('foot patrol hostiles chase and rifle hits', () => {
 });
 t('930 Turbo is ground-only and cannot breach rift gates', () => {
   assert(chassisIsGroundOnly('porsche930') && !chassisIsGroundOnly('skiff'));
-  assert(chassisIsGroundOnly('rx7') && GROUND_CHASSIS_IDS.length === 4);
-  assert(!canRiftDiveWithChassis('porsche930') && canRiftDiveWithChassis('hypercar'));
+  assert(chassisIsGroundOnly('p911turbo77') && chassisIsGroundOnly('rx7') && GROUND_CHASSIS_IDS.length === 8);
+  assert(chassisIsGroundOnly('laferrari') && chassisIsGroundOnly('ferr296gt3') && chassisIsGroundOnly('p918spyder'));
+  assert(!canRiftDiveWithChassis('porsche930') && !canRiftDiveWithChassis('p911turbo77') && canRiftDiveWithChassis('hypercar'));
   assert(vehicleSpec('porsche930', 0).sig !== vehicleSpec('retro88', 0).sig, '930 procedural sig distinct');
+  assert(vehicleSpec('p911turbo77', 0).sig !== vehicleSpec('porsche930', 0).sig, '77 turbo procedural sig distinct');
 });
 t('faction standing tiers and price multipliers are monotonic', () => {
   assert(factionStanding(-50).id === 'hated' && factionStanding(-10).id === 'hostile');
@@ -980,9 +986,13 @@ t('vehicle manifest validates required fields', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'vehicles', 'manifest.json'), 'utf8'));
   const val = validateVehicleManifest(manifest);
   assert(val.ok, val.err || 'manifest invalid');
-  assert(val.count >= 6, 'expected at least six imported vehicles');
+  assert(val.count >= 10, 'expected at least ten imported vehicles');
   assert(chassisVehicleManifestId('hypercar') === 'space_fighter');
   assert(chassisVehicleManifestId('porsche930') === 'porsche_930');
+  assert(chassisVehicleManifestId('p911turbo77') === 'car_p911turbo77');
+  assert(chassisVehicleManifestId('laferrari') === 'car_laferrari');
+  assert(chassisVehicleManifestId('ferr296gt3') === 'car_ferr296gt3');
+  assert(chassisVehicleManifestId('p918spyder') === 'car_p918spyder');
   const entry = vehicleManifestById(manifest, 'space_fighter');
   assert(entry && entry.path.indexOf('space_fighter.glb') >= 0, 'hero path missing');
 });
@@ -1025,6 +1035,39 @@ t('driveStep boost increases forward speed beyond cruise cap', () => {
   let st = { spd: 0, aim: 0 };
   for (let i = 0; i < 400; i++) st = driveStep(st, { throttle: 1, steer: 0, boost: true }, 1 / 60);
   assert(st.spd > DRIVE3D.maxFwd + 40, 'boost must exceed cruise cap: ' + st.spd);
+});
+
+t('chaos incidents spawn with distinct crime archetypes', () => {
+  const districts = genDistricts(42);
+  const robbery = genChaosIncident(42, 4, districts, 'robbery', 0);
+  const shoot = genChaosIncident(42, 4, districts, 'shootout', 1);
+  const chase = genChaosIncident(42, 2, districts, 'chase', 2);
+  assert(robbery.type === 'robbery' && robbery.actors.length === 2);
+  assert(shoot.type === 'shootout' && shoot.actors.length >= 4);
+  assert(chase.type === 'chase' && chase.cars.length === 2);
+  assert(CHAOS_CRIME_IDS.indexOf('rampage') >= 0);
+});
+
+t('chaos step spawns late police and ambulance responders', () => {
+  const districts = genDistricts(42);
+  const inc = genChaosIncident(42, 4, districts, 'rampage', 0);
+  inc.policeEta = 4;
+  inc.ambEta = 7;
+  for (let i = 0; i < 40; i++) stepChaosIncident(inc, 0.25, { districts });
+  assert(inc.policeArrived, 'police must arrive after ETA');
+  assert(inc.ambArrived, 'ambulance must arrive after police window');
+  assert((inc.bullets.length + inc.flashes.length) > 0 || inc.t > 4, 'rampage produces combat');
+});
+
+t('chaos district weight rises during gang war events', () => {
+  const war = (i, t) => t === 'gangwar' && i === 4;
+  assert(chaosDistrictWeight({ i: 4, danger: 5 }, war) > chaosDistrictWeight({ i: 0, danger: 1 }, () => false));
+});
+
+t('chaos flee offset pushes pedestrians away from active incidents', () => {
+  const inc = genChaosIncident(99, 2, genDistricts(99), 'rampage', 0);
+  const off = chaosFleeOffset(inc.x + 20, inc.y, inc.d, [inc]);
+  assert(Math.hypot(off.ox, off.oy) > 5, 'nearby citizens should flee');
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);

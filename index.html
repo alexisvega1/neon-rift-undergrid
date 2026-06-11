@@ -166,6 +166,9 @@
   /* ---- city HUD ---- */
   #cityhud{position:fixed;inset:0;z-index:5;pointer-events:none;display:none;}
   #cityhud.on{display:block;}
+  #cityhud.apt3d{display:block;}
+  #cityhud.apt3d #districtName,#cityhud.apt3d #cityCores,#cityhud.apt3d #cityCompass,
+  #cityhud.apt3d #cityIntel,#cityhud.apt3d #activityHUD{display:none!important;}
   #districtName{position:fixed;top:calc(18px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);text-align:center;}
   #districtName .dn{font-size:22px;letter-spacing:.4em;font-weight:700;
     text-shadow:0 0 16px currentColor;}
@@ -617,8 +620,8 @@ const RARITY_NAMES=['common','rare','epic'];
 const MATERIAL_NAMES=['scrap','circuit','prism'];
 const RARITY_SCORE={common:1,rare:3,epic:7};
 const RARITY_SELL={common:45,rare:120,epic:280};
-const CHASSIS_IDS=['skiff','hypercar','retro88','interceptor','lightcycle','porsche930','rx7','ferr488','lapd'];
-const GROUND_CHASSIS_IDS=['porsche930','rx7','ferr488','lapd'];
+const CHASSIS_IDS=['skiff','hypercar','retro88','interceptor','lightcycle','porsche930','p911turbo77','rx7','ferr488','laferrari','ferr296gt3','p918spyder','lapd'];
+const GROUND_CHASSIS_IDS=['porsche930','p911turbo77','rx7','ferr488','laferrari','ferr296gt3','p918spyder','lapd'];
 const TRAIL_IDS=['cyan','magenta','gold','void'];
 function sanitizeChassis(id){return CHASSIS_IDS.indexOf(id)>=0?id:'skiff';}
 function sanitizeTrail(id){return TRAIL_IDS.indexOf(id)>=0?id:'cyan';}
@@ -1269,7 +1272,7 @@ function vehicleManifestById(manifest,id){
 }
 function chassisVehicleManifestId(chassisId){
   if(chassisIsGroundOnly(chassisId)){
-    const map={porsche930:'porsche_930',rx7:'car_rx7',ferr488:'car_ferr488',lapd:'car_lapd'};
+    const map={porsche930:'porsche_930',p911turbo77:'car_p911turbo77',rx7:'car_rx7',ferr488:'car_ferr488',laferrari:'car_laferrari',ferr296gt3:'car_ferr296gt3',p918spyder:'car_p918spyder',lapd:'car_lapd'};
     return map[chassisId]||null;
   }
   return 'space_fighter';
@@ -1370,7 +1373,7 @@ function boltChainPath(pts,rng){
    body, sharp nose, rear haunches, spoiler, red tail light bar, wheel discs,
    exhausts. Reference-only design targets — see ASSET_CREDITS.md. No external
    meshes are imported; this spec is the single source of vehicle geometry. */
-const VEHICLE_TRAFFIC_KINDS=['taxi','racer','cargovan','drone','porsche','rx7','lapd','delivery'];
+const VEHICLE_TRAFFIC_KINDS=['taxi','racer','cargovan','drone','porsche','p911turbo77','rx7','lapd','delivery','laferrari','ferr296gt3','p918spyder'];
 const VEHICLE_SPEC_KINDS=['skiff','hypercar','retro88','interceptor','lightcycle'].concat(VEHICLE_TRAFFIC_KINDS);
 function specTris(shape,seg){
   const s=seg||12;
@@ -1396,9 +1399,13 @@ function vehicleSpec(kind,seed){
     interceptor:{L:4.8,W:2.1,H:0.7,nose:2.0,spoiler:0,wheels:4,cab:0.9,asym:1},
     lightcycle: {L:5.0,W:0.8,H:0.9,nose:1.8,spoiler:0,wheels:2,cab:0.7,fin:1.3},
     porsche930: {L:5.8,W:2.2,H:0.78,nose:1.5,spoiler:1.1,wheels:4,cab:0.75,whale:1},
+    p911turbo77:{L:5.7,W:2.15,H:0.76,nose:1.45,spoiler:1.05,wheels:4,cab:0.74,whale:1},
     porsche:    {L:5.6,W:2.15,H:0.76,nose:1.4,spoiler:1.0,wheels:4,cab:0.72,whale:1},
     rx7:        {L:5.4,W:2.1,H:0.62,nose:1.8,spoiler:1.2,wheels:4,cab:0.7,splitter:1},
     ferr488:    {L:5.6,W:2.3,H:0.58,nose:2.0,spoiler:1.4,wheels:4,cab:0.72,splitter:1},
+    laferrari:  {L:5.8,W:2.35,H:0.56,nose:2.2,spoiler:1.5,wheels:4,cab:0.7,splitter:1},
+    ferr296gt3: {L:5.7,W:2.32,H:0.57,nose:2.1,spoiler:1.45,wheels:4,cab:0.71,splitter:1,roofsign:1},
+    p918spyder: {L:5.5,W:2.25,H:0.54,nose:2.0,spoiler:1.3,wheels:4,cab:0.68,splitter:1},
     lapd:       {L:5.6,W:2.2,H:0.82,nose:1.2,spoiler:0,wheels:4,cab:1.0,roofsign:1},
     delivery:   {L:5.2,W:2.3,H:1.45,nose:0.9,spoiler:0,wheels:4,cab:1.1,box:1},
     taxi:       {L:4.6,W:2.1,H:0.85,nose:1.1,spoiler:0,wheels:4,cab:1.2,roofsign:1},
@@ -1602,6 +1609,271 @@ function footRifleHit(hostiles,px,py,aim,range){
     if(Math.abs(da)<0.24)hits.push(i);
   }
   return hits;
+}
+/* ---- city chaos: emergent crime, late responders, faction shootouts (pure) ---- */
+const CHAOS_CRIME_IDS=['robbery','rampage','shootout','chase'];
+const CHAOS_CRIME_LABELS={robbery:'STREET ROBBERY',rampage:'MASS SHOOTING',shootout:'FACTION FIREFIGHT',chase:'HIGH-SPEED CHASE'};
+const CHAOS_FACTIONS=['kessler','aurora','forge'];
+const CHAOS_FACTION_COLORS={kessler:'#ff3b6b',aurora:'#b96bff',forge:'#ffe14d'};
+const CHAOS_MAX_INCIDENTS=3,CHAOS_SPAWN_INTERVAL=13,CHAOS_INCIDENT_TTL=52;
+const CHAOS_POLICE_ETA_BASE=19,CHAOS_AMB_ETA_BASE=27;
+function chaosDistrictWeight(d,eventInFn){
+  if(!d)return 0.12;
+  let w=0.14+((d.danger||1)*0.07)+((d.vendorTier||0)*0.02);
+  if(eventInFn&&eventInFn(d.i,'gangwar'))w+=0.38;
+  if(eventInFn&&eventInFn(d.i,'assassination'))w+=0.18;
+  if(eventInFn&&eventInFn(d.i,'blackout'))w+=0.1;
+  return w;
+}
+function chaosSpawnRoll(seed,menuT,interval){
+  return mulberry32(((seed^Math.floor(menuT/Math.max(interval,1)))>>>0)||1)();
+}
+function pickChaosDistrict(seed,districts,eventInFn){
+  const rng=mulberry32((seed>>>0)||1);
+  let tot=0;
+  const w=(districts||[]).map(d=>{const x=chaosDistrictWeight(d,eventInFn);tot+=x;return x;});
+  if(!tot)return 0;
+  let r=rng()*tot;
+  for(let i=0;i<districts.length;i++){r-=w[i];if(r<=0)return i;}
+  return districts.length-1;
+}
+function chaosAnchorPos(seed,d){
+  const rng=mulberry32((seed>>>0)||1);
+  const halfH=575;
+  const x0=(d&&d.x0)||0,x1=(d&&d.x1)||400;
+  const y0=(d&&d.y0!=null)?d.y0:(((d&&d.cy)!=null)?d.cy-halfH:0);
+  const y1=(d&&d.y1!=null)?d.y1:(((d&&d.cy)!=null)?d.cy+halfH:400);
+  return {x:x0+90+rng()*(x1-x0-180),y:y0+90+rng()*(y1-y0-180)};
+}
+function chaosPickCrime(rng,d){
+  const danger=(d&&d.danger)||1;
+  const mix=danger>=4
+    ?[['rampage',0.32],['shootout',0.34],['chase',0.22],['robbery',0.12]]
+    :danger>=3
+    ?[['shootout',0.28],['chase',0.26],['rampage',0.24],['robbery',0.22]]
+    :[['robbery',0.30],['rampage',0.24],['shootout',0.26],['chase',0.20]];
+  return pickWeighted(rng(),mix);
+}
+function chaosActor(seed,role,x,y,side,faction,extra){
+  const rng=mulberry32((seed>>>0)||1);
+  return Object.assign({
+    role,x,y,aim:rng()*Math.PI*2,hp:role==='victim'?40:role==='police'?110:90,
+    spd:role==='victim'?115:role==='criminal'?95:78,side,faction:faction||null,
+    shootCd:rng()*0.4,maxHp:role==='police'?110:90,alive:true,
+  },extra||{});
+}
+function chaosFire(inc,from,tx,ty,col,spd){
+  const dx=tx-from.x,dy=ty-from.y,d=Math.hypot(dx,dy)||1;
+  const s=spd||520;
+  inc.bullets.push({x:from.x,y:from.y,vx:dx/d*s,vy:dy/d*s,life:0.55,col:col||'#ffe14d'});
+  inc.flashes.push({x:from.x,y:from.y,aim:Math.atan2(dy,dx),life:0.12,col:col||'#ffe14d'});
+  from.shootCd=0.28+Math.random()*0.35;
+}
+function chaosSideHostile(a,b){
+  if(!a||!b||!a.alive||!b.alive||a.hp<=0||b.hp<=0)return false;
+  if(a.side===b.side)return false;
+  if(a.side==='civilian'||b.side==='civilian')return a.side==='criminal'||b.side==='criminal';
+  if(a.side==='police')return b.side==='criminal'||b.side==='gang_a'||b.side==='gang_b';
+  if(b.side==='police')return a.side==='criminal'||a.side==='gang_a'||a.side==='gang_b';
+  return a.side!==b.side;
+}
+function chaosDistrictLanes(d){
+  const midY=((d.y0+d.y1)/2),midX=((d.x0+d.x1)/2);
+  return [{axis:'x',x0:d.x0,x1:d.x1,y:midY},{axis:'y',y0:d.y0,y1:d.y1,x:midX}];
+}
+function genChaosIncident(citySeed,dIdx,districts,crimeType,n){
+  const d=districts[dIdx];
+  const seed=((citySeed^hashStr('chaos'+dIdx+(n||0))^(crimeType?hashStr(crimeType):0))>>>0)||1;
+  const rng=mulberry32(seed);
+  const type=crimeType||chaosPickCrime(rng,d);
+  const pos=chaosAnchorPos(seed+11,d);
+  const inc={
+    id:seed,type,d:dIdx,x:pos.x,y:pos.y,t:0,seed,phase:'active',
+    policeEta:CHAOS_POLICE_ETA_BASE+4+rng()*9,ambEta:CHAOS_AMB_ETA_BASE+5+rng()*11,
+    policeArrived:false,ambArrived:false,notified:false,
+    actors:[],bullets:[],flashes:[],cars:[],duration:CHAOS_INCIDENT_TTL,
+  };
+  const facA=CHAOS_FACTIONS[Math.floor(rng()*CHAOS_FACTIONS.length)];
+  let facB=CHAOS_FACTIONS[Math.floor(rng()*CHAOS_FACTIONS.length)];
+  while(facB===facA)facB=CHAOS_FACTIONS[Math.floor(rng()*CHAOS_FACTIONS.length)];
+  if(type==='robbery'){
+    inc.actors.push(chaosActor(seed+1,'criminal',pos.x+20,pos.y,'criminal','kessler',{role:'criminal'}));
+    inc.actors.push(chaosActor(seed+2,'victim',pos.x-30,pos.y-10,'civilian',null,{role:'victim',hp:35,spd:130}));
+  }else if(type==='rampage'){
+    inc.actors.push(chaosActor(seed+1,rng()<0.35?'trooper':'shooter',pos.x,pos.y,'criminal',null,{role:rng()<0.35?'trooper':'shooter',hp:120,spd:55}));
+    for(let i=0;i<4+Math.floor(rng()*3);i++){
+      const ang=rng()*Math.PI*2,r=40+rng()*90;
+      inc.actors.push(chaosActor(seed+10+i,'bystander',pos.x+Math.cos(ang)*r,pos.y+Math.sin(ang)*r,'civilian',null,{role:'bystander',hp:30,spd:145}));
+    }
+  }else if(type==='shootout'){
+    for(let i=0;i<2+Math.floor(rng()*2);i++){
+      inc.actors.push(chaosActor(seed+20+i,'gangster',pos.x-50-rng()*40,pos.y+(rng()-0.5)*80,'gang_a',facA,{role:'gangster'}));
+      inc.actors.push(chaosActor(seed+40+i,'gangster',pos.x+50+rng()*40,pos.y+(rng()-0.5)*80,'gang_b',facB,{role:'gangster'}));
+    }
+  }else if(type==='chase'){
+    const lane=chaosDistrictLanes(d)[rng()<0.5?0:1];
+    inc.lane=lane;
+    inc.cars.push({role:'pursuer',side:'criminal',kind:'racer',seed:seed+1,x:pos.x,y:pos.y,
+      aim:0,spd:210,hp:100,shootCd:0,off:rng(),dir:1,lane});
+    inc.cars.push({role:'target',side:'gang_b',kind:'rx7',seed:seed+2,x:pos.x-80,y:pos.y,
+      aim:0,spd:195,hp:100,shootCd:0,off:rng()+0.15,dir:-1,lane});
+    inc.actors.push(chaosActor(seed+3,'gunner',pos.x,pos.y,'criminal',facA,{veh:0,role:'gunner'}));
+    inc.actors.push(chaosActor(seed+4,'gunner',pos.x-80,pos.y,'gang_b',facB,{veh:1,role:'gunner'}));
+  }
+  return inc;
+}
+function chaosSpawnPolice(inc,d){
+  if(inc.policeArrived)return;
+  inc.policeArrived=true;
+  if(inc.phase==='active')inc.phase='respond';
+  const rng=mulberry32((inc.seed^0x50a1)>>>0);
+  const fromX=(rng()<0.5)?(d.x0+40):(d.x1-40);
+  const fromY=(rng()<0.5)?(d.y0+40):(d.y1-40);
+  inc.cars.push({role:'police',side:'police',kind:'lapd',seed:inc.seed+90,x:fromX,y:fromY,
+    aim:Math.atan2(inc.y-fromY,inc.x-fromX),spd:165,hp:130,shootCd:0.2,dir:1});
+  inc.cars.push({role:'police',side:'police',kind:'lapd',seed:inc.seed+91,x:fromX+30,y:fromY+20,
+    aim:Math.atan2(inc.y-fromY,inc.x-fromX),spd:155,hp:130,shootCd:0.35,dir:1});
+  inc.actors.push(chaosActor(inc.seed+92,'police',fromX+10,fromY+10,'police',null,{role:'police',spd:105}));
+  inc.actors.push(chaosActor(inc.seed+93,'police',fromX-10,fromY+20,'police',null,{role:'police',spd:100}));
+}
+function chaosSpawnAmbulance(inc,d){
+  if(inc.ambArrived)return;
+  inc.ambArrived=true;
+  const rng=mulberry32((inc.seed^0xa081)>>>0);
+  inc.cars.push({role:'ambulance',side:'medic',kind:'delivery',seed:inc.seed+94,
+    x:d.x0+60+rng()*80,y:d.y1-50,aim:Math.atan2(inc.y-d.y1,inc.x-d.x0),spd:95,hp:80,shootCd:99,dir:1});
+}
+function chaosStepCar(car,inc,dt){
+  if(car.role==='ambulance'){
+    const dx=inc.x-car.x,dy=inc.y-car.y,d=Math.hypot(dx,dy)||1;
+    if(d>55){car.x+=dx/d*car.spd*dt;car.y+=dy/d*car.spd*dt;car.aim=Math.atan2(dy,dx);}
+    return;
+  }
+  if(inc.lane&&car.lane){
+    const span=car.lane.axis==='x'?(car.lane.x1-car.lane.x0):(car.lane.y1-car.lane.y0);
+    car.off=(car.off||0)+car.dir*car.spd*dt/Math.max(span,1);
+    if(car.off>1||car.off<0){car.dir*=-1;car.off=clamp(car.off,0,1);}
+    const p=streetVehiclePos({off:car.off,dir:car.dir,spd:car.spd,side:1,bob:0},car.lane,0);
+    car.x=p.x+(car.role==='pursuer'?18:-18);car.y=p.y;car.aim=car.dir>0?0:Math.PI;
+    const gunner=inc.actors.find(a=>a.alive&&a.veh===(car.role==='pursuer'?0:1));
+    if(gunner){gunner.x=car.x;gunner.y=car.y-8;gunner.aim=car.aim+(car.role==='pursuer'?0:Math.PI);}
+  }else{
+    const dx=inc.x-car.x,dy=inc.y-car.y,d=Math.hypot(dx,dy)||1;
+    if(d>70){car.x+=dx/d*car.spd*dt;car.y+=dy/d*car.spd*dt;}
+    car.aim=Math.atan2(dy,dx);
+  }
+  car.shootCd=Math.max(0,(car.shootCd||0)-dt);
+  if(car.side==='medic'||car.shootCd>0)return;
+  let tgt=null,bd=99999;
+  for(const o of inc.cars){
+    if(o===car||o.side==='medic'||o.hp<=0)continue;
+    if(car.side==='police'&&o.side!=='criminal'&&o.side!=='gang_a'&&o.side!=='gang_b')continue;
+    if(car.side!=='police'&&o.side===car.side)continue;
+    const d2=dist2(car.x,car.y,o.x,o.y);
+    if(d2<bd){bd=d2;tgt=o;}
+  }
+  for(const a of inc.actors){
+    if(!a.alive||a.hp<=0)continue;
+    if(!chaosSideHostile({side:car.side,alive:true},{side:a.side,alive:a.alive}))continue;
+    const d2=dist2(car.x,car.y,a.x,a.y);
+    if(d2<bd){bd=d2;tgt=a;}
+  }
+  if(tgt&&bd<380*380){
+    const col=car.side==='police'?'#3df2ff':'#ff3b6b';
+    chaosFire(inc,car,tgt.x,tgt.y,col,640);
+    if(tgt.hp!=null)tgt.hp-=8+Math.random()*6;
+  }
+}
+function chaosStepActor(a,inc,dt){
+  if(!a.alive||a.hp<=0)return;
+  a.shootCd=Math.max(0,(a.shootCd||0)-dt);
+  let tx=inc.x,ty=inc.y,spd=a.spd||80;
+  if(a.role==='victim'){
+    const cr=inc.actors.find(x=>x.role==='criminal'&&x.alive);
+    if(cr){tx=inc.x+(a.x-cr.x)*2;ty=inc.y+(a.y-cr.y)*2;spd=150;}
+  }else if(a.role==='criminal'){
+    const v=inc.actors.find(x=>x.role==='victim'&&x.alive);
+    if(v){tx=v.x;ty=v.y;}
+    if(v&&Math.hypot(v.x-a.x,v.y-a.y)<28&&a.shootCd<=0){
+      v.hp-=18;a.shootCd=0.8;
+      inc.flashes.push({x:a.x,y:a.y,aim:Math.atan2(v.y-a.y,v.x-a.x),life:0.2,col:'#ff3b6b'});
+    }
+  }else if(a.role==='bystander'){
+    tx=a.x+(a.x-inc.x);ty=a.y+(a.y-inc.y);spd=160;
+  }else if(a.side==='police'){
+    let near=null,bd=99999;
+    for(const o of inc.actors){
+      if(!o.alive||o.hp<=0||!chaosSideHostile(a,o))continue;
+      const d2=dist2(a.x,a.y,o.x,o.y);if(d2<bd){bd=d2;near=o;}
+    }
+    if(near){tx=near.x;ty=near.y;if(bd<220*220&&a.shootCd<=0)chaosFire(inc,a,near.x,near.y,'#3df2ff',500);}
+  }else{
+    let near=null,bd=99999;
+    for(const o of inc.actors){
+      if(o===a||!o.alive||o.hp<=0||!chaosSideHostile(a,o))continue;
+      const d2=dist2(a.x,a.y,o.x,o.y);if(d2<bd){bd=d2;near=o;}
+    }
+    if(!near&&inc.type==='rampage'){
+      tx=inc.x+(Math.random()-0.5)*120;ty=inc.y+(Math.random()-0.5)*120;
+      if(a.shootCd<=0)chaosFire(inc,a,tx,ty,'#ff3b6b',480);
+    }else if(near){
+      tx=near.x;ty=near.y;
+      if(bd<260*260&&a.shootCd<=0){
+        const col=a.faction?(CHAOS_FACTION_COLORS[a.faction]||'#ff3b6b'):'#ff3b6b';
+        chaosFire(inc,a,near.x,near.y,col,520);
+      }
+    }
+  }
+  if(a.veh!=null)return;
+  const dx=tx-a.x,dy=ty-a.y,d=Math.hypot(dx,dy)||1;
+  if(d>8){a.x+=dx/d*spd*dt;a.y+=dy/d*spd*dt;a.aim=Math.atan2(dy,dx);}
+  if(a.hp<=0)a.alive=false;
+}
+function stepChaosIncident(inc,dt,opts){
+  if(!inc||inc.phase==='done')return inc;
+  inc.t=(inc.t||0)+dt;
+  inc.bullets=(inc.bullets||[]).map(b=>({x:b.x+b.vx*dt,y:b.y+b.vy*dt,vx:b.vx,vy:b.vy,life:b.life-dt,col:b.col}))
+    .filter(b=>b.life>0);
+  inc.flashes=(inc.flashes||[]).filter(f=>(f.life-=dt)>0);
+  for(const a of inc.actors||[])chaosStepActor(a,inc,dt);
+  for(const b of inc.bullets){
+    for(const a of inc.actors){
+      if(!a.alive||a.hp<=0)continue;
+      if(Math.hypot(b.x-a.x,b.y-a.y)<14){
+        a.hp-=12+Math.random()*10;
+        if(a.hp<=0)a.alive=false;
+        b.life=0;
+      }
+    }
+    for(const c of inc.cars){
+      if(c.hp<=0||c.side==='medic')continue;
+      if(Math.hypot(b.x-c.x,b.y-c.y)<22){c.hp-=10;b.life=0;}
+    }
+  }
+  for(const c of inc.cars||[])chaosStepCar(c,inc,dt);
+  const d=(opts&&opts.districts&&opts.districts[inc.d])||null;
+  if(!inc.policeArrived&&inc.t>=inc.policeEta&&d)chaosSpawnPolice(inc,d);
+  if(!inc.ambArrived&&inc.t>=inc.ambEta&&d)chaosSpawnAmbulance(inc,d);
+  const criminalsAlive=(inc.actors||[]).some(a=>a.alive&&a.hp>0&&(a.side==='criminal'||a.side==='gang_a'||a.side==='gang_b'))
+    ||(inc.cars||[]).some(c=>c.hp>0&&(c.side==='criminal'||c.side==='gang_a'||c.side==='gang_b'));
+  if(inc.phase!=='aftermath'&&(!criminalsAlive||inc.t>=inc.duration)){
+    inc.phase='aftermath';inc.endAt=inc.t+9;
+  }
+  if(inc.phase==='aftermath'&&inc.t>=(inc.endAt||inc.duration))inc.phase='done';
+  return inc;
+}
+function chaosIncidentActive(inc){return inc&&inc.phase!=='done';}
+function chaosFleeOffset(x,y,dIdx,incidents){
+  const list=incidents||[];
+  let ox=0,oy=0;
+  for(const inc of list){
+    if(!chaosIncidentActive(inc)||inc.d!==dIdx)continue;
+    const dx=x-inc.x,dy=y-inc.y,d=Math.hypot(dx,dy);
+    if(d>240||d<1)continue;
+    const k=(1-d/240)*48;
+    ox+=dx/d*k;oy+=dy/d*k;
+  }
+  return {ox,oy};
 }
 function garageSpotFor(d){ /* bay entrance beside each district metro */
   if(!d||!d.station)return null;
@@ -1990,7 +2262,7 @@ const QA_HASHES=['#demo','#demo2','#city','#citydlg','#characters','#citizens','
   '#garage','#highlevel','#map','#metromap','#apartment','#apartmentinside','#apartmentt3','#race','#ship','#shipdemo',
   '#touch','#touchcity','#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d',
   '#3dcity','#3dcockpit','#3dapartment','#3dactivity','#3dmetro','#3dperf',
-  '#airtraffic','#3dairtraffic','#penthouseairtraffic','#vfx','#3dvehicles','#onfoot','#porsche','#hostiles','#3dvehicle','#3dvehicle-fallback'];
+  '#airtraffic','#3dairtraffic','#penthouseairtraffic','#vfx','#3dvehicles','#onfoot','#porsche','#hostiles','#chaos','#3dvehicle','#3dvehicle-fallback'];
 function isQAHash(h){return typeof h==='string'&&QA_HASHES.indexOf(h)>=0;}
 /* ---- cockpit combat math (pure) ----
    Coordinates: threats live in a normalized flight corridor — x,y in [-1,1]
@@ -2294,7 +2566,8 @@ function bindTouchControls(){
   window.addEventListener('pointercancel',end);
   $('touchAction').addEventListener('click',()=>{
     if(state==='city'){
-      if(cityPanel)closePanel();
+      if(cityMode==='apartment')apartmentInteract();
+      else if(cityPanel)closePanel();
       else interact();
     } else if(state==='run'||state==='pause')openBuild();
     else if(state==='build')closeBuild();
@@ -2328,7 +2601,9 @@ function refreshTouchHUD(force){
   const showPad=state==='city'||state==='run'||state==='pause'||state==='build';
   const showDraft=state==='levelup';
   const near=nearThing?(nearThing.kind==='gate'?'DIVE':'TALK'):'ACT';
-  const action=state==='city'?(cityPanel?'CLOSE':near):state==='pause'?'BUILD':state==='build'?'CLOSE':'BUILD';
+  const action=state==='city'
+    ?(cityMode==='apartment'?(aptNear?'TALK':'ACT'):cityPanel?'CLOSE':near)
+    :state==='pause'?'BUILD':state==='build'?'CLOSE':'BUILD';
   const key=[state,showPad,showDraft,cityPanel||'',shopFromCity?'shop':'',action].join('|');
   if(!force&&key===touchInput.lastUI)return;
   touchInput.lastUI=key;
@@ -2623,8 +2898,13 @@ const CHASSIS_DEFS={
   lightcycle:{name:'Lightcycle Blade',tag:'razor-thin TRON streak',color:'#7dff8a',trail:'#3df2ff',cost:2000,bonus:'+6% fire rate',mods:{cdr:0.06}},
   porsche930:{name:'930 Turbo',tag:'1975 street legend · ground only',color:'#c41e3a',trail:'#d4af37',cost:2400,bonus:'+8% street boost recharge',mods:{spd:0.04},
     ground:true,tagline:'Cannot breach rift gates — swap hulls at the Garage Bay to dive.'},
+  p911turbo77:{name:"911 Turbo 3.3 '77",tag:'G-series whale tail · ground only',color:'#b8860b',trail:'#3df2ff',cost:3600,bonus:'+6% street boost recharge',mods:{spd:0.05},
+    ground:true,tagline:'Cannot breach rift gates — swap hulls at the Garage Bay to dive.'},
   rx7:{name:'RX-7 Spirit',tag:'rotary legend · ground only',color:'#ffd166',trail:'#ff6b6b',cost:3200,bonus:'+5% move speed',mods:{spd:0.05},ground:true},
   ferr488:{name:'488 Pista',tag:'widebody supercar · ground only',color:'#c0392b',trail:'#ffe14d',cost:4500,bonus:'+10% boost recharge',mods:{spd:0.03},ground:true},
+  laferrari:{name:'LaFerrari',tag:'hybrid hypercar · ground only',color:'#8b0000',trail:'#ffe14d',cost:5200,bonus:'+8% weapon damage on foot',mods:{dmg:0.04},ground:true},
+  ferr296gt3:{name:'296 GT3',tag:'LMGT3 racer · ground only',color:'#e10600',trail:'#ffffff',cost:4800,bonus:'+7% race payout',mods:{},ground:true},
+  p918spyder:{name:'918 Spyder',tag:'plug-in hybrid · ground only',color:'#1a1a2e',trail:'#3df2ff',cost:5000,bonus:'+9% boost recharge',mods:{spd:0.04},ground:true},
   lapd:{name:'Metro Patrol',tag:'city enforcement cruiser · ground only',color:'#1a2744',trail:'#3df2ff',cost:2800,bonus:'-10% patrol heat',mods:{},ground:true},
 };
 const TRAIL_DEFS={
@@ -5100,7 +5380,7 @@ function updateHUD(){
 /* ---------- city: generation ---------- */
 const DW=980,DH=1150;
 const SIGN_GLYPHS='ネオリフ電脳市場鋼雨光霊';
-let city=null,cityPanel=null,nearThing=null,lastDistrict=null,shopFromCity=false,cityAct=null,cityActVel={vx:0,vy:0};
+let city=null,cityPanel=null,nearThing=null,lastDistrict=null,shopFromCity=false,cityAct=null,cityActVel={vx:0,vy:0},cityChaosTimer=11;
 const cityPos={x:0,y:40,aim:0,d:2};
 const drive3d={spd:0}; /* vehicle-relative driving state (3D street mode only) */
 let metroSelectIdx=2,cityMode='street',cityPresent='vehicle',footCam='third',
@@ -5155,6 +5435,7 @@ function genCity(seed){
     c.activities.push({d:i,type:activityTypeForDistrict(seed,i)});
   c.crowds=c.districts.map(d=>genDistrictCrowd(seed,d,8+(d.danger||0)+((d.vendorTier||0)*2)));
   c.footPatrols=c.districts.map(d=>genFootPatrols(seed,d,1+Math.min(3,(d.danger||1))));
+  c.chaos=[];
   return c;
 }
 function visibleDistricts(){return city?city.districts:[];}
@@ -5194,6 +5475,90 @@ function stepAirConvoy(dt){
     airConvoy={cls,d:cityPos.d,t:0,dur:9,lane:0.25+Math.random()*0.5,count:3};
     airConvoyTimer=40+Math.random()*35;
     notify(cls==='interceptor'?'POLICE SWEEP OVERHEAD':'CORPORATE CONVOY PASSING');
+  }
+}
+function maybeSpawnChaosIncident(force){
+  if(!city||state!=='city')return;
+  city.chaos=city.chaos||[];
+  if(!force&&city.chaos.length>=CHAOS_MAX_INCIDENTS)return;
+  if(!force){
+    const roll=chaosSpawnRoll(city.seed,menuT,CHAOS_SPAWN_INTERVAL);
+    const hot=chaosDistrictWeight(city.districts[cityPos.d],eventIn);
+    if(roll>0.42+hot*0.12)return;
+  }
+  const dIdx=force&&typeof force==='number'?force:pickChaosDistrict(((city.seed^Math.floor(menuT*0.41))>>>0),city.districts,eventIn);
+  city.chaos.push(genChaosIncident(city.seed,dIdx,city.districts,null,city.chaos.length));
+}
+function stepCityChaos(dt){
+  if(!city||state!=='city')return;
+  city.chaos=city.chaos||[];
+  cityChaosTimer-=dt;
+  if(cityChaosTimer<=0){cityChaosTimer=CHAOS_SPAWN_INTERVAL*(0.55+Math.random()*0.85);maybeSpawnChaosIncident();}
+  const live=[];
+  for(const inc of city.chaos){
+    stepChaosIncident(inc,dt,{districts:city.districts,menuT});
+    if(inc.phase!=='done')live.push(inc);
+    if(!inc.notified&&Math.hypot(cityPos.x-inc.x,cityPos.y-inc.y)<320){
+      inc.notified=true;
+      notify('⚠ '+CHAOS_CRIME_LABELS[inc.type]+' — responders en route');
+    }
+  }
+  city.chaos=live;
+}
+function drawChaosActor(a,t){
+  const col=a.side==='police'?'#3df2ff':a.faction?(CHAOS_FACTION_COLORS[a.faction]||'#ff3b6b'):a.role==='trooper'?'#d8dce6':'#ff3b6b';
+  ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.aim||0);
+  if(a.role==='trooper'){
+    ctx.fillStyle='#e8eaef';ctx.fillRect(-9,-6,18,12);
+    ctx.fillStyle='#111318';ctx.beginPath();ctx.arc(0,-10,5,0,Math.PI*2);ctx.fill();
+  }else{
+    ctx.fillStyle=a.role==='victim'||a.role==='bystander'?'#1a1020':'#12080c';
+    ctx.fillRect(-7,-5,14,10);
+    ctx.fillStyle=col;ctx.fillRect(2,-3,8,2);
+  }
+  ctx.restore();
+  ctx.globalCompositeOperation='lighter';
+  drawGlow(a.x,a.y,12+(a.shootCd<=0.05?8:0),col,0.2);
+  ctx.globalCompositeOperation='source-over';
+}
+function drawCityChaos(camx,camy){
+  if(!city||!city.chaos||!city.chaos.length)return;
+  for(const inc of city.chaos){
+    if(inc.d!==cityPos.d&&Math.abs(inc.d-cityPos.d)>2)continue;
+    if(inc.x<camx-200||inc.x>camx+W+200||inc.y<camy-200||inc.y>camy+H+200)continue;
+    ctx.globalCompositeOperation='lighter';
+    drawGlow(inc.x,inc.y,55+(inc.phase==='respond'?25:0),inc.type==='chase'?'#ff9b3d':'#ff3b6b',0.18);
+    ctx.globalCompositeOperation='source-over';
+    if(!inc.policeArrived&&inc.t>inc.policeEta*0.55){
+      ctx.font='10px monospace';ctx.textAlign='center';ctx.fillStyle='rgba(61,242,255,0.75)';
+      ctx.fillText('DISPATCH · '+Math.max(0,Math.ceil(inc.policeEta-inc.t))+'s',inc.x,inc.y-62);
+    }
+    for(const c of inc.cars||[]){
+      if(c.hp<=0)continue;
+      const chassisId=c.kind==='lapd'?'lapd':c.kind==='delivery'?'retro88':'hypercar';
+      const col=c.side==='police'?'#1a2744':c.side==='medic'?'#8b0000':c.side==='gang_b'?'#b96bff':'#ff3b6b';
+      drawInterceptor(c.x,c.y,c.aim||0,{chassis:chassisId,color:col,t:menuT,scale:0.72,boost:0.4});
+    }
+    for(const a of inc.actors||[]){
+      if(!a.alive||a.hp<=0||a.veh!=null)continue;
+      drawChaosActor(a,menuT);
+    }
+    for(const f of inc.flashes||[]){
+      ctx.globalCompositeOperation='lighter';
+      ctx.strokeStyle=f.col;ctx.lineWidth=2;ctx.globalAlpha=f.life*6;
+      ctx.beginPath();ctx.moveTo(f.x,f.y);
+      ctx.lineTo(f.x+Math.cos(f.aim)*40,f.y+Math.sin(f.aim)*40);ctx.stroke();
+      ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+    }
+    for(const b of inc.bullets||[]){
+      ctx.globalCompositeOperation='lighter';
+      ctx.strokeStyle=b.col||'#ffe14d';ctx.lineWidth=1.5;ctx.globalAlpha=clamp(b.life*2,0,1);
+      ctx.beginPath();ctx.moveTo(b.x,b.y);
+      ctx.lineTo(b.x-b.vx*0.04,b.y-b.vy*0.04);ctx.stroke();
+      ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+    }
+    ctx.font='9px monospace';ctx.textAlign='center';ctx.fillStyle='#ff7ad9';
+    ctx.fillText(CHAOS_CRIME_LABELS[inc.type],inc.x,inc.y-48);
   }
 }
 function airConvoyShipPos(i){
@@ -5272,6 +5637,7 @@ function districtAtWorld(x,y){
   return idx>=0?idx:2;
 }
 function clampCityCamera(){
+  if(cityMode==='garage')return; /* garage bay uses local floor coords centered at 0,0 */
   cityPos.x=clamp(cityPos.x,city.bounds.x0+24,city.bounds.x1-24);
   cityPos.y=clamp(cityPos.y,city.bounds.y0+24,city.bounds.y1-24);
 }
@@ -5313,12 +5679,26 @@ function enterCity(dIdx){
   footCombat={cd:0,swing:0,burst:0,flash:0};footWeaponMode='katana';footHostilePing=0;
   garageReturn=null;aptReturn=null;
   drive3d.spd=0;
+  cityChaosTimer=8;
+  if(city)city.chaos=[];
   resetBoost();
   show(null);
   $('cityhud').classList.add('on');
   discoverDistrict(d);
   refreshCityHUD();
+  r3dPrimeCityView();
   persist();
+}
+function r3dPrimeCityView(){
+  if(!R3D.ready||!SAVE||SAVE.settings.visualMode!=='3d'||state!=='city')return;
+  r3dLoadHeroShip();
+  r3dLoadGameGlbs();
+  if(cityMode==='garage'&&use3D())r3dBuildGarageBay();
+  else if(cityPresent==='vehicle')r3dBuildVehicle();
+  else if(cityPresent==='foot'){
+    r3dBuildAvatar();
+    if(parkedVehicle)r3dBuildParkedVehicle();
+  }
 }
 function exitToTitle(){
   closePanel();
@@ -5341,6 +5721,22 @@ function refreshCityHUD(){
   $('citySeen').textContent=SAVE.discovered.filter(id=>districtById(id)).length+'/'+DISTRICT_COUNT;
   $('citySignal').textContent=ev?EVENTS[ev.id].name.toUpperCase():safetyLabel(d.i).toUpperCase();
   $('cityBearing').textContent=bearingLabel(cityPos.aim);
+  const ch=$('cityHint');
+  if(ch)ch.textContent=cityControlHint();
+}
+function cityControlHint(){
+  if(cityMode==='garage')return '[1-9] select hull · [E] launch · [Esc] exit · [M] metro · [I] inventory';
+  if(cityMode==='apartment')return '[WASD] walk · [E] interact · [Esc] exit · [I] inventory';
+  if(use3D()&&cityPresent==='foot'){
+    const atk=footWeaponMode==='rifle'
+      ?'[Space] rifle · [G] katana'
+      :'[Space] katana · [G] rifle';
+    return '[WASD] walk · '+atk+' · [F] board ship · [E] interact · [M] metro · [I] inventory · [J] journal';
+  }
+  if(use3D()&&cityPresent==='vehicle'){
+    return '[W/S] throttle · [A/D] steer · [Shift] boost · [C] cockpit · [F] disembark · [E] interact · [M] metro · [I] inventory · [J] journal';
+  }
+  return '[WASD] move · [Shift] boost · [E] interact · [M] metro · [I] inventory · [J] journal';
 }
 function bearingLabel(a){
   const dirs=['E','SE','S','SW','W','NW','N','NE'];
@@ -5380,9 +5776,10 @@ function cityUpdate(dt){
     if(keys['a']||keys['arrowleft'])mx-=1;
     if(keys['d']||keys['arrowright'])mx+=1;
     if(touchInput.enabled){mx+=touchInput.mx;my+=touchInput.my;}
-    const st=footMoveStep(cityPos.x,cityPos.y,cityPos.aim,mx,my,dt,FOOT_SPEED*0.7,hitsBuilding);
+    const st=footMoveStep(cityPos.x,cityPos.y,cityPos.aim,mx,my,dt,FOOT_SPEED*0.7,
+      (x,y)=>Math.hypot(x,y)>17); /* walk the display ring, not the whole city grid */
     cityPos.x=st.x;cityPos.y=st.y;if(st.moving)cityPos.aim=st.aim;
-    clampCityCamera();
+    refreshCityHUD();
     return;
   }
   if(cityAct){
@@ -5397,6 +5794,7 @@ function cityUpdate(dt){
   }
   updateActivityHUD();
   stepAirConvoy(dt);
+  stepCityChaos(dt);
   const sp=300;
   let mx=0,my=0;
   if(keys['w']||keys['arrowup'])my-=1;
@@ -5490,7 +5888,10 @@ function cityUpdate(dt){
   }
   const hint=$('interactHint');
   if(cityAct)hint.style.display='none';
-  else if(nearThing){
+  else if(cityMode==='garage'){
+    hint.style.display='block';
+    hint.textContent='[1-9] select hull · [E] launch · [Esc] exit · '+selectedChassis().name.toUpperCase();
+  }else if(nearThing){
     hint.style.display='block';
     if(nearThing.kind==='gate'){
       const d=city.districts[nearThing.gate.d];
@@ -5666,6 +6067,23 @@ function apartmentZones(tier){
   if(tier>=3)z.push({id:'view',x:700,y:300,r:58,label:'Penthouse View'});
   return z;
 }
+function aptWorldPos(x,y){return {x:(x-400)*0.085,z:(y-300)*0.085};}
+function aptZonePos(id,tier){
+  const z=apartmentZones(tier).find(z=>z.id===id);
+  return z?aptWorldPos(z.x,z.y):{x:0,z:0};
+}
+function syncApartmentHud(on){
+  const hud=$('cityhud'),hint=$('cityHint');
+  if(on&&use3D()){
+    hud.classList.add('on','apt3d');
+    if(hint)hint.textContent='[WASD] walk · [E] interact · [Esc] exit · [I] inventory';
+  }else if(on){
+    hud.classList.remove('on','apt3d');
+  }else{
+    hud.classList.remove('apt3d');
+    if(cityMode==='street')hud.classList.add('on');
+  }
+}
 function enterApartment(){
   if(!hasProperty('apartment')||cityMode==='apartment')return;
   const pos=ownedPropertyPos('apartment');
@@ -5674,7 +6092,7 @@ function enterApartment(){
   cityMode='apartment';
   aptPlayer={x:400,y:460};
   closePanel();
-  $('cityhud').classList.remove('on');
+  syncApartmentHud(true);
   notify('Entered your apartment — WASD walk · E interact · Esc exit door');
   SFX.click();
 }
@@ -5682,6 +6100,7 @@ function exitApartment(){
   if(cityMode!=='apartment'||!aptReturn)return;
   cityPos.x=aptReturn.x;cityPos.y=aptReturn.y;cityPos.d=aptReturn.d;cityPos.aim=aptReturn.aim;
   cityMode='street';aptReturn=null;aptNear=null;aptTalk=null;
+  syncApartmentHud(false);
   $('cityhud').classList.add('on');
   SFX.click();
 }
@@ -5689,12 +6108,18 @@ function exitApartment(){
 function disembarkVehicle(){
   if(cityMode!=='street'||cityPresent!=='vehicle')return;
   if(!canDisembark(cityPresent,drive3d.spd)){notify('Slow down to disembark');return;}
-  parkedVehicle={x:cityPos.x,y:cityPos.y,aim:cityPos.aim||0,
+  const sx=cityPos.x,sy=cityPos.y,aim=cityPos.aim||0;
+  parkedVehicle={x:sx,y:sy,aim,
     chassis:SAVE.garage.chassis,trail:SAVE.garage.trail};
+  /* step clear of the hull so the 3D avatar and camera are not inside the ship mesh */
+  const fwd=24,side=44;
+  cityPos.x=sx+Math.cos(aim)*fwd+Math.cos(aim+Math.PI/2)*side;
+  cityPos.y=sy+Math.sin(aim)*fwd+Math.sin(aim+Math.PI/2)*side;
   cityPresent='foot';
+  footCam='third';
   drive3d.spd=0;
-  if(use3D()){R3D.cam='chase';r3dBuildAvatar();}
-  notify('ON FOOT — [F] enter ship · [V] first/third person · [Space] katana · [E] interact');
+  if(use3D()){R3D.cam='chase';R3D.footCamSnap=true;r3dBuildAvatar();}
+  notify('ON FOOT — [F] enter ship · [V] third person · [Space] katana · [E] interact');
   SFX.click();
 }
 function embarkVehicle(){
@@ -5711,7 +6136,8 @@ function embarkVehicle(){
   SFX.click();
 }
 function toggleFootCam(){
-  if(cityPresent!=='foot'&&!use3D())return;
+  if(cityPresent!=='foot')return;
+  if(use3D()){footCam='third';notify('THIRD PERSON');SFX.click();return;}
   footCam=footCam==='third'?'first':'third';
   notify(footCam==='first'?'FIRST PERSON':'THIRD PERSON');
   SFX.click();
@@ -5764,7 +6190,8 @@ function enterGarageBay(){
     parked:parkedVehicle};
   cityMode='garage';
   cityPresent='foot';
-  cityPos.x=spot.x;cityPos.y=spot.y;
+  cityPos.x=0;cityPos.y=0;cityPos.aim=0; /* local garage floor — 3D bay is built at origin */
+  footCam='third';
   garagePick=Math.max(0,SAVE.garage.owned.indexOf(SAVE.garage.chassis));
   if(garagePick<0)garagePick=0;
   closePanel();
@@ -5874,8 +6301,9 @@ function citizenStreetPos(c,d,i,t){
   const rowY=(d.row-LEGACY_DISTRICT_ROW)*DH;
   const side=c.lane<0.5?-1:1;
   const baseX=d.x0+90+((i*167)%(DW-180));
-  return {x:baseX+Math.sin(t*c.walk+c.phase)*55,
-    y:rowY+side*(86+c.lane*46)+Math.sin(t*1.7+c.phase*2)*4};
+  const flee=chaosFleeOffset(baseX,rowY+side*(86+c.lane*46),d.i,city&&city.chaos);
+  return {x:baseX+Math.sin(t*c.walk+c.phase)*55+flee.ox,
+    y:rowY+side*(86+c.lane*46)+Math.sin(t*1.7+c.phase*2)*4+flee.oy};
 }
 function drawCyberCitizen(g,c,x,y,scale,facing,selected,pose){
   /* Stylized cyberpunk silhouette. Feet anchored at (x,y); unit height ~44px at scale 1. */
@@ -6807,6 +7235,8 @@ function cityRender(){
       }
     }
   }
+  /* emergent street chaos — robberies, shootouts, chases, late responders */
+  drawCityChaos(camx,camy);
   /* player rig */
   if(parkedVehicle&&cityPresent==='foot'){
     ctx.globalCompositeOperation='lighter';
@@ -8399,11 +8829,15 @@ const VEHICLE_KINDS={
   interceptor:{kind:'fighter',bodyW:2.1,bodyH:0.85,bodyL:4.8,noseL:2.0,spoiler:false,finH:0.7, asym:0.9,chrome:false},
   lightcycle: {kind:'blade',  bodyW:0.9,bodyH:1.1, bodyL:5.0,noseL:1.8,spoiler:false,finH:1.3, asym:0,  chrome:false,ground:false},
   porsche930: {kind:'porsche',bodyW:2.2,bodyH:0.78,bodyL:5.8,noseL:1.5,spoiler:true, finH:0.55,asym:0,  chrome:false,ground:true},
+  p911turbo77:{kind:'p911turbo77',bodyW:2.15,bodyH:0.76,bodyL:5.7,noseL:1.45,spoiler:true,finH:0.52,asym:0,  chrome:false,ground:true},
   rx7:      {kind:'rx7',    bodyW:2.1,bodyH:0.62,bodyL:5.4,noseL:1.8,spoiler:true, finH:0.5, asym:0,  chrome:false,ground:true},
   ferr488:  {kind:'ferr488',bodyW:2.3,bodyH:0.58,bodyL:5.6,noseL:2.0,spoiler:true, finH:0.45,asym:0,  chrome:false,ground:true},
+  laferrari:{kind:'laferrari',bodyW:2.35,bodyH:0.56,bodyL:5.8,noseL:2.2,spoiler:true,finH:0.42,asym:0,  chrome:false,ground:true},
+  ferr296gt3:{kind:'ferr296gt3',bodyW:2.32,bodyH:0.57,bodyL:5.7,noseL:2.1,spoiler:true,finH:0.44,asym:0,  chrome:false,ground:true},
+  p918spyder:{kind:'p918spyder',bodyW:2.25,bodyH:0.54,bodyL:5.5,noseL:2.0,spoiler:true,finH:0.4,asym:0,  chrome:false,ground:true},
   lapd:     {kind:'lapd',   bodyW:2.2,bodyH:0.82,bodyL:5.6,noseL:1.2,spoiler:false,finH:0.4, asym:0,  chrome:false,ground:true},
 };
-const CHASSIS_GLB_MAP={porsche930:'porsche_930',rx7:'car_rx7',ferr488:'car_ferr488',lapd:'car_lapd'};
+const CHASSIS_GLB_MAP={porsche930:'porsche_930',p911turbo77:'car_p911turbo77',rx7:'car_rx7',ferr488:'car_ferr488',laferrari:'car_laferrari',ferr296gt3:'car_ferr296gt3',p918spyder:'car_p918spyder',lapd:'car_lapd'};
 function r3dVehicleHoverY(chassisId){
   const entry=vehicleManifestForChassis(VEHICLE_MANIFEST,chassisId);
   if(entry&&Number.isFinite(entry.yOffset))return entry.yOffset;
@@ -8550,6 +8984,7 @@ window.__boot3D=function(THREE){
     r3dFetchVehicleManifest();
     r3dResize();
     window.addEventListener('resize',r3dResize);
+    if(state==='city')r3dPrimeCityView();
   }catch(e){R3D.failed=true;console.warn('3D unavailable — classic renderer stays active',e);}
 };
 function r3dResize(){
@@ -8870,7 +9305,7 @@ function r3dBuildCitizen(c,scale){
   if(c.avatarKey&&NPC_AVATAR_MAP[c.avatarKey]){
     r3dLoadGlbAsset(NPC_AVATAR_MAP[c.avatarKey]);
     const glb=r3dBuildNpcGlb(NPC_AVATAR_MAP[c.avatarKey]);
-    if(glb){glb.scale.setScalar(scale||1);return glb;}
+    if(glb){glb.scale.setScalar(c.avatarKey?1:(scale||1));return glb;}
   }
   const T=R3D.T,g=new T.Group();
   const P=c.fashion.primary,A=c.fashion.accent,HC=c.hair.color;
@@ -9076,8 +9511,12 @@ function r3dLoadAvatar(){
       const wrap=new T.Group();
       tpl.position.sub(ctr);
       wrap.add(tpl);
-      const h=Math.max(size.y,0.01);
-      wrap.scale.setScalar(1.75/h); /* ~1.75 world units tall */
+      /* some humanoid exports rest on their side — tallest bbox axis = height */
+      const height=Math.max(size.x,size.y,size.z,0.01);
+      wrap.scale.setScalar(2.0/height);
+      wrap.updateMatrixWorld(true);
+      const b2=new T.Box3().setFromObject(wrap);
+      wrap.position.y=-b2.min.y;
       R3D.avatarTpl=wrap;
       R3D.avatarState='ready';
       if(use3D()&&(cityPresent==='foot'||cityMode==='garage'))r3dBuildAvatar();
@@ -9094,6 +9533,28 @@ function r3dBuildKatana(parent,trail){
   parent.add(g);
   return g;
 }
+function r3dBuildFootRifle(parent,trail){
+  const T=R3D.T,g=new T.Group();
+  r3dLoadGlbAsset('weapon_bullpup');
+  const a=R3D.glbAssets&&R3D.glbAssets.weapon_bullpup;
+  if(a&&a.state==='ready'){
+    const gun=a.tpl.clone(true);
+    const box=new T.Box3().setFromObject(gun);
+    const sz=box.getSize(new T.Vector3());
+    const longest=Math.max(sz.x,sz.y,sz.z,0.01);
+    if(longest>0.75)gun.scale.multiplyScalar(0.62/longest);
+    gun.position.set(0.18,0.05,0.08);
+    gun.rotation.set(0.1,0.35,0.05);
+    g.add(gun);
+  }else{
+    r3dBox(g,0.42,0.1,0.1,0x141820,false,0.12,0,0);
+    r3dBox(g,0.06,0.06,0.28,trail||0x3df2ff,true,0.34,0,0);
+  }
+  g.position.set(0.24,0.92,0.2);
+  g.rotation.y=-0.25;
+  parent.add(g);
+  return g;
+}
 function r3dBuildAvatar(){
   const T=R3D.T;
   if(R3D.avatar)R3D.scene.remove(R3D.avatar);
@@ -9101,19 +9562,24 @@ function r3dBuildAvatar(){
   const trail=parseInt(selectedTrail().color.slice(1),16);
   const g=new T.Group();
   if(R3D.avatarState==='ready'){
-    g.add(R3D.avatarTpl.clone(true));
-    g.traverse(o=>{
+    const body=R3D.avatarTpl.clone(true);
+    body.traverse(o=>{
       if(o.isMesh&&o.material){
         const std=o.material;
-        o.material=new T.MeshBasicMaterial({map:std.map||null,color:0xffffff});
+        o.material=new T.MeshLambertMaterial({map:std.map||null,color:0xffffff});
       }
     });
+    g.add(body);
   }else{
     /* procedural fallback: reuse the citizen builder at player scale */
     const pc=npcPortraitCitizen({id:'player',name:'You',archetype:'runner',faction:null,d:cityPos.d});
     g.add(r3dBuildCitizen(pc,1.15));
   }
   R3D.katana=r3dBuildKatana(g,trail);
+  R3D.rifle=r3dBuildFootRifle(g,trail);
+  R3D.muzzleFX=null;R3D.beamFX=null;
+  const rim=new T.PointLight(trail||0x3df2ff,28,6);
+  rim.position.set(0,1.2,0.4);g.add(rim);
   R3D.avatar=g;
   R3D.scene.add(g);
 }
@@ -9122,7 +9588,10 @@ function r3dUpdateAvatar(dt,px,pz,aim){
   R3D.avatar.position.set(px,0,pz);
   R3D.avatar.rotation.y=Math.PI/2-aim;
   R3D.avatar.position.y=Math.sin(menuT*4)*0.04;
-  if(R3D.katana){
+  const katanaOn=footWeaponMode==='katana';
+  if(R3D.katana)R3D.katana.visible=katanaOn;
+  if(R3D.rifle)R3D.rifle.visible=!katanaOn;
+  if(R3D.katana&&katanaOn){
     const ph=katanaSwingPhase(footCombat.swing||0);
     R3D.katana.rotation.z=-0.4-ph.arc*0.9;
     R3D.katana.rotation.x=ph.glow*0.5;
@@ -9138,6 +9607,35 @@ function r3dUpdateAvatar(dt,px,pz,aim){
     }else if(!ph.hit&&R3D.slashFX){
       R3D.avatar.remove(R3D.slashFX);
       R3D.slashFX=null;
+    }
+  }else if(R3D.slashFX){
+    R3D.avatar.remove(R3D.slashFX);
+    R3D.slashFX=null;
+  }
+  if(R3D.rifle&&!katanaOn){
+    const flash=footCombat.flash||0;
+    if(flash>0){
+      if(!R3D.muzzleFX){
+        const spr=new T.Sprite(new T.SpriteMaterial({map:r3dGlowTex('#ffe14d'),
+          transparent:true,opacity:0.95,depthWrite:false}));
+        spr.scale.set(0.55,0.55,1);
+        R3D.rifle.add(spr);
+        spr.position.set(0.55,0.02,0.05);
+        R3D.muzzleFX=spr;
+      }
+      if(!R3D.beamFX){
+        const beam=new T.Mesh(new T.CylinderGeometry(0.04,0.04,1,6),
+          new T.MeshBasicMaterial({color:0xffe14d,transparent:true,opacity:0.85}));
+        beam.rotation.x=Math.PI/2;
+        beam.position.set(0.95,0.02,0.05);
+        R3D.rifle.add(beam);
+        R3D.beamFX=beam;
+      }
+      if(R3D.muzzleFX)R3D.muzzleFX.material.opacity=0.55+0.45*(flash/0.12);
+      if(R3D.beamFX)R3D.beamFX.material.opacity=0.35+0.5*(flash/0.12);
+    }else{
+      if(R3D.muzzleFX){R3D.rifle.remove(R3D.muzzleFX);R3D.muzzleFX=null;}
+      if(R3D.beamFX){R3D.rifle.remove(R3D.beamFX);R3D.beamFX=null;}
     }
   }
 }
@@ -9174,8 +9672,11 @@ function r3dBuildGarageBay(){
     R3D.garagePads.push({id,mesh,pad,lbl});
   });
   r3dHighlightGaragePick();
-  if(R3D.avatar){R3D.scene.remove(R3D.avatar);sc.add(R3D.avatar);}
-  else{r3dBuildAvatar();if(R3D.avatar){R3D.scene.remove(R3D.avatar);sc.add(R3D.avatar);}}
+  if(R3D.avatar){
+    R3D.scene.remove(R3D.avatar);
+    R3D.avatar.position.set(0,0,0);
+    sc.add(R3D.avatar);
+  }else{r3dBuildAvatar();if(R3D.avatar){R3D.scene.remove(R3D.avatar);R3D.avatar.position.set(0,0,0);sc.add(R3D.avatar);}}
   R3D.garageScene=sc;
 }
 function r3dHighlightGaragePick(){
@@ -9212,10 +9713,17 @@ function r3dOnGlbAssetReady(key){
     if(R3D.showroom){R3D.showroom=false;r3dBuildShowroom();}
   }
   if(key.startsWith('car_')||key==='porsche_930'){
-    if(use3D())r3dBuildVehicle();
+    if(use3D()){
+      if(cityPresent==='vehicle')r3dBuildVehicle();
+      if(parkedVehicle)r3dBuildParkedVehicle();
+    }
     if(R3D.garageScene)r3dBuildGarageBay();
     if(R3D.showroom){R3D.showroom=false;r3dBuildShowroom();}
   }
+  if(key==='npc_lila'||key==='npc_knight'){
+    if(use3D()&&cityMode==='apartment')R3D.aptKeyBuilt=null;
+  }
+  if(key==='weapon_bullpup'&&use3D()&&cityPresent==='foot'&&R3D.avatar)r3dBuildAvatar();
 }
 function r3dLoadHeroShip(){
   if(R3D.heroState)return;
@@ -9237,8 +9745,8 @@ const GLB_ASSET_SPECS={
   car_delivery:{path:'assets/car_delivery.glb',scale:5.2,scaleMode:'longest',rotY:Math.PI},
   npc_lila:{path:'assets/npc_lila.glb',h:1.75},
   npc_knight:{path:'assets/npc_knight.glb',h:1.85},
-  weapon_pistol:{path:'assets/weapon_pistol.glb',scale:0.35},
-  weapon_bullpup:{path:'assets/weapon_bullpup.glb',scale:0.42},
+  weapon_pistol:{path:'assets/weapon_pistol.glb',scale:0.35,scaleMode:'longest'},
+  weapon_bullpup:{path:'assets/weapon_bullpup.glb',scale:0.42,scaleMode:'longest'},
 };
 function r3dLoadGlbAsset(key){
   const spec=GLB_ASSET_SPECS[key];
@@ -9256,8 +9764,14 @@ function r3dLoadGlbAsset(key){
       const wrap=new T.Group();
       tpl.position.sub(ctr);
       wrap.add(tpl);
-      if(spec.h)wrap.scale.setScalar(spec.h/Math.max(size.y,0.01));
-      else if(spec.scaleMode==='longest'){
+      if(spec.h){
+        /* some humanoid exports rest on their side — tallest bbox axis = height */
+        const height=Math.max(size.x,size.y,size.z,0.01);
+        wrap.scale.setScalar(spec.h/height);
+        wrap.updateMatrixWorld(true);
+        const b2=new T.Box3().setFromObject(wrap);
+        wrap.position.y=-b2.min.y;
+      }else if(spec.scaleMode==='longest'){
         const longest=Math.max(size.x,size.y,size.z)||1;
         wrap.scale.setScalar((spec.scale||1)/longest);
       }else wrap.scale.setScalar(spec.scale||1);
@@ -9276,6 +9790,35 @@ function r3dLoadGlbAsset(key){
 function r3dLoadGameGlbs(){
   for(const k in GLB_ASSET_SPECS)r3dLoadGlbAsset(k);
 }
+/* PBR GLBs go black under our night lights; flatten to albedo + optional emissive overlay.
+   Handles material arrays and preserves baseColor when no texture map is present. */
+function r3dTintGlbMaterials(root,tint,emissive,intensity){
+  const T=R3D.T;
+  const tintCol=new T.Color(tint||0xffffff);
+  const emCol=new T.Color(emissive||tint||0x3df2ff);
+  const meshes=[];
+  root.traverse(o=>{if(o.isMesh&&o.material)meshes.push(o);});
+  for(const o of meshes){
+    const src=Array.isArray(o.material)?o.material:[o.material];
+    const out=src.map(std=>{
+      const map=std.map||null;
+      let base=std.color?std.color.clone():new T.Color(0x888899);
+      if(!map&&base.r+base.g+base.b<0.08)base.set(0x666677);
+      const col=map?new T.Color(0xffffff).lerp(tintCol,0.12):base.clone().lerp(tintCol,0.14);
+      const m=new T.MeshLambertMaterial({map,color:col});
+      return m;
+    });
+    o.material=out.length===1?out[0]:out;
+    const std=src[0];
+    if(std.emissiveMap||(std.emissive&&std.emissive.r+std.emissive.g+std.emissive.b>0.02)){
+      const glow=new T.Mesh(o.geometry,new T.MeshBasicMaterial({
+        map:std.emissiveMap||std.map||null,color:emCol,
+        blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
+      glow.material.opacity=Math.min(1,(intensity||0.5)*0.55);
+      o.add(glow);
+    }
+  }
+}
 function r3dBuildGlbCar(key,role){
   const a=R3D.glbAssets&&R3D.glbAssets[key];
   if(!a||a.state!=='ready')return null;
@@ -9287,13 +9830,7 @@ function r3dBuildGlbCar(key,role){
   const inner=a.tpl.clone(true);
   inner.position.y=(entry&&entry.yOffset!=null)?entry.yOffset-0.05:-0.05;
   const g=new R3D.T.Group();g.add(inner);g.userData.ground=true;
-  g.traverse(o=>{
-    if(o.isMesh&&o.material){
-      const std=o.material;
-      o.material=new R3D.T.MeshBasicMaterial({map:std.map||null,
-        color:new R3D.T.Color(0xffffff).lerp(new R3D.T.Color(v.tint),0.15)});
-    }
-  });
+  r3dTintGlbMaterials(g,v.tint,v.emissive,v.intensity*0.45);
   return g;
 }
 function r3dBuildNpcGlb(key){
@@ -9341,30 +9878,12 @@ function r3dBuildHeroShip(role){
   g.add(inner);
   g.userData.petals=[];
   g.userData.guns=[];
-  const meshes=[];
   g.traverse(o=>{
-    if(o.isMesh&&o.material)meshes.push(o);
-    /* GLTFLoader sanitizes node names: 'jet petal002' -> 'jet_petal002' */
     const nm=(o.name||'').toLowerCase().replace(/_/g,' ');
     if(nm.startsWith('jet petal'))g.userData.petals.push(o);
     if(nm.startsWith('gun'))g.userData.guns.push(o);
   });
-  for(const o of meshes){
-    /* PBR goes black under our stylized night lights (no env map), so the
-       hull renders full-bright from its albedo — same flat-lit language as
-       the rest of the city — and the GLB's true emissive regions become an
-       additive overlay tinted in the faction color. */
-    const std=o.material;
-    o.material=new T.MeshBasicMaterial({map:std.map||null,
-      color:new T.Color(0xffffff).lerp(new T.Color(v.tint),0.3)});
-    if(std.emissiveMap){
-      const glow=new T.Mesh(o.geometry,new T.MeshBasicMaterial({
-        map:std.emissiveMap,color:v.emissive,
-        blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
-      glow.material.opacity=Math.min(1,v.intensity*0.6);
-      o.add(glow); /* same local transform: identity child */
-    }
-  }
+  r3dTintGlbMaterials(g,v.tint,v.emissive,v.intensity);
   return g;
 }
 function r3dAnimateHeroShip(g,t,thrust){
@@ -9630,6 +10149,53 @@ function r3dUpdateStreetTraffic(){
     for(const sp of a.mesh.userData.spinners||[])sp.rotation.y+=0.5; /* drone rotors */
   }
 }
+function r3dUpdateChaos(){
+  if(!use3D()||!city||!city.chaos||!R3D.scene)return;
+  R3D.chaosMeshes=R3D.chaosMeshes||[];
+  const pd=city.districts[cityPos.d];
+  const visible=(city.chaos||[]).filter(inc=>inc.phase!=='done'&&Math.abs(inc.d-pd.i)<=1);
+  while(R3D.chaosMeshes.length>visible.length){
+    const o=R3D.chaosMeshes.pop();
+    if(o&&o.mesh)R3D.scene.remove(o.mesh);
+    if(o&&o.cars)for(const c of o.cars)if(c&&c.mesh)R3D.scene.remove(c.mesh);
+  }
+  visible.forEach((inc,vi)=>{
+    if(!R3D.chaosMeshes[vi]){
+      const T=R3D.T;
+      const g=new T.Group();
+      const flare=new T.Mesh(new T.SphereGeometry(2.2,8,8),new T.MeshBasicMaterial({color:0xff3b6b,transparent:true,opacity:0.35}));
+      g.add(flare);g.userData.flare=flare;
+      R3D.scene.add(g);
+      R3D.chaosMeshes[vi]={mesh:g,incId:inc.id,cars:[]};
+    }
+    const slot=R3D.chaosMeshes[vi];
+    if(slot.incId!==inc.id){
+      slot.incId=inc.id;
+      for(const c of slot.cars)if(c&&c.mesh)R3D.scene.remove(c.mesh);
+      slot.cars=[];
+    }
+    slot.mesh.position.set(inc.x*S3,1.2,inc.y*S3);
+    if(slot.mesh.userData.flare){
+      slot.mesh.userData.flare.material.opacity=0.22+(inc.phase==='respond'?0.18:0.08);
+      slot.mesh.userData.flare.material.color.set(inc.type==='chase'?0xff9b3d:0xff3b6b);
+    }
+    (inc.cars||[]).forEach((car,ci)=>{
+      if(car.hp<=0)return;
+      if(!slot.cars[ci]){
+        const spec=vehicleSpec(car.kind==='lapd'?'lapd':car.kind==='delivery'?'cargovan':'racer',car.seed||inc.seed);
+        const pal=r3dVehiclePalette(car.side==='police'?0x1a2744:car.side==='medic'?0x8b0000:0x33121c,0xff3b6b);
+        const mesh=r3dBuildVehicleMesh(spec,pal);
+        mesh.scale.setScalar(0.7);
+        R3D.scene.add(mesh);
+        slot.cars[ci]={mesh};
+      }
+      const m=slot.cars[ci].mesh;
+      m.visible=inc.d===cityPos.d;
+      m.position.set(car.x*S3,0.35,car.y*S3);
+      m.rotation.y=Math.PI/2-(car.aim||0);
+    });
+  });
+}
 /* boost trail sprites + speed-line streaks */
 function r3dBuildTrailFX(){
   const T=R3D.T;
@@ -9733,10 +10299,11 @@ function r3dBuildApartment(tier){
   r3dBox(g,0.6,18,60,0x1e150e,false,-41,9,0);      /* left wall */
   r3dBox(g,82,0.8,60,0x180f0a,false,0,17.6,0);     /* ceiling */
   for(let i=-3;i<4;i++)r3dBox(g,1.2,0.1,1.2,0xffc878,true,i*9,17.1,6); /* recessed lights */
-  /* art wall */
+  /* art wall at trophy zone */
+  const tp=aptZonePos('trophy',tier);
   const artCols=[0xb9536b,0x3d8ba6,0xc79a4b];
-  artCols.forEach((ac,i)=>r3dBox(g,5,4-(i%2),0.18,ac,true,-20+i*9,10,29.6));
-  /* glass wall: mullions + rails only — the night sees itself in */
+  artCols.forEach((ac,i)=>r3dBox(g,5,4-(i%2),0.18,ac,true,tp.x-8+i*9,10,tp.z+0.3));
+  /* glass wall: mullions + rails only — the night city behind */
   for(let i=-4;i<5;i++)r3dBox(g,0.24,18,0.3,0x3df2ff,true,i*10,9,-30);
   r3dBox(g,82,0.22,0.3,0x3df2ff,true,0,17.8,-30);
   r3dBox(g,82,0.22,0.3,0x3df2ff,true,0,0.1,-30);
@@ -9749,8 +10316,7 @@ function r3dBuildApartment(tier){
     tw.scale.set(4+rngA()*7,sh,5);tw.position.set(sx,sh/2-3,sz);
     g.add(tw);
   }
-  /* animated traffic dots behind glass */
-  /* skyline air traffic past the glass wall: real ship classes, not light dashes */
+  /* skyline air traffic past the glass wall */
   R3D.aptTraffic=[];
   const aptD=city&&city.districts[SAVE.properties.apartment.d||0];
   const aptShips=genAirTraffic((city&&city.seed)||1,aptD||null,12);
@@ -9763,19 +10329,19 @@ function r3dBuildApartment(tier){
     g.add(m);
     R3D.aptTraffic.push(m);
   });
-  /* sunken lounge: rug + leather sectional + table */
-  r3dBox(g,26,0.1,17,0x7a2648,false,0,0.06,2);
-  r3dBox(g,16,1.4,2.6,0x5a3a26,false,0,0.7,8.4);
-  r3dBox(g,2.6,1.4,8,0x5a3a26,false,-8.2,0.7,4);
-  r3dBox(g,16,0.06,0.14,0xe8c878,true,0,1.44,7.2); /* brass edge accent */
+  /* sunken lounge at rest zone */
+  const rp=aptZonePos('rest',tier);
+  r3dBox(g,26,0.1,17,0x7a2648,false,rp.x,0.06,rp.z);
+  r3dBox(g,16,1.4,2.6,0x5a3a26,false,rp.x,0.7,rp.z+6);
+  r3dBox(g,2.6,1.4,8,0x5a3a26,false,rp.x-8.2,0.7,rp.z+2);
+  r3dBox(g,16,0.06,0.14,0xe8c878,true,rp.x,1.44,rp.z-1);
   const table=new T.Mesh(new T.CylinderGeometry(3,3,0.7,18),r3dMat(0x332214,false));
-  table.position.set(0,0.55,2);g.add(table);
-  r3dBox(g,1.1,0.8,1.1,0x3df2ff,true,0,1.4,2); /* holo cube */
-  /* pendant lights over lounge */
+  table.position.set(rp.x,0.55,rp.z);g.add(table);
+  r3dBox(g,1.1,0.8,1.1,0x3df2ff,true,rp.x,1.4,rp.z);
   if(tier>=2)for(let i=-1;i<2;i++){
-    r3dBox(g,0.06,4.4,0.06,0x6b573e,false,i*6,15,2);
+    r3dBox(g,0.06,4.4,0.06,0x6b573e,false,rp.x+i*6,15,rp.z);
     const bulb=new T.Mesh(new T.SphereGeometry(0.55,10,10),r3dMat(0xffc878,true));
-    bulb.position.set(i*6,12.6,2);g.add(bulb);
+    bulb.position.set(rp.x+i*6,12.6,rp.z);g.add(bulb);
   }
   /* plants */
   const plantAt=(px,pz)=>{
@@ -9788,46 +10354,71 @@ function r3dBuildApartment(tier){
   };
   plantAt(-36,24);plantAt(34,-24);
   if(tier>=2)plantAt(-36,-22);
-  /* trophy wall */
+  /* trophy wall at zone */
   const st=SAVE.stats,cs=SAVE.cityStats;
   const tro=new T.Mesh(new T.PlaneGeometry(12,6),
     new T.MeshBasicMaterial({map:r3dTextTex(
       ['RIFTS   '+(st.wins||0),'RACES   '+(cs.race||0),'RUNS    '+(cs.courier||0),'LEVEL   '+(SAVE.meta.level||1)],
       '#ffe14d',256,160,20),transparent:true}));
-  tro.position.set(-24,9,29.4);tro.rotation.y=Math.PI;g.add(tro);
-  /* holo workstation */
-  r3dBox(g,8,0.5,3,0x2c1d12,false,24,2.6,24);
-  for(let i=0;i<3;i++)r3dBox(g,2.2,1.6,0.1,0x3df2ff,true,21+i*3,5,24.6);
-  /* garage bay: platform + vehicle */
+  tro.position.set(tp.x,9,tp.z+0.4);tro.rotation.y=Math.PI;g.add(tro);
+  /* holo workstation at save zone */
+  const sp=aptZonePos('save',tier);
+  r3dBox(g,8,0.5,3,0x2c1d12,false,sp.x,2.6,sp.z);
+  for(let i=0;i<3;i++)r3dBox(g,2.2,1.6,0.1,0x3df2ff,true,sp.x-3+i*3,5,sp.z+0.6);
+  /* stash corner */
+  const stp=aptZonePos('stash',tier);
+  r3dBox(g,8,0.5,4,0x2c1d12,false,stp.x,2.4,stp.z);
+  r3dBox(g,2.2,1.2,1.6,0x1c1208,false,stp.x-2,1.2,stp.z);
+  r3dBox(g,2.2,1.2,1.6,0x1c1208,false,stp.x+2,1.2,stp.z);
+  /* garage bay at garage zone */
+  const gp=aptZonePos('garage',tier);
   const pad=new T.Mesh(new T.CylinderGeometry(6.5,6.5,0.4,24),r3dMat(0x10101c,false));
-  pad.position.set(24,0.2,-14);g.add(pad);
+  pad.position.set(gp.x,0.2,gp.z);g.add(pad);
   const ringB=new T.Mesh(new T.TorusGeometry(6.5,0.14,8,40),r3dMat(tier>=3?0xe8c878:0x3df2ff,true));
-  ringB.rotation.x=Math.PI/2;ringB.position.set(24,0.55,-14);g.add(ringB);
+  ringB.rotation.x=Math.PI/2;ringB.position.set(gp.x,0.55,gp.z);g.add(ringB);
   R3D.aptShip=null;
   try{
-    const vp=vehicleParams(SAVE.garage.chassis);
+    r3dLoadHeroShip();
+    r3dLoadGameGlbs();
     const keep=R3D.vehicle;R3D.vehicle=null;
     r3dBuildVehicle();
     R3D.aptShip=R3D.vehicle;
     R3D.scene.remove(R3D.aptShip);
-    R3D.aptShip.position.set(24,1,-14);R3D.aptShip.scale.setScalar(1.15);
+    R3D.aptShip.position.set(gp.x,1,gp.z);R3D.aptShip.scale.setScalar(1.15);
     g.add(R3D.aptShip);
     R3D.vehicle=keep;if(keep)R3D.scene.add(keep);
   }catch(e){}
+  /* exit door marker */
+  const ep=aptZonePos('exit',tier);
+  r3dBox(g,4,3,0.4,0x1c1208,false,ep.x,1.5,ep.z);
+  r3dBox(g,4.2,0.12,0.12,0x3df2ff,true,ep.x,3.05,ep.z);
+  /* interact zone rings (light up when [E] is available) */
+  R3D.aptZones=[];
+  for(const z of apartmentZones(tier)){
+    const p=aptWorldPos(z.x,z.y);
+    const ring=new T.Mesh(new T.TorusGeometry(z.r*0.085*0.55,0.1,6,28),
+      new T.MeshBasicMaterial({color:0xffe14d,transparent:true,opacity:0}));
+    ring.rotation.x=Math.PI/2;ring.position.set(p.x,0.12,p.z);
+    g.add(ring);
+    R3D.aptZones.push({z,ring});
+  }
   /* visitors as posed guests */
   R3D.aptVisitors=[];
   for(const v of apartmentVisitors(SAVE.citySeed,tier)){
     const mesh=r3dBuildCitizen(v.citizen,2.4);
-    const rx=(v.x-400)*0.085,rz=(v.y-300)*0.085;
-    mesh.position.set(rx,0,rz);
-    if(v.pose==='sit'){mesh.scale.y=2.0;mesh.position.y=0.7;}
+    const p=aptWorldPos(v.x,v.y);
+    mesh.position.set(p.x,0,p.z);
+    if(v.pose==='sit'){
+      if(!v.citizen.avatarKey)mesh.scale.y=2.0;
+      mesh.position.y=0.55;
+    }
     if(v.pose==='lean')mesh.rotation.z=0.1;
-    mesh.rotation.y=Math.atan2(-rx,-rz+8);
+    mesh.rotation.y=Math.atan2(-p.x,-p.z+8);
     g.add(mesh);
     R3D.aptVisitors.push({v,mesh});
   }
   /* player marker */
-  const pm=new T.Mesh(new T.SphereGeometry(0.7,12,12),r3dMat(0x3df2ff,true));
+  const pm=new T.Mesh(new T.SphereGeometry(0.35,12,12),r3dMat(0x3df2ff,true));
   g.add(pm);R3D.aptPlayerMesh=pm;
   R3D.aptGroup=g;R3D.aptScene.add(g);
   R3D.aptKeyBuilt=tier+'|'+(SAVE.citySeed||0);
@@ -10050,18 +10641,20 @@ function r3dFrame(dt){
     return;
   }
   if(cityMode==='garage'&&R3D.garageScene){
-    const px=cityPos.x*S3,pz=cityPos.y*S3;
+    /* garageScene ships sit on a ring around local origin — camera must stay here, not city world px */
+    const px=cityPos.x,pz=cityPos.y;
     r3dUpdateAvatar(dt,px,pz,cityPos.aim||0);
-    const back=footCam==='first'?0.15:5.5;
+    const back=footCam==='first'?0.15:6.5;
     const dx=Math.cos(cityPos.aim||0),dz=Math.sin(cityPos.aim||0);
-    const eye=footCam==='first'?1.55:4;
-    R3D.camera.position.set(px+dx*back-dz*0.2,eye,pz+dz*back+dx*0.2);
-    R3D.camera.lookAt(px+dx*8,footCam==='first'?1.45:1.2,pz+dz*8);
+    const eye=footCam==='first'?1.55:4.2;
+    R3D.camera.position.set(px-dx*back+dz*0.3,eye,pz-dz*back-dx*0.3);
+    r3dCameraLookLevel(R3D.camera,px+dx*5,footCam==='first'?1.45:1.35,pz+dz*5);
     for(const p of R3D.garagePads||[])p.mesh.rotation.y+=dt*0.08;
     R3D.renderer.render(R3D.garageScene,R3D.camera);
     return;
   }
   if(cityMode==='apartment'){
+    syncApartmentHud(true);
     const tier=apartmentTier();
     if(R3D.aptKeyBuilt!==tier+'|'+(SAVE.citySeed||0))r3dBuildApartment(tier);
     /* traffic + ship spin */
@@ -10073,18 +10666,23 @@ function r3dFrame(dt){
     if(R3D.aptShip)R3D.aptShip.rotation.y+=dt*0.5;
     if(R3D.aptPlayerMesh){
       const px=(aptPlayer.x-400)*0.085,pz=(aptPlayer.y-300)*0.085;
-      R3D.aptPlayerMesh.position.set(px,0.8+Math.sin(menuT*4)*0.08,pz);
-      /* interior dolly: eye-level shot that drifts with the player */
-      const wantA=new T.Vector3(px*0.3+5,8.5,29);
+      R3D.aptPlayerMesh.position.set(px,0.55+Math.sin(menuT*4)*0.06,pz);
+      for(const az of R3D.aptZones||[]){
+        const on=!!(aptNear&&(aptNear.id===az.z.id||(aptNear.id==='visitor'&&az.z.id==='lounge')));
+        az.ring.material.opacity=on?0.75+0.2*Math.sin(menuT*5):0.12;
+        az.ring.visible=true;
+      }
+      /* interior follow: level camera behind the player */
+      const wantA=new T.Vector3(px-6,5.5,pz+10);
       if(R3D.camera.position.distanceTo(wantA)>25)R3D.camera.position.copy(wantA);
       else R3D.camera.position.lerp(wantA,1-Math.exp(-dt*3));
-      R3D.camera.lookAt(px*0.3+2,2.8,-10);
+      r3dCameraLookLevel(R3D.camera,px,1.6,pz-4);
     }
     R3D.renderer.render(R3D.aptScene,R3D.camera);
     return;
   }
   if(R3D.citySeedBuilt!==city.seed)r3dBuildCity();
-  if(cityPresent==='vehicle'&&(R3D.vehChassis!==SAVE.garage.chassis||R3D.vehTrail!==SAVE.garage.trail))
+  if(cityPresent==='vehicle'&&(!R3D.vehicle||R3D.vehChassis!==SAVE.garage.chassis||R3D.vehTrail!==SAVE.garage.trail))
     r3dBuildVehicle();
   if(cityPresent==='foot'){
     if(!R3D.avatar)r3dBuildAvatar();
@@ -10182,6 +10780,7 @@ function r3dFrame(dt){
   r3dUpdateCrowds();
   r3dUpdateAirTraffic();
   r3dUpdateStreetTraffic();
+  r3dUpdateChaos();
   r3dUpdateRain(dt,px,pz);
   /* camera: on-foot first/third, cockpit, or spring-damped chase */
   const vEntry=vehicleManifestForChassis(VEHICLE_MANIFEST,SAVE.garage.chassis);
@@ -10196,12 +10795,17 @@ function r3dFrame(dt){
   }
   if(cityPresent==='foot'){
     if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
-    const back=footCam==='first'?0.12:5.2;
-    const eye=footCam==='first'?1.58:2.35;
-    const want=new T.Vector3(px+dx*back-dz*0.12,eye,pz+dz*back+dx*0.12);
-    R3D.camera.position.lerp(want,1-Math.exp(-dt*9));
-    const look=footCam==='first'?14:7;
-    r3dCameraLookLevel(R3D.camera,px+dx*look,footCam==='first'?1.52:1.05,pz+dz*look);
+    const back=footCam==='first'?0.12:4.2;
+    const eye=footCam==='first'?1.58:2.65;
+    const side=footCam==='first'?0:1.8;
+    const want=new T.Vector3(px-dx*back+dz*side,eye,pz-dz*back-dx*side);
+    if(R3D.footCamSnap){R3D.camera.position.copy(want);R3D.footCamSnap=false;}
+    else R3D.camera.position.lerp(want,1-Math.exp(-dt*9));
+    if(footCam==='first'){
+      r3dCameraLookLevel(R3D.camera,px+dx*14,1.52,pz+dz*14);
+    }else{
+      r3dCameraLookLevel(R3D.camera,px,1.05,pz);
+    }
   }else if(R3D.cam==='cockpit'){
     const sway=Math.sin(menuT*1.7)*0.04;
     const cp=cockpitCameraPose(px,pz,aim,turnRate,R3D.bank||0,cockOff);
@@ -10510,6 +11114,20 @@ if(HASH==='#hostiles'){
     notify('HOSTILE PATROL — [Space] rifle · [G] katana · trooper + knight');
   },700);
 }
+if(HASH==='#chaos'){
+  SAVE.settings.sound=false;
+  SAVE.settings.visualMode='3d';
+  enterCity(4);
+  for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
+  setTimeout(()=>{
+    if(state!=='city'||!city)return;
+    maybeSpawnChaosIncident(4);
+    maybeSpawnChaosIncident(4);
+    const inc=genChaosIncident(city.seed,4,city.districts,'chase',city.chaos.length);
+    city.chaos.push(inc);
+    notify('CITY CHAOS — robberies · shootouts · chases · late police & ambulance');
+  },500);
+}
 if(HASH==='#3dvehicle'){
   SAVE.settings.sound=false;
   SAVE.settings.visualMode='3d';
@@ -10783,6 +11401,7 @@ window.__TEST={
 	  getCityMode:()=>cityMode,setCityMode:m=>{cityMode=m;},enterApartment,exitApartment,
 	  updateApartment,renderApartment,apartmentTier,apartmentZones,drawApartmentBuilding,
 	  getAptPlayer:()=>aptPlayer,apartmentInteract,getAptNear:()=>aptNear,
+	  aptWorldPos,aptZonePos,syncApartmentHud,apartmentZones,
 	  getAptRestBuff:()=>aptRestBuff,getAptTalk:()=>aptTalk,
 	  CITIZEN_STYLES,CITIZEN_STYLE_IDS,districtStyleId,pickWeighted,genCitizen,
   FACE_KIT_IDS,ACCESSORY_KIT_IDS,CYBER_KIT_IDS,KIT_GEAR,citizenGear,
@@ -10827,8 +11446,10 @@ window.__TEST={
   FOOT_SPEED,FOOT_EMBARK_R,footMoveStep,canDisembark,canEmbark,katanaSwingPhase,footWeaponStep,garageSpotFor,
   genStreetTraffic,streetVehiclePos,streetMixFor,STREET_TRAFFIC_MIX,
   districtStreetLanes,cityStreetTraffic,
+  CHAOS_CRIME_IDS,CHAOS_CRIME_LABELS,genChaosIncident,stepChaosIncident,chaosIncidentActive,
+  chaosDistrictWeight,pickChaosDistrict,chaosSpawnRoll,chaosFleeOffset,stepCityChaos,maybeSpawnChaosIncident,
   getCityPresent:()=>cityPresent,getFootCam:()=>footCam,getParkedVehicle:()=>parkedVehicle,
-  getCityMode:()=>cityMode,
+  getCityMode:()=>cityMode,cityControlHint,r3dPrimeCityView,
   disembarkVehicle,embarkVehicle,enterGarageBay,exitGarageBay,footAttack,
   validateVehicleManifest,vehicleManifestById,vehicleManifestForChassis,chassisVehicleManifestId,
   VEHICLE_MANIFEST_FIELDS,vehicleDriveMove,chaseCameraPose,cockpitCameraPose,

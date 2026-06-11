@@ -798,6 +798,17 @@ t('apartment tier affects interior zones', () => {
   assert(T.apartmentZones(1).length < T.apartmentZones(3).length);
 });
 
+t('aptWorldPos maps 2D apartment coords to 3D floor space', () => {
+  const center = T.aptWorldPos(400, 300);
+  assert(Math.abs(center.x) < 0.001 && Math.abs(center.z) < 0.001, 'center should map to origin');
+  const exit = T.apartmentZones(1).find(z => z.id === 'exit');
+  const ep = T.aptWorldPos(exit.x, exit.y);
+  assert(Math.abs(ep.x - (exit.x - 400) * 0.085) < 0.001, 'x mapping wrong');
+  assert(Math.abs(ep.z - (exit.y - 300) * 0.085) < 0.001, 'z mapping wrong');
+  const zp = T.aptZonePos('garage', 3);
+  assert(Math.abs(zp.x - ep.x) > 1, 'garage and exit should map apart');
+});
+
 t('movement works after closing metro map', () => {
   T.enterCity(2);
   T.toggleMetro();
@@ -2238,6 +2249,30 @@ t('3dvehicle and 3dvehicle-fallback QA hashes are sandboxed', () => {
   assert(T.QA_HASHES.indexOf('#3dvehicle') >= 0);
   assert(T.QA_HASHES.indexOf('#3dvehicle-fallback') >= 0);
   assert(T.isQAHash('#3dvehicle') && T.isQAHash('#3dvehicle-fallback'));
+});
+
+t('city chaos incidents step without crashing during street play', () => {
+  T.enterCity(4);
+  const c = T.getCity();
+  c.chaos = c.chaos || [];
+  c.chaos.push(T.genChaosIncident(c.seed, 4, c.districts, 'shootout', 0));
+  for (let i = 0; i < 120; i++) {
+    T.cityUpdate(1 / 30);
+    T.cityRender();
+  }
+  assert(c.chaos.length <= 3, 'chaos list stays bounded');
+  assert(T.isQAHash('#chaos'), '#chaos QA hash registered');
+});
+
+t('enterCity restores vehicle presence after prior disembark', () => {
+  T.getSave().settings.visualMode = '3d';
+  T.enterCity(2);
+  T.getDrive3d().spd = 0;
+  T.disembarkVehicle();
+  assert(T.getCityPresent() === 'foot', 'disembarked');
+  T.enterCity(2);
+  assert(T.getCityPresent() === 'vehicle', 're-enters driving');
+  if (T.r3dPrimeCityView) T.r3dPrimeCityView(); /* no-op headless, must not throw */
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);

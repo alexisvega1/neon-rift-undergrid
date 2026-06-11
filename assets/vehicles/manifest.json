@@ -205,6 +205,142 @@
         "backBoost": 1.4,
         "bankRoll": 0.04
       }
+    },
+    {
+      "id": "car_p911turbo77",
+      "label": "1977 Porsche 911 Turbo 3.3",
+      "path": "assets/car_p911turbo77.glb",
+      "source_url": "https://sketchfab.com/3d-models/1977-porsche-911-turbo-33-13a0d7de92ac4b7a8d86917fd4a1a347",
+      "author": "Galaxy Car Showroom (adrianaflak09)",
+      "license": "CC-BY-4.0",
+      "scale": 5.6,
+      "scaleMode": "longest",
+      "rotation": 3.141592653589793,
+      "yOffset": 0.42,
+      "colliderRadius": 30,
+      "chassisIds": ["p911turbo77"],
+      "cockpitCameraOffset": {
+        "forward": 0.6,
+        "height": 1.34,
+        "lookAhead": 40,
+        "lookHeight": 1.08,
+        "turnLead": 0.1,
+        "bankRoll": 0.35
+      },
+      "chaseCameraOffset": {
+        "back": 9.4,
+        "height": 4.1,
+        "sideBank": 2.2,
+        "lookAhead": 12,
+        "lookHeight": 1.04,
+        "turnLead": 0.16,
+        "fovBase": 56,
+        "fovBoost": 10,
+        "backBoost": 1.7,
+        "bankRoll": 0.05
+      }
+    },
+    {
+      "id": "car_laferrari",
+      "label": "Ferrari LaFerrari",
+      "path": "assets/car_laferrari.glb",
+      "source_url": "https://sketchfab.com/3d-models/ferrari-laferrari-f75b682bb0de4a14b3b6c1f52862ca48",
+      "author": "SC (srineshchethiya)",
+      "license": "CC-BY-4.0",
+      "scale": 5.8,
+      "scaleMode": "longest",
+      "rotation": 3.141592653589793,
+      "yOffset": 0.38,
+      "colliderRadius": 30,
+      "chassisIds": ["laferrari"],
+      "cockpitCameraOffset": {
+        "forward": 0.55,
+        "height": 1.26,
+        "lookAhead": 42,
+        "lookHeight": 1.02,
+        "turnLead": 0.1,
+        "bankRoll": 0.32
+      },
+      "chaseCameraOffset": {
+        "back": 9.6,
+        "height": 3.7,
+        "sideBank": 2.3,
+        "lookAhead": 12,
+        "lookHeight": 0.98,
+        "turnLead": 0.17,
+        "fovBase": 57,
+        "fovBoost": 11,
+        "backBoost": 1.8,
+        "bankRoll": 0.05
+      }
+    },
+    {
+      "id": "car_ferr296gt3",
+      "label": "Ferrari 296 GT3",
+      "path": "assets/car_ferr296gt3.glb",
+      "source_url": "https://sketchfab.com/3d-models/ferrari-296-gt3-e6760847bb2d4b579d43cf916f348526",
+      "author": "MattDoesBlender",
+      "license": "CC-BY-4.0",
+      "scale": 5.8,
+      "scaleMode": "longest",
+      "rotation": 3.141592653589793,
+      "yOffset": 0.4,
+      "colliderRadius": 30,
+      "chassisIds": ["ferr296gt3"],
+      "cockpitCameraOffset": {
+        "forward": 0.55,
+        "height": 1.28,
+        "lookAhead": 42,
+        "lookHeight": 1.04,
+        "turnLead": 0.1,
+        "bankRoll": 0.32
+      },
+      "chaseCameraOffset": {
+        "back": 9.8,
+        "height": 3.8,
+        "sideBank": 2.3,
+        "lookAhead": 12,
+        "lookHeight": 1.0,
+        "turnLead": 0.17,
+        "fovBase": 57,
+        "fovBoost": 11,
+        "backBoost": 1.8,
+        "bankRoll": 0.05
+      }
+    },
+    {
+      "id": "car_p918spyder",
+      "label": "Porsche 918 Spyder",
+      "path": "assets/car_p918spyder.glb",
+      "source_url": "https://sketchfab.com/3d-models/2014-porsche-918-spyder-rigged-mid-poly-1d34d42ce58c48f49146346ff67e492d",
+      "author": "UniBlend",
+      "license": "CC-BY-4.0",
+      "scale": 5.7,
+      "scaleMode": "longest",
+      "rotation": 3.141592653589793,
+      "yOffset": 0.36,
+      "colliderRadius": 29,
+      "chassisIds": ["p918spyder"],
+      "cockpitCameraOffset": {
+        "forward": 0.52,
+        "height": 1.22,
+        "lookAhead": 40,
+        "lookHeight": 0.98,
+        "turnLead": 0.1,
+        "bankRoll": 0.3
+      },
+      "chaseCameraOffset": {
+        "back": 9.5,
+        "height": 3.6,
+        "sideBank": 2.2,
+        "lookAhead": 11,
+        "lookHeight": 0.96,
+        "turnLead": 0.16,
+        "fovBase": 57,
+        "fovBoost": 11,
+        "backBoost": 1.7,
+        "bankRoll": 0.05
+      }
     }
   ]
 }
