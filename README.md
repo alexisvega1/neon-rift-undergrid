@@ -88,6 +88,11 @@ City: **WASD** move · **E** interact · **I** inventory · **J** journal · **1
 **Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
 **1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
 
+Touch devices auto-enable a mobile HUD: left thumb virtual joystick for movement,
+large action buttons for interact, inventory, journal, build, and pause, plus
+large draft/reroll buttons during level-up. The layout respects phone safe areas
+for notches and rounded corners.
+
 ### Saves
 Everything — cores, armory, inventory, equipment, reputation, quest state, bounty
 counts, world state, discovered districts, city seed — persists in `localStorage`, and saves are
@@ -109,7 +114,7 @@ counts, world state, discovered districts, city seed — persists in `localStora
 
 ```sh
 node tests/pure.test.js    # 38 tests: curves, sanitizing, migrations, city data, item validation, ending composer
-node tests/smoke.test.js   # 71 tests: combat, RPG loop, co-op, living city, save stability, cyberware
+node tests/smoke.test.js   # 72 tests: combat, RPG loop, touch controls, co-op, living city, save stability, cyberware
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -118,7 +123,8 @@ equips gear, verifies district modifiers, and checks persistence.
 
 QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#demo2` auto-plays a two-pilot squad dive, `#city` wanders the strip,
-`#citydlg` opens a quest dialogue.
+`#citydlg` opens a quest dialogue, and `#touchcity` shows the mobile touch HUD
+over the city.
 
 ## Tech notes
 

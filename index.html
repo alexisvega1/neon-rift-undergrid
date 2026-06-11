@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <title>NEON RIFT</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
 <style>
   :root{
     --cyan:#3df2ff; --pink:#ff7ad9; --purple:#b96bff; --gold:#ffe14d;
     --green:#7dff8a; --red:#ff3b6b; --bg:#05060f;
     --panel:rgba(10,14,28,.82); --line:rgba(61,242,255,.25);
   }
-  *{box-sizing:border-box; margin:0; padding:0; user-select:none;}
+  *{box-sizing:border-box; margin:0; padding:0; user-select:none;-webkit-user-select:none;}
   html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
-    font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;color:#dfeaff;}
+    font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;color:#dfeaff;
+    overscroll-behavior:none;touch-action:none;-webkit-touch-callout:none;}
   canvas#cv{position:fixed;inset:0;width:100vw;height:100vh;display:block;}
 
   #vignette{position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;
@@ -59,10 +60,10 @@
     border-bottom:1px solid rgba(122,107,255,.35);}
   #xpbar{height:100%;width:0%;background:linear-gradient(90deg,var(--purple),var(--cyan));
     box-shadow:0 0 12px var(--purple);transition:width .15s;}
-  #lvltext{position:fixed;top:18px;left:50%;transform:translateX(-50%);
+  #lvltext{position:fixed;top:calc(18px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
     font-size:12px;letter-spacing:.3em;color:#a8b8e8;}
-  #topbar{position:fixed;top:26px;left:0;right:0;display:flex;align-items:center;
-    justify-content:space-between;padding:0 26px;}
+  #topbar{position:fixed;top:calc(26px + env(safe-area-inset-top));left:0;right:0;display:flex;align-items:center;
+    justify-content:space-between;padding:0 calc(26px + env(safe-area-inset-right)) 0 calc(26px + env(safe-area-inset-left));}
   #hpcol{width:230px;}
   #hpwrap{width:230px;height:18px;background:rgba(20,8,16,.8);border:1px solid rgba(255,59,107,.5);
     border-radius:3px;position:relative;overflow:hidden;}
@@ -81,7 +82,7 @@
     text-shadow:0 0 16px rgba(61,242,255,.7);font-variant-numeric:tabular-nums;}
   #killwrap{width:230px;text-align:right;font-size:17px;color:#ffb1c6;letter-spacing:.1em;
     text-shadow:0 0 10px rgba(255,59,107,.6);}
-  #bosswrap{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);width:min(620px,80vw);
+  #bosswrap{position:fixed;bottom:calc(26px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(620px,80vw);
     display:none;}
   #bosswrap.on{display:block;}
   #bossname{font-size:12px;letter-spacing:.45em;color:var(--gold);
@@ -130,18 +131,18 @@
   /* ---- city HUD ---- */
   #cityhud{position:fixed;inset:0;z-index:5;pointer-events:none;display:none;}
   #cityhud.on{display:block;}
-  #districtName{position:fixed;top:18px;left:50%;transform:translateX(-50%);text-align:center;}
+  #districtName{position:fixed;top:calc(18px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);text-align:center;}
   #districtName .dn{font-size:22px;letter-spacing:.4em;font-weight:700;
     text-shadow:0 0 16px currentColor;}
   #districtName .df{font-size:11px;letter-spacing:.22em;color:#8fa6d9;margin-top:3px;}
-  #cityCores{position:fixed;top:22px;right:26px;font-size:18px;letter-spacing:.1em;}
-  #cityHint{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);
+  #cityCores{position:fixed;top:calc(22px + env(safe-area-inset-top));right:calc(26px + env(safe-area-inset-right));font-size:18px;letter-spacing:.1em;}
+  #cityHint{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
     font-size:11.5px;letter-spacing:.18em;color:#8fa6d9;background:rgba(8,12,26,.72);
     padding:8px 18px;border:1px solid var(--line);border-radius:4px;}
-  #interactHint{position:fixed;bottom:62px;left:50%;transform:translateX(-50%);
+  #interactHint{position:fixed;bottom:calc(62px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
     font-size:15px;letter-spacing:.18em;color:var(--cyan);
     text-shadow:0 0 12px var(--cyan);display:none;}
-  #toasts{position:fixed;top:64px;right:26px;display:flex;flex-direction:column;
+  #toasts{position:fixed;top:calc(64px + env(safe-area-inset-top));right:calc(26px + env(safe-area-inset-right));display:flex;flex-direction:column;
     gap:8px;align-items:flex-end;z-index:30;pointer-events:none;}
   .toast{background:rgba(10,16,34,.93);border:1px solid var(--gold);color:var(--gold);
     padding:10px 16px;font-size:13px;letter-spacing:.08em;border-radius:4px;
@@ -199,6 +200,61 @@
     font-size:15px;letter-spacing:.4em;color:#ff2bd6;
     text-shadow:0 0 10px rgba(255,43,214,.7);}
   #cyberoffer h2{color:#ff2bd6;text-shadow:0 0 18px rgba(255,43,214,.6);}
+
+  /* ---- touch controls ---- */
+  #touchhud{position:fixed;inset:0;z-index:12;pointer-events:none;display:none;}
+  .touch #touchhud.on{display:block;}
+  #touchJoy{position:fixed;left:calc(22px + env(safe-area-inset-left));
+    bottom:calc(24px + env(safe-area-inset-bottom));width:132px;height:132px;border-radius:50%;
+    pointer-events:auto;background:rgba(8,12,26,.45);border:1px solid rgba(61,242,255,.28);
+    box-shadow:0 0 22px rgba(61,242,255,.12),inset 0 0 18px rgba(61,242,255,.08);
+    touch-action:none;}
+  #touchJoy:before{content:"";position:absolute;inset:26px;border-radius:50%;border:1px dashed rgba(143,166,217,.28);}
+  #touchKnob{position:absolute;left:50%;top:50%;width:54px;height:54px;border-radius:50%;
+    transform:translate(-50%,-50%);background:rgba(61,242,255,.12);border:1px solid rgba(61,242,255,.65);
+    box-shadow:0 0 18px rgba(61,242,255,.32);}
+  #touchActions{position:fixed;right:calc(18px + env(safe-area-inset-right));
+    bottom:calc(20px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,74px);
+    gap:9px;pointer-events:auto;}
+  .touchbtn{min-width:0;width:74px;height:52px;padding:0;border-radius:8px;font-size:11px;
+    letter-spacing:.08em;background:rgba(10,14,28,.78);backdrop-filter:blur(6px);}
+  #touchAction{grid-column:span 2;width:157px;height:60px;color:var(--gold);border-color:rgba(255,225,77,.48);}
+  #touchDraft{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));
+    transform:translateX(-50%);display:none;gap:10px;pointer-events:auto;}
+  .touch #touchDraft.on{display:flex;}
+  #touchDraft .touchbtn{width:64px;height:56px;font-size:16px;}
+  #touchDraft .wide{width:104px;font-size:12px;}
+  .touch .kbdcopy{display:none;}
+  .touch .touchcopy{display:block;}
+  .touchcopy{display:none;}
+
+  @media (max-width:720px), (pointer:coarse){
+    .screen{padding:calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+      calc(18px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));gap:10px;}
+    button{min-width:190px;min-height:44px;padding:10px 20px;font-size:13px;}
+    button.big{font-size:16px;padding:13px 28px;}
+    h1.title{font-size:clamp(42px,15vw,78px);}
+    .tag{letter-spacing:.32em;font-size:11px;}
+    #topbar{top:calc(20px + env(safe-area-inset-top));padding-left:calc(14px + env(safe-area-inset-left));
+      padding-right:calc(14px + env(safe-area-inset-right));}
+    #hpcol,#killwrap{width:132px;font-size:13px;}
+    #hpwrap{width:132px;}
+    #timer{font-size:24px;}
+    #cyberRow{top:calc(48px + env(safe-area-inset-top));font-size:12px;}
+    #bosswrap{bottom:calc(96px + env(safe-area-inset-bottom));width:min(560px,76vw);}
+    #districtName{width:min(620px,72vw);}
+    #districtName .dn{font-size:15px;letter-spacing:.22em;}
+    #districtName .df{font-size:9px;letter-spacing:.1em;}
+    #cityHint{display:none;}
+    #interactHint{bottom:calc(150px + env(safe-area-inset-bottom));font-size:12px;width:88vw;text-align:center;}
+    #toasts{top:calc(54px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));}
+    .toast{max-width:280px;font-size:11px;}
+    #dialog{bottom:calc(118px + env(safe-area-inset-bottom));width:min(640px,94vw);padding:14px;}
+    .citypanel{padding:calc(16px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+      calc(16px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));}
+    #shopGrid,#invGrid,#questList{max-height:46vh;}
+    .card{width:min(208px,88vw);padding:18px 14px;}
+  }
 </style>
 </head>
 <body>
@@ -230,7 +286,8 @@
   </div>
   <p id="menuStats" class="dim"></p>
   <p class="dim">Walk the strip · take faction work · gear up · dive the rift gates · seal the rift</p>
-  <p class="dim">WASD move · E interact · I inventory · J journal · weapons fire automatically in dives</p>
+  <p class="dim kbdcopy">WASD move · E interact · I inventory · J journal · weapons fire automatically in dives</p>
+  <p class="dim touchcopy">Left thumb moves · tap action buttons · weapons fire automatically in dives</p>
   <p class="dim">Co-op dives: P1 WASD · P2 arrows · P3/P4 gamepads — the squad jacks in at rift gates, down pilots can be revived</p>
 </div>
 
@@ -283,6 +340,22 @@
   <div id="cityCores" class="cores"></div>
   <div id="interactHint"></div>
   <div id="cityHint">[WASD] move · [E] interact · [I] inventory · [J] journal</div>
+</div>
+<div id="touchhud" aria-hidden="true">
+  <div id="touchJoy"><div id="touchKnob"></div></div>
+  <div id="touchActions">
+    <button class="touchbtn" id="touchAction" type="button">ACT</button>
+    <button class="touchbtn" id="touchInv" type="button">INV</button>
+    <button class="touchbtn" id="touchJournal" type="button">LOG</button>
+    <button class="touchbtn" id="touchBuild" type="button">BUILD</button>
+    <button class="touchbtn" id="touchPause" type="button">PAUSE</button>
+  </div>
+  <div id="touchDraft">
+    <button class="touchbtn" data-touch-pick="0" type="button">1</button>
+    <button class="touchbtn" data-touch-pick="1" type="button">2</button>
+    <button class="touchbtn" data-touch-pick="2" type="button">3</button>
+    <button class="touchbtn wide" id="touchReroll" type="button">REROLL</button>
+  </div>
 </div>
 <div id="toasts"></div>
 
@@ -809,6 +882,91 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>{keys[(e.key||'').toLowerCase()]=false;});
 window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false;});
+
+/* ---------- touch controls ---------- */
+const touchInput={enabled:false,mx:0,my:0,pointer:null,lastUI:''};
+function touchDevice(){
+  return !!((window.navigator&&window.navigator.maxTouchPoints>0)||('ontouchstart' in window));
+}
+function setTouchVector(mx,my){
+  touchInput.mx=clamp(mx||0,-1,1);touchInput.my=clamp(my||0,-1,1);
+  const knob=$('touchKnob');
+  if(knob&&knob.style)knob.style.transform='translate(-50%,-50%) translate('+
+    Math.round(touchInput.mx*46)+'px,'+Math.round(touchInput.my*46)+'px)';
+}
+function setTouchEnabled(on){
+  touchInput.enabled=!!on;
+  const root=document.documentElement||document.body;
+  if(root&&root.classList)root.classList.toggle('touch',touchInput.enabled);
+}
+function bindTouchControls(){
+  const joy=$('touchJoy');
+  const move=e=>{
+    if(!touchInput.enabled||touchInput.pointer!==e.pointerId)return;
+    e.preventDefault&&e.preventDefault();
+    const r=joy.getBoundingClientRect?joy.getBoundingClientRect():{left:0,top:0,width:132,height:132};
+    const max=Math.max(32,Math.min(r.width,r.height)*0.36);
+    const dx=(e.clientX-(r.left+r.width/2)),dy=(e.clientY-(r.top+r.height/2));
+    const len=Math.hypot(dx,dy)||1,scale=Math.min(1,len/max);
+    setTouchVector(dx/len*scale,dy/len*scale);
+  };
+  const end=e=>{
+    if(touchInput.pointer!==e.pointerId)return;
+    touchInput.pointer=null;setTouchVector(0,0);
+  };
+  joy.addEventListener('pointerdown',e=>{
+    if(!touchInput.enabled)return;
+    touchInput.pointer=e.pointerId;
+    try{joy.setPointerCapture&&joy.setPointerCapture(e.pointerId);}catch(err){}
+    move(e);
+  });
+  joy.addEventListener('pointermove',move);
+  window.addEventListener('pointerup',end);
+  window.addEventListener('pointercancel',end);
+  $('touchAction').addEventListener('click',()=>{
+    if(state==='city'){
+      if(cityPanel)closePanel();
+      else interact();
+    } else if(state==='run'||state==='pause')openBuild();
+    else if(state==='build')closeBuild();
+  });
+  $('touchInv').addEventListener('click',()=>{if(state==='city'&&!shopFromCity)togglePanel('inv');});
+  $('touchJournal').addEventListener('click',()=>{if(state==='city'&&!shopFromCity)togglePanel('journal');});
+  $('touchBuild').addEventListener('click',()=>{
+    if(state==='run'||state==='pause')openBuild();
+    else if(state==='build')closeBuild();
+  });
+  $('touchPause').addEventListener('click',()=>{
+    if(state==='city'&&cityPanel)closePanel();
+    else if(state==='run'||state==='pause')togglePause();
+    else if(state==='build')closeBuild();
+  });
+  $('touchDraft').addEventListener('click',e=>{
+    const t=e.target;
+    if(t&&t.dataset&&t.dataset.touchPick!=null)pickCard(+t.dataset.touchPick);
+  });
+  $('touchReroll').addEventListener('click',doReroll);
+}
+function refreshTouchHUD(force){
+  if(!touchInput.enabled)return;
+  const showPad=state==='city'||state==='run'||state==='pause'||state==='build';
+  const showDraft=state==='levelup';
+  const near=nearThing?(nearThing.kind==='gate'?'DIVE':'TALK'):'ACT';
+  const action=state==='city'?(cityPanel?'CLOSE':near):state==='pause'?'BUILD':state==='build'?'CLOSE':'BUILD';
+  const key=[state,showPad,showDraft,cityPanel||'',shopFromCity?'shop':'',action].join('|');
+  if(!force&&key===touchInput.lastUI)return;
+  touchInput.lastUI=key;
+  $('touchhud').classList.toggle('on',showPad);
+  $('touchDraft').classList.toggle('on',showDraft);
+  $('touchAction').textContent=action;
+  $('touchInv').style.display=state==='city'?'':'none';
+  $('touchJournal').style.display=state==='city'?'':'none';
+  $('touchBuild').style.display=(state==='run'||state==='pause'||state==='build')?'':'none';
+  $('touchPause').style.display=(state==='run'||state==='pause'||state==='build'||(state==='city'&&cityPanel))?'':'none';
+  $('touchReroll').disabled=!(run&&run.rerolls>0);
+}
+bindTouchControls();
+setTouchEnabled(touchDevice());
 
 /* ---------- canvas ---------- */
 const cv=$('cv'),ctx=cv.getContext('2d');
@@ -1635,6 +1793,10 @@ function playerInput(pl,pads){
       if(keys['arrowleft'])mx-=1;
       if(keys['arrowright'])mx+=1;
     }
+  }
+  if(touchInput.enabled&&pl.i===0){
+    mx+=touchInput.mx;
+    my+=touchInput.my;
   }
   return {mx,my};
 }
@@ -2806,6 +2968,7 @@ function cityUpdate(dt){
   if(keys['s']||keys['arrowdown'])my+=1;
   if(keys['a']||keys['arrowleft'])mx-=1;
   if(keys['d']||keys['arrowright'])mx+=1;
+  if(touchInput.enabled){mx+=touchInput.mx;my+=touchInput.my;}
   if(mx||my){
     const l=Math.hypot(mx,my);
     mx/=l;my/=l;
@@ -2834,11 +2997,11 @@ function cityUpdate(dt){
     if(nearThing.kind==='gate'){
       const d=city.districts[nearThing.gate.d];
       const np=SAVE.settings.party||1;
-      hint.textContent='[E] DIVE'+(np>1?' ×'+np+' SQUAD':'')+' — '+d.mod.label+' · '+d.mod.desc;
+      hint.textContent=(touchInput.enabled?'DIVE':'[E] DIVE')+(np>1?' ×'+np+' SQUAD':'')+' — '+d.mod.label+' · '+d.mod.desc;
     } else {
       const n=nearThing.npc;
       const ready=NPCQuestReady(n);
-      hint.textContent='[E] TALK — '+n.name+(ready?' ✔':'');
+      hint.textContent=(touchInput.enabled?'TALK':'[E] TALK')+' — '+n.name+(ready?' ✔':'');
     }
   } else hint.style.display='none';
 }
@@ -3537,13 +3700,16 @@ function frame(ts){
   else if(state==='city'&&!cityPanel&&!shopFromCity)cityUpdate(dt);
   if(state==='city')cityRender();else render();
   updateHUD();
+  refreshTouchHUD();
 }
 show('menu');
 requestAnimationFrame(frame);
 
 /* demo hooks for screenshots/QA: #demo auto-plays a dive, #city walks the strip */
 const HASH=(window.location&&window.location.hash)||'';
-if(HASH==='#city'||HASH==='#citydlg'){
+const TOUCH_QA=HASH==='#touch'||HASH==='#touchcity'||HASH==='#touchrun';
+if(TOUCH_QA)setTouchEnabled(true);
+if(HASH==='#city'||HASH==='#citydlg'||HASH==='#touchcity'){
   SAVE.settings.sound=false;
   enterCity(HASH==='#citydlg'?0:2);
   let didDlg=false;
@@ -3565,6 +3731,7 @@ if(HASH==='#city'||HASH==='#citydlg'){
 }
 if(HASH==='#data'){SAVE.settings.sound=false;openDataPanel();}
 if(HASH==='#cyber'){SAVE.settings.sound=false;startRun();openCyberOffer();}
+if(HASH==='#touchrun'){SAVE.settings.sound=false;startRun();refreshTouchHUD(true);}
 if(HASH==='#build'){
   SAVE.settings.sound=false;
   for(const id of ['rift_parasite','lazarus_thread','blackout_core']){SAVE.cyberOwned.push(id);SAVE.cyberEquipped.push(id);}
@@ -3614,6 +3781,7 @@ window.__TEST={
   genCity,enterCity,exitToTitle,cityUpdate,cityRender,interact,cityPos,
   getCity:()=>city,getCityPanel:()=>cityPanel,getNear:()=>nearThing,
   openDialog,dlgChoose,getDlg:()=>dlg,closePanel,togglePanel,
+  setTouchEnabled,setTouchVector,touchInput:()=>touchInput,refreshTouchHUD,
   getQuest,acceptQuest,turnInQuest,questEvent,questComplete,bountyId,
   genItem,addItem,itemStat,equipItem,unequipItem,sellItem,
   vendorStock,openVendor,buyVendor,vendPrice,

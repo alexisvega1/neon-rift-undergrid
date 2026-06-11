@@ -272,6 +272,25 @@ t('walking the strip moves the player and tracks districts', () => {
   assert(T.cityPos.x < x0 - 60, 'did not walk west');
 });
 
+t('touch joystick moves the city and dive player', () => {
+  T.setTouchEnabled(true);
+  T.enterCity(2);
+  const cx0 = T.cityPos.x;
+  T.setTouchVector(1, 0);
+  cstep(30);
+  assert(T.cityPos.x > cx0 + 60, 'touch joystick did not move city player');
+  T.setTouchVector(0, 0);
+  T.startRun();
+  const r = T.getRun();
+  const rx0 = r.p.x;
+  T.setTouchVector(1, 0);
+  step(30);
+  assert(r.p.x > rx0 + 40, 'touch joystick did not move dive player');
+  T.setTouchVector(0, 0);
+  T.setTouchEnabled(false);
+  T.endRun(false);
+});
+
 t('talking to a fixer offers the first chain quest; accepting tracks it', () => {
   const vex = T.npc('vex');
   T.cityPos.x = vex.x + 30; T.cityPos.y = vex.y;
