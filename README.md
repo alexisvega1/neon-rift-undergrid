@@ -153,8 +153,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 54 tests: migrations, boost math, faction tiers, property math, metro, economy, QA sandbox
-node tests/smoke.test.js   # 100 tests: boost movement, 2.5D demo, metro travel, property purchase, full RPG loop, save isolation, cockpit POV
+node tests/pure.test.js    # 58 tests: migrations, boost math, faction tiers, property math, metro, economy, QA sandbox, cockpit combat math
+node tests/smoke.test.js   # 107 tests: boost movement, 2.5D demo, metro travel, property purchase, full RPG loop, save isolation, cockpit POV + combat
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -186,6 +186,22 @@ the near-death reactor-flicker state), **1–5** switch chassis cockpit styling
 (retro88 analog amber, lightcycle TRON grid, interceptor military glass…),
 **Esc** exits. Fully isolated from gameplay and saves; see
 `docs/cockpit_spike_report.md` for the rendering approach and integration paths.
+
+### Cockpit combat: Flight Test sortie (`#cockpitrun` / Garage)
+
+The cockpit is also a playable **navigation-first survival mission**: launch
+"✈ Flight Test — Cockpit Sortie" from the Garage (uses your selected chassis)
+or open `#cockpitrun`. Fly a 7,000m corridor to extraction while drones,
+strafing interceptors, heavy bombers, and missile-firing aces close in through
+the depth lanes — **your guns aim themselves**. Steer (**WASD/arrows/touch**),
+boost (**Shift/BOOST**), and thread energy gates, debris fields, mines, and
+traffic; the auto-cannons track whatever your flying puts in the forward cone
+(lock brackets, heat/overheat management, missiles on sustained lock). Hull is
+backed by a regenerating shield; reach the extraction point to win cores
+(kills pay too). Fighter-style instruments: reticle, horizon ladder, forward
+radar scope, extraction readout, threat arrows, MISSILE LOCK / IMPACT warnings.
+Garage launches persist rewards; the QA hash is sandboxed. Details in
+`docs/cockpit_combat_report.md`.
 
 ## Tech notes
 

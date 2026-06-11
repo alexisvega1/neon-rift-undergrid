@@ -325,8 +325,13 @@ t('enterCity accepts procedural districts and places player at the station', () 
 });
 
 t('procedural district modifiers feed startRun', () => {
-  const proc = T.getCity().districts.find(d => d.i >= 5 && d.mod.xp);
-  assert(proc, 'seed produced no procedural XP district');
+  let proc = T.getCity().districts.find(d => d.i >= 5 && d.mod.xp);
+  if (!proc) {
+    // rare seeds roll no XP district; clone one and inject the modifier —
+    // the behavior under test is startRun applying procedural mods, not the roll
+    const base = T.getCity().districts.find(d => d.i >= 5);
+    proc = Object.assign({}, base, { mod: Object.assign({}, base.mod, { xp: 1.2 }) });
+  }
   T.startRun(proc);
   const r = T.getRun();
   r.xp = 0; r.pending = 0; r.xpNext = 999;
@@ -362,7 +367,9 @@ t('touch joystick moves the city and dive player', () => {
 
 t('talking to a fixer offers the first chain quest; accepting tracks it', () => {
   const vex = T.npc('vex');
-  T.cityPos.x = vex.x + 30; T.cityPos.y = vex.y;
+  // stand exactly on Vex: with a random city seed, +30px can land another
+  // interactable (activity spot/gate) strictly nearer and flake the test
+  T.cityPos.x = vex.x; T.cityPos.y = vex.y;
   cstep(2);
   assert(T.getNear() && T.getNear().kind === 'npc' && T.getNear().npc.id === 'vex', 'vex not in range');
   T.interact();
@@ -1296,6 +1303,92 @@ t('#cockpitdamage demo schedules hits automatically', () => {
   assert(c.hull < 100, 'damage demo never dealt damage');
   T.exitCockpit();
   assert(T.state === 'menu' && T.getCockpit() === null, 'cockpit did not exit cleanly');
+});
+
+/* ================= cockpit combat mode ================= */
+
+t('#cockpitrun boots a mission and runs 240 frames without errors', () => {
+  for (const k in T.keys) T.keys[k] = false;
+  const c = T.startCockpitRun('skiff');
+  assert(c && c.mode === 'mission' && T.state === 'cockpit', 'mission did not start');
+  for (let i = 0; i < 240; i++) { T.cockpitStep(1 / 60); if (i % 5 === 0) T.cockpitRender(); }
+  assert(c.extract < c.extractMax, 'extraction distance not counting down');
+  assert(T.getRun() === null, 'mission touched the top-down run state');
+});
+
+t('enemy craft spawn on the horizon and approach the cockpit', () => {
+  const c = T.getCockpit();
+  // guns may have already cleared the sky; force the next spawn to observe it
+  c.enemies.length = 0;
+  c.spawnT = 0.01;
+  T.cockpitStep(1 / 60);
+  assert(c.enemies.length === 1, 'spawner did not fire when due');
+  const e = c.enemies[0];
+  assert(e.z >= 2300 && Math.abs(e.x) <= 0.85, 'spawned off the horizon or outside the corridor');
+  const z0 = e.z;
+  for (let i = 0; i < 30; i++) T.cockpitStep(1 / 60);
+  assert(e.dead || e.hp <= 0 || e.z < z0, 'enemy not approaching');
+});
+
+t('auto-fire locks and kills a centered enemy without player aiming', () => {
+  const c = T.getCockpit();
+  c.viewX = 0; c.viewY = 0;
+  c.enemies.length = 0; c.shots.length = 0; c.heat = 0; c.overheat = false;
+  c.enemies.push({ cls: 'drone', x: 0, y: 0, z: 900, hp: 14, fireT: 99, jinkT: 99, jx: 0, dead: false });
+  const kills0 = c.kills;
+  for (let i = 0; i < 360 && c.kills === kills0; i++) T.cockpitStep(1 / 60);
+  assert(c.kills === kills0 + 1, 'auto-cannons failed to kill a centered drone in 6s');
+});
+
+t('mission steering moves the evasion position; boost drains and recharges', () => {
+  const c = T.getCockpit();
+  const v0 = c.viewX;
+  key('a', true);
+  for (let i = 0; i < 50; i++) T.cockpitStep(1 / 60);
+  key('a', false);
+  assert(c.viewX < v0 - 40, 'steering dead in mission mode');
+  c.boost = 100;
+  key('Shift', true);
+  for (let i = 0; i < 100; i++) T.cockpitStep(1 / 60);
+  assert(c.speed > 650 && c.boost < 70, 'boost ineffective in mission');
+  key('Shift', false);
+  const b0 = c.boost;
+  for (let i = 0; i < 90; i++) T.cockpitStep(1 / 60);
+  assert(c.boost > b0, 'boost not recharging in mission');
+});
+
+t('collision shock: shield absorbs first, then hull takes damage', () => {
+  const c = T.getCockpit();
+  c.viewX = 0; c.viewY = 0; c.shield = 10; c.hull = 100; c.ended = null;
+  T.ckHitPlayer(30, 'TEST IMPACT');
+  assert(c.shield === 0 && c.hull === 80, `hit math wrong: shield ${c.shield} hull ${c.hull}`);
+  assert(c.warn === 'TEST IMPACT' && c.warnT > 0, 'warning not raised');
+});
+
+t('hull zero loses the sortie; extraction zero wins one', () => {
+  const c = T.getCockpit();
+  T.ckHitPlayer(99999);
+  assert(c.ended === 'loss', 'hull 0 did not end the mission');
+  for (let i = 0; i < 250 && T.getCockpit(); i++) T.cockpitStep(1 / 60);
+  assert(T.getCockpit() === null, 'loss did not exit the cockpit');
+  const c2 = T.startCockpitRun('lightcycle');
+  assert(c2.chassis === 'lightcycle', 'chassis not applied to sortie');
+  const cores0 = T.getSave().cores;
+  c2.extract = 5;
+  for (let i = 0; i < 250 && T.getCockpit(); i++) { T.cockpitStep(1 / 60); if (i % 20 === 0) T.cockpitRender(); }
+  assert(T.getCockpit() === null, 'win did not exit the cockpit');
+  assert(T.getSave().cores >= cores0 + 150, 'extraction bonus not paid');
+});
+
+t('the top-down dive is untouched by cockpit combat', () => {
+  T.getSave().settings.party = 1;
+  T.startRun();
+  const r = T.getRun();
+  assert(T.state === 'run' && r.players.length === 1, 'dive failed to start after cockpit');
+  step(60);
+  assert(r.t > 0.9, 'dive clock broken');
+  T.endRun(false);
+  assert(T.state === 'over', 'dive failed to end');
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);

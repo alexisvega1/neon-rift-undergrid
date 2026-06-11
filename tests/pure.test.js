@@ -25,7 +25,8 @@ new Function(`${m[1]}
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
     propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
     propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost,
-    QA_HASHES, isQAHash});
+    QA_HASHES, isQAHash,
+    ckProject, ckSpawnX, ckPickClass, ckAutoTarget, ckApplyHit, CK_ENEMY_STATS, CK_ENEMY_IDS});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
   repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
@@ -472,6 +473,51 @@ t('damageVisualTier tracks hull thresholds', () => {
   assert(damageVisualTier(0.15) === 4);
 });
 
+t('cockpit depth projection: monotonic, bounded, sane at extremes', () => {
+  const { ckProject } = exported;
+  assert(ckProject(0) === 1, 'z=0 must project to scale 1');
+  let prev = 1;
+  for (let z = 100; z <= 3000; z += 100) {
+    const s = ckProject(z);
+    assert(s > 0 && s < prev, 'not monotonically shrinking at z=' + z);
+    prev = s;
+  }
+  assert(ckProject(-50) === 1, 'negative depth must clamp');
+});
+t('cockpit spawn lanes stay inside the corridor; classes are weighted', () => {
+  const { ckSpawnX, ckPickClass, CK_ENEMY_STATS, CK_ENEMY_IDS } = exported;
+  for (const u of [0, 0.25, 0.5, 0.75, 1, -3, 9])
+    assert(Math.abs(ckSpawnX(u)) <= 0.85, 'spawn outside corridor for u=' + u);
+  assert(ckPickClass(0.1) === 'drone' && ckPickClass(0.6) === 'interceptor');
+  assert(ckPickClass(0.8) === 'bomber' && ckPickClass(0.99) === 'ace');
+  for (const id of CK_ENEMY_IDS) {
+    const s = CK_ENEMY_STATS[id];
+    assert(s && s.hp > 0 && s.spd > 0 && s.ram > 0 && s.rad > 0 && s.size > 0, id + ' stats incomplete');
+  }
+});
+t('cockpit auto-target picks the nearest threat inside the cone', () => {
+  const { ckAutoTarget } = exported;
+  const list = [
+    { x: 0.1, y: 0, z: 1500, hp: 10 },          // in cone, far
+    { x: -0.05, y: 0.1, z: 600, hp: 10 },       // in cone, nearest -> winner
+    { x: 0.9, y: 0, z: 300, hp: 10 },           // outside cone laterally
+    { x: 0, y: 0, z: 30, hp: 10 },              // too close (passing)
+    { x: 0, y: 0, z: 400, hp: 0 },              // dead
+  ];
+  assert(ckAutoTarget(list, 0, 0) === 1, 'wrong target picked');
+  assert(ckAutoTarget([], 0, 0) === -1, 'empty list must return -1');
+  assert(ckAutoTarget([{ x: 0.9, y: 0, z: 500, hp: 5 }], 0.9, 0) === 0,
+    'cone must follow the player\'s evasion position');
+});
+t('cockpit hit math: shield absorbs first, hull never negative', () => {
+  const { ckApplyHit } = exported;
+  let r = ckApplyHit(100, 50, 30);
+  assert(r.hull === 100 && r.shield === 20 && r.absorbed === 30, 'full absorb wrong');
+  r = ckApplyHit(100, 10, 30);
+  assert(r.hull === 80 && r.shield === 0 && r.absorbed === 10, 'overflow wrong');
+  r = ckApplyHit(5, 0, 30);
+  assert(r.hull === 0 && r.shield === 0, 'hull went negative');
+});
 t('isQAHash recognizes all QA hashes and rejects everything else', () => {
   const m2 = html.match(/const QA_HASHES=\[([\s\S]*?)\];/);
   assert(m2, 'QA_HASHES list not found');

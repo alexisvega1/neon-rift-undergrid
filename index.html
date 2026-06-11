@@ -368,6 +368,7 @@
   <p class="dim">procedural chassis · mild passive bonuses · no imported assets · <span class="cores">⬡ <span id="garageCores">0</span></span></p>
   <div id="garageGrid" class="eqrow"></div>
   <div id="trailGrid" class="eqrow"></div>
+  <button id="btnFlightTest" class="big">✈ Flight Test — Cockpit Sortie</button>
   <button id="btnGarageBack">⟵ Back</button>
 </div>
 
@@ -1166,8 +1167,39 @@ function composeEnding(s){
    test extracts hash literals from the source and fails if one is missing. */
 const QA_HASHES=['#demo','#demo2','#city','#citydlg','#data','#cyber','#build',
   '#garage','#highlevel','#map','#race','#ship','#shipdemo','#touch','#touchcity',
-  '#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#3d'];
+  '#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d'];
 function isQAHash(h){return typeof h==='string'&&QA_HASHES.indexOf(h)>=0;}
+/* ---- cockpit combat math (pure) ----
+   Coordinates: threats live in a normalized flight corridor — x,y in [-1,1]
+   lateral/vertical, z = depth ahead of the nose. The player's evasion position
+   is the normalized view offset (nx,ny). */
+const CK_FOV=420;
+function ckProject(z){return CK_FOV/(CK_FOV+Math.max(0,z));}
+const CK_ENEMY_STATS={
+  drone:{hp:14,spd:300,ram:8,rad:0.26,size:26,fire:0},
+  interceptor:{hp:34,spd:215,ram:12,rad:0.30,size:36,fire:0},
+  bomber:{hp:80,spd:120,ram:20,rad:0.42,size:52,fire:2.8},
+  ace:{hp:55,spd:255,ram:16,rad:0.30,size:36,fire:3.6},
+};
+const CK_ENEMY_IDS=['drone','interceptor','bomber','ace'];
+function ckSpawnX(u){return (clamp(u,0,1)*2-1)*0.85;}
+function ckPickClass(u){return u<0.45?'drone':u<0.75?'interceptor':u<0.92?'bomber':'ace';}
+function ckAutoTarget(list,nx,ny){
+  /* nearest live threat inside the forward cone */
+  let best=-1,bz=Infinity;
+  for(let i=0;i<list.length;i++){
+    const e=list[i];
+    if(!e||e.dead||e.hp<=0)continue;
+    if(e.z<70||e.z>2300)continue;
+    if(Math.abs(e.x-nx)>0.62||Math.abs(e.y-ny)>0.55)continue;
+    if(e.z<bz){bz=e.z;best=i;}
+  }
+  return best;
+}
+function ckApplyHit(hull,shield,dmg){
+  const absorbed=Math.min(Math.max(0,shield),Math.max(0,dmg));
+  return {hull:Math.max(0,hull-(dmg-absorbed)),shield:Math.max(0,shield-absorbed),absorbed};
+}
 /* ==== PURE END ==== */
 
 const rand=(a,b)=>a+Math.random()*(b-a);
@@ -1309,7 +1341,7 @@ window.addEventListener('keydown',e=>{
     else if(state==='build')closeBuild();
   }
   if(state==='cockpit'&&cockpit){
-    if(k==='h')cockpitDamage(15);
+    if(k==='h'&&QA_MODE)cockpitDamage(15); /* debug damage: QA sandbox only */
     if(k>='1'&&k<='5')cockpit.chassis=CHASSIS_IDS[+k-1]||cockpit.chassis;
     if(k==='escape')exitCockpit();
   }
@@ -3908,6 +3940,10 @@ $('btnShopBack').addEventListener('click',()=>{
   if(shopFromCity){shopFromCity=false;show(null);$('cityhud').classList.add('on');}
   else show('menu');
 });
+$('btnFlightTest').addEventListener('click',()=>{
+  SFX.click();
+  startCockpitRun(SAVE.garage.chassis,'garage');
+});
 $('btnGarageBack').addEventListener('click',()=>{
   SFX.click();
   if(state==='city'){show(null);$('cityhud').classList.add('on');}
@@ -5222,7 +5258,7 @@ function startCockpit(damageDemo){
   $('cityhud').classList.remove('on');
   state='cockpit';
   cockpit={
-    t:0,z:0,speed:430,boost:BOOST_MAX,boosting:false,hull:100,
+    mode:'demo',from:null,t:0,z:0,speed:430,boost:BOOST_MAX,boosting:false,hull:100,
     steerX:0,steerY:0,viewX:0,viewY:0,shake:0,glitch:0,warn:'',warnT:0,
     cracks:[],sparks:[],blips:[{a:0.8,r:0.6,t:30}],
     chassis:(SAVE.garage&&SAVE.garage.chassis)||'skiff',
@@ -5231,11 +5267,37 @@ function startCockpit(damageDemo){
   };
   return cockpit;
 }
+function startCockpitRun(chassis,from){
+  /* navigation-first survival sortie: steer, boost, evade — the guns aim themselves */
+  startCockpit(false);
+  const c=cockpit;
+  c.mode='mission';
+  c.from=from||null;
+  if(chassis&&COCKPIT_THEMES[chassis])c.chassis=chassis;
+  c.shieldMax=50;c.shield=50;c.shieldT=0;c.shieldFlare=0;
+  c.extractMax=70000;c.extract=70000;
+  c.enemies=[];c.shots=[];c.eshots=[];c.hazards=[];c.booms=[];c.streaks=[];
+  c.heat=0;c.overheat=false;c.target=null;c.lockT=0;c.fireT=0;c.missileCd=3;
+  c.kills=0;c.spawnT=1.1;c.hazT=5;c.warnLock=0;c.impact=0;
+  c.ended=null;c.endT=0;
+  return c;
+}
 function exitCockpit(){
   if(!cockpit)return;
+  const from=cockpit.from;
   cockpit=null;
   state='menu';
-  show('menu');
+  if(from==='garage'){renderGarage();show('garage');}
+  else show('menu');
+}
+function finishCockpitRun(){
+  const c=cockpit;if(!c)return;
+  const won=c.ended==='win';
+  const reward=Math.round(c.kills*2+(won?150:25));
+  SAVE.cores+=reward;
+  persist();
+  notify((won?'EXTRACTION COMPLETE':'SORTIE FAILED')+' — +'+reward+' ⬡ · '+c.kills+' kills');
+  exitCockpit();
 }
 function cockpitDamage(d){
   const c=cockpit;if(!c)return;
@@ -5293,11 +5355,162 @@ function cockpitStep(dt){
   c.warnT=Math.max(0,c.warnT-dt);
   for(const s of c.sparks){s.x+=s.vx*dt;s.y+=s.vy*dt;s.vy+=700*dt;s.t-=dt;}
   c.sparks=c.sparks.filter(s=>s.t>0);
-  c.objective.dist-=c.speed*dt;
-  if(c.objective.dist<80){c.objective.dist=2000+Math.random()*1400;c.objective.a=rand(-0.55,0.55);}
-  if(Math.random()<dt*0.5&&c.blips.length<6)c.blips.push({a:rand(0,Math.PI*2),r:rand(0.25,1),t:rand(5,10)});
-  for(const b of c.blips)b.t-=dt;
-  c.blips=c.blips.filter(b=>b.t>0);
+  if(c.mode!=='mission'){
+    c.objective.dist-=c.speed*dt;
+    if(c.objective.dist<80){c.objective.dist=2000+Math.random()*1400;c.objective.a=rand(-0.55,0.55);}
+    if(Math.random()<dt*0.5&&c.blips.length<6)c.blips.push({a:rand(0,Math.PI*2),r:rand(0.25,1),t:rand(5,10)});
+    for(const b of c.blips)b.t-=dt;
+    c.blips=c.blips.filter(b=>b.t>0);
+  } else ckMissionStep(dt);
+}
+function ckNorm(){const c=cockpit;return {nx:c.viewX/340,ny:c.viewY/170};}
+function ckCannonDmg(){return 8*(1+itemStat('dmg')/100);}
+function ckMissionStep(dt){
+  const c=cockpit;
+  const n=ckNorm(),nx=n.nx,ny=n.ny;
+  const prog=1-c.extract/c.extractMax;
+  c.shieldT=Math.max(0,c.shieldT-dt);
+  c.shieldFlare=Math.max(0,c.shieldFlare-dt);
+  c.warnLock=Math.max(0,c.warnLock-dt);
+  c.impact=Math.max(0,c.impact-dt);
+  if(c.shieldT<=0&&c.shield<c.shieldMax)c.shield=Math.min(c.shieldMax,c.shield+10*dt);
+  if(c.ended){c.endT+=dt;if(c.endT>3)finishCockpitRun();return;}
+  c.extract-=c.speed*dt;
+  if(c.extract<=0){c.extract=0;c.ended='win';c.endT=0;SFX.win();return;}
+  /* incoming craft */
+  c.spawnT-=dt;
+  if(c.spawnT<=0){
+    c.spawnT=lerp(1.5,0.7,prog)+rand(0,0.5);
+    const cls=ckPickClass(Math.random());
+    const st=CK_ENEMY_STATS[cls];
+    c.enemies.push({cls,x:ckSpawnX(Math.random()),y:rand(-0.5,0.5),z:2400,
+      hp:st.hp,fireT:rand(1,Math.max(1,st.fire)),jinkT:0,jx:0,dead:false});
+  }
+  /* lane hazards */
+  c.hazT-=dt;
+  if(c.hazT<=0){
+    c.hazT=lerp(6,3.2,prog)+rand(0,2);
+    const kind=['gate','debris','mines','traffic'][Math.floor(Math.random()*4)];
+    if(kind==='gate')c.hazards.push({kind,z:2700,gx:rand(-0.55,0.55),gy:rand(-0.35,0.35),gap:0.4});
+    else {
+      const cnt=kind==='mines'?3:kind==='traffic'?4:5;
+      const lane=rand(-0.8,0.8);
+      for(let i=0;i<cnt;i++)
+        c.hazards.push({kind,z:2700+i*(kind==='traffic'?220:130),
+          gx:kind==='traffic'?lane:rand(-0.85,0.85),
+          gy:kind==='traffic'?rand(-0.2,0.2):rand(-0.55,0.55)});
+    }
+  }
+  for(const e of c.enemies){
+    const st=CK_ENEMY_STATS[e.cls];
+    e.z-=(c.speed*0.5+st.spd)*dt;
+    if(e.cls==='interceptor')e.x=clamp(e.x+Math.sin(c.t*2.4+e.z*0.013)*0.55*dt,-1,1);
+    if(e.cls==='ace'){
+      e.jinkT-=dt;
+      if(e.jinkT<=0){e.jinkT=0.6+Math.random()*0.5;e.jx=(e.x>nx?1:-1)*rand(0.4,0.9);}
+      e.x=clamp(e.x+e.jx*dt,-1,1);
+    }
+    if(st.fire&&e.z<1700&&e.z>200){
+      e.fireT-=dt;
+      if(e.fireT<=0){
+        e.fireT=st.fire;
+        const missile=e.cls==='ace';
+        if(missile){c.warnLock=1.4;SFX.boss();}
+        c.eshots.push({x:e.x,y:e.y,z:e.z,spd:760,dmg:e.cls==='bomber'?16:12,missile});
+      }
+    }
+    if(e.z<=70&&!e.dead){
+      e.dead=true;
+      if(Math.hypot(e.x-nx,e.y-ny)<st.rad)ckHitPlayer(st.ram,'COLLISION SHOCK');
+      else c.streaks.push({side:e.x>nx?1:-1,y:rand(0.15,0.6),t:0.35,col:'#9fb6ff'});
+    }
+  }
+  c.enemies=c.enemies.filter(e=>!e.dead&&e.hp>0);
+  for(const h of c.hazards){
+    h.z-=c.speed*dt*(h.kind==='traffic'?1.6:1);
+    if(h.z<=60&&!h.done){
+      h.done=true;
+      if(h.kind==='gate'){
+        if(Math.hypot(h.gx-nx,h.gy-ny)>h.gap)ckHitPlayer(10,'GATE STRIKE');
+      } else {
+        const rad=h.kind==='mines'?0.2:h.kind==='traffic'?0.24:0.16;
+        if(Math.hypot(h.gx-nx,h.gy-ny)<rad)
+          ckHitPlayer(h.kind==='mines'?15:h.kind==='traffic'?8:5,
+            h.kind==='mines'?'MINE DETONATION':h.kind==='traffic'?'TRAFFIC IMPACT':'DEBRIS IMPACT');
+      }
+    }
+  }
+  c.hazards=c.hazards.filter(h=>h.z>40);
+  for(const s of c.eshots){
+    s.z-=(s.spd+c.speed*0.4)*dt;
+    if(s.missile){s.x=lerp(s.x,nx,1.6*dt);s.y=lerp(s.y,ny,1.6*dt);}
+    if(s.z<=50&&!s.done){
+      s.done=true;
+      if(Math.hypot(s.x-nx,s.y-ny)<0.2)ckHitPlayer(s.dmg,s.missile?'MISSILE IMPACT':'IMPACT');
+    }
+  }
+  c.eshots=c.eshots.filter(s=>s.z>40);
+  for(const e of c.enemies)
+    if(e.z<420&&Math.hypot(e.x-nx,e.y-ny)<CK_ENEMY_STATS[e.cls].rad+0.08)c.impact=0.4;
+  /* target lock */
+  const ti=ckAutoTarget(c.enemies,nx,ny);
+  const tgt=ti>=0?c.enemies[ti]:null;
+  if(tgt&&tgt===c.target)c.lockT+=dt;
+  else {c.target=tgt;c.lockT=tgt?0.0001:0;}
+  /* weapon heat */
+  c.heat=Math.max(0,c.heat-26*dt);
+  if(c.overheat&&c.heat<50)c.overheat=false;
+  /* auto-cannons */
+  c.fireT-=dt;
+  if(c.target&&c.lockT>0.35&&!c.overheat&&c.fireT<=0){
+    c.fireT=0.18;
+    c.heat+=6.5;
+    if(c.heat>=100){c.heat=100;c.overheat=true;}
+    c.shots.push({tgt:c.target,p:0,dur:0.1+c.target.z/5200,dmg:ckCannonDmg(),
+      side:(Math.random()<0.5?1:-1),missile:false});
+    SFX.shoot();
+  }
+  /* missile on sustained lock */
+  c.missileCd-=dt;
+  if(c.target&&c.lockT>1&&c.missileCd<=0){
+    c.missileCd=3.5;
+    c.shots.push({tgt:c.target,p:0,dur:0.34,dmg:ckCannonDmg()*4,side:0,missile:true});
+  }
+  for(const s of c.shots){
+    s.p+=dt/s.dur;
+    if(s.p>=1&&!s.done){
+      s.done=true;
+      const t2=s.tgt;
+      if(t2&&!t2.dead&&t2.hp>0){
+        t2.hp-=s.dmg;
+        if(t2.hp<=0){
+          c.kills++;
+          c.booms.push({x:t2.x,y:t2.y,z:t2.z,t:0.5});
+          c.streaks.push({side:t2.x>nx?1:-1,y:rand(0.1,0.5),t:0.4,col:'#ffb13d'});
+          c.streaks.push({side:t2.x>nx?-1:1,y:rand(0.1,0.5),t:0.3,col:'#ff5d3d'});
+          SFX.nova();
+        } else SFX.hit();
+      }
+    }
+  }
+  c.shots=c.shots.filter(s=>!s.done);
+  for(const b2 of c.booms)b2.t-=dt;
+  c.booms=c.booms.filter(b2=>b2.t>0);
+  for(const s2 of c.streaks)s2.t-=dt;
+  c.streaks=c.streaks.filter(s2=>s2.t>0);
+}
+function ckHitPlayer(dmg,label){
+  const c=cockpit;if(!c||c.ended)return;
+  const res=ckApplyHit(c.hull,c.shield,dmg);
+  const hullLoss=c.hull-res.hull;
+  c.shield=res.shield;c.shieldT=4;
+  if(res.absorbed>0)c.shieldFlare=0.5;
+  if(hullLoss>0){
+    cockpitDamage(0);     /* visuals only — hull math handled here */
+    c.hull=res.hull;
+  } else c.shake=Math.min(10,c.shake+4);
+  c.warn=label||'IMPACT';c.warnT=2;
+  if(c.hull<=0){c.ended='loss';c.endT=0;SFX.die();}
 }
 function cockpitRender(){
   const c=cockpit;if(!c)return;
@@ -5415,15 +5628,17 @@ function cockpitRender(){
   }
   ctx.globalAlpha=1;
   ctx.globalCompositeOperation='source-over';
-  /* objective marker (diamond on the horizon) */
-  const obx=vpx+c.objective.a*W*0.32,oby=vpy-26;
-  ctx.save();
-  ctx.translate(obx,oby);ctx.rotate(Math.PI/4);
-  ctx.strokeStyle='#7dff8a';ctx.lineWidth=2;
-  ctx.strokeRect(-7,-7,14,14);
-  ctx.restore();
-  ctx.fillStyle='#7dff8a';ctx.font='10px monospace';ctx.textAlign='center';
-  ctx.fillText(Math.max(0,Math.round(c.objective.dist))+'m',obx,oby+22);
+  if(c.mode!=='mission'){
+    /* demo objective marker (diamond on the horizon) */
+    const obx=vpx+c.objective.a*W*0.32,oby=vpy-26;
+    ctx.save();
+    ctx.translate(obx,oby);ctx.rotate(Math.PI/4);
+    ctx.strokeStyle='#7dff8a';ctx.lineWidth=2;
+    ctx.strokeRect(-7,-7,14,14);
+    ctx.restore();
+    ctx.fillStyle='#7dff8a';ctx.font='10px monospace';ctx.textAlign='center';
+    ctx.fillText(Math.max(0,Math.round(c.objective.dist))+'m',obx,oby+22);
+  } else ckRenderMissionWorld(vpx,vpy);
 
   /* ---- cockpit frame (screen space) ---- */
   const dashY=H*0.72;
@@ -5521,17 +5736,32 @@ function cockpitRender(){
   ctx.strokeStyle=sg;ctx.lineWidth=2;
   ctx.beginPath();ctx.moveTo(rx2,ry2);
   ctx.lineTo(rx2+Math.cos(sweep)*rr,ry2+Math.sin(sweep)*rr);ctx.stroke();
-  ctx.fillStyle='#ff5d7d';
-  for(const b of c.blips)
-    ctx.fillRect(rx2+Math.cos(b.a)*rr*b.r-1.5,ry2+Math.sin(b.a)*rr*b.r-1.5,3,3);
-  ctx.fillStyle='#7dff8a';
-  ctx.fillRect(rx2+Math.cos(c.objective.a-Math.PI/2)*rr*0.8-2,ry2+Math.sin(c.objective.a-Math.PI/2)*rr*0.8-2,4,4);
+  if(c.mode==='mission'){
+    /* forward scope: you at the bottom, the corridor ahead above */
+    ctx.fillStyle='#ff5d7d';
+    for(const e of c.enemies){
+      const by2=ry2+rr*(0.8-1.6*clamp(1-e.z/2400,0,1));
+      ctx.fillRect(rx2+e.x*rr*0.8-1.5,by2-1.5,3,3);
+    }
+    ctx.fillStyle='#ffb13d';
+    for(const s of c.eshots){
+      const by2=ry2+rr*(0.8-1.6*clamp(1-s.z/2400,0,1));
+      ctx.fillRect(rx2+s.x*rr*0.8-1,by2-1,2,2);
+    }
+  } else {
+    ctx.fillStyle='#ff5d7d';
+    for(const b of c.blips)
+      ctx.fillRect(rx2+Math.cos(b.a)*rr*b.r-1.5,ry2+Math.sin(b.a)*rr*b.r-1.5,3,3);
+    ctx.fillStyle='#7dff8a';
+    ctx.fillRect(rx2+Math.cos(c.objective.a-Math.PI/2)*rr*0.8-2,ry2+Math.sin(c.objective.a-Math.PI/2)*rr*0.8-2,4,4);
+  }
   /* warning lights row */
   for(let i=0;i<4;i++){
     const lit=c.hull<=35&&Math.sin(c.t*7+i)>0;
     ctx.fillStyle=lit?'#ff3b6b':'rgba(255,59,107,0.16)';
     ctx.beginPath();ctx.arc(W*0.18+i*20,H*0.955,5,0,Math.PI*2);ctx.fill();
   }
+  if(c.mode==='mission')ckRenderInstruments(vpx,vpy);
   /* HUD glitch + warnings */
   const glitchOn=c.glitch>0&&Math.sin(c.t*43)>-0.3;
   if(c.warnT>0&&Math.sin(c.t*9)>-0.4){
@@ -5566,7 +5796,246 @@ function cockpitRender(){
   }
   /* controls hint */
   ctx.fillStyle='rgba(160,180,220,0.55)';ctx.font='10px monospace';ctx.textAlign='center';
-  ctx.fillText('WASD/ARROWS steer · SHIFT boost · H damage · 1-5 chassis · ESC exit',W/2,H-8);
+  ctx.fillText(c.mode==='mission'
+    ?'STEER WASD/ARROWS · BOOST SHIFT · guns are automatic — fly the corridor · ESC abort'
+    :'WASD/ARROWS steer · SHIFT boost · H damage · 1-5 chassis · ESC exit',W/2,H-8);
+}
+function ckProjPt(vpx,vpy,x,y,z){
+  const sc=ckProject(z);
+  return {px:vpx+x*900*sc,py:vpy+y*430*sc,sc};
+}
+function ckRenderMissionWorld(vpx,vpy){
+  const c=cockpit,th=cockpitTheme();
+  const n=ckNorm();
+  /* far -> near painter ordering across all threat types */
+  const all=[];
+  for(const h of c.hazards)all.push({z:h.z,kind:'haz',o:h});
+  for(const e of c.enemies)all.push({z:e.z,kind:'enemy',o:e});
+  for(const s of c.eshots)all.push({z:s.z,kind:'eshot',o:s});
+  for(const b of c.booms)all.push({z:b.z,kind:'boom',o:b});
+  all.sort((a,b)=>b.z-a.z);
+  for(const it of all){
+    if(it.kind==='haz'){
+      const h=it.o,sc=ckProject(h.z);
+      if(h.kind==='gate'){
+        ctx.globalAlpha=clamp(sc*1.5,0.15,0.9);
+        ctx.strokeStyle='#ffe14d';ctx.lineWidth=Math.max(1,3*sc);
+        ctx.strokeRect(vpx-900*sc*0.95,vpy-430*sc*0.75,1800*sc*0.95,860*sc*0.75);
+        const g=ckProjPt(vpx,vpy,h.gx,h.gy,h.z);
+        ctx.globalCompositeOperation='lighter';
+        drawGlow(g.px,g.py,60*sc+8,'#7dff8a',clamp(sc,0.2,0.8));
+        ctx.globalCompositeOperation='source-over';
+      } else {
+        const p=ckProjPt(vpx,vpy,h.gx,h.gy,h.z);
+        if(h.kind==='mines'){
+          ctx.globalCompositeOperation='lighter';
+          drawGlow(p.px,p.py,18*p.sc+3,'#ff3b6b',0.7+0.3*Math.sin(c.t*6));
+          ctx.globalCompositeOperation='source-over';
+          ctx.strokeStyle='#ff3b6b';ctx.lineWidth=1.5;
+          ctx.beginPath();ctx.arc(p.px,p.py,11*p.sc+2,0,Math.PI*2);ctx.stroke();
+        } else if(h.kind==='traffic'){
+          ctx.globalCompositeOperation='lighter';
+          ctx.strokeStyle='#9fb6ff';ctx.lineWidth=Math.max(1,3*p.sc);
+          ctx.globalAlpha=clamp(p.sc*1.4,0.1,0.9);
+          ctx.beginPath();ctx.moveTo(p.px,p.py);ctx.lineTo(p.px,p.py+26*p.sc+6);ctx.stroke();
+          ctx.globalAlpha=1;
+          ctx.globalCompositeOperation='source-over';
+        } else {
+          ctx.fillStyle='rgba(140,150,180,0.7)';
+          ctx.save();ctx.translate(p.px,p.py);ctx.rotate(c.t+h.z);
+          ctx.fillRect(-7*p.sc,-5*p.sc,14*p.sc,10*p.sc);
+          ctx.restore();
+        }
+      }
+    }
+    else if(it.kind==='enemy'){
+      const e=it.o,st=CK_ENEMY_STATS[e.cls];
+      const p=ckProjPt(vpx,vpy,e.x,e.y,e.z);
+      const s2=st.size*p.sc*2.6;
+      const col=e.cls==='drone'?'#ff5d7d':e.cls==='interceptor'?'#ff9b3d':e.cls==='bomber'?'#b96bff':'#ffe14d';
+      ctx.globalCompositeOperation='lighter';
+      drawGlow(p.px,p.py+s2*0.35,s2*0.8,col,clamp(p.sc*1.2,0.15,0.7));
+      ctx.globalCompositeOperation='source-over';
+      ctx.fillStyle='rgba(8,10,22,0.95)';
+      ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,2.2*p.sc);
+      ctx.save();ctx.translate(p.px,p.py);
+      ctx.beginPath();
+      if(e.cls==='drone'){
+        ctx.moveTo(0,s2*0.5);ctx.lineTo(-s2*0.45,-s2*0.4);ctx.lineTo(s2*0.45,-s2*0.4);
+      } else if(e.cls==='interceptor'){
+        ctx.moveTo(0,s2*0.45);ctx.lineTo(-s2*0.7,-s2*0.25);ctx.lineTo(-s2*0.2,-s2*0.1);
+        ctx.lineTo(0,-s2*0.35);ctx.lineTo(s2*0.2,-s2*0.1);ctx.lineTo(s2*0.7,-s2*0.25);
+      } else if(e.cls==='bomber'){
+        ctx.moveTo(-s2*0.3,s2*0.45);ctx.lineTo(-s2*0.75,0);ctx.lineTo(-s2*0.3,-s2*0.45);
+        ctx.lineTo(s2*0.3,-s2*0.45);ctx.lineTo(s2*0.75,0);ctx.lineTo(s2*0.3,s2*0.45);
+      } else {
+        ctx.moveTo(0,s2*0.55);ctx.lineTo(-s2*0.55,0);ctx.lineTo(0,-s2*0.55);ctx.lineTo(s2*0.55,0);
+      }
+      ctx.closePath();ctx.fill();ctx.stroke();
+      ctx.restore();
+    }
+    else if(it.kind==='eshot'){
+      const s=it.o,p=ckProjPt(vpx,vpy,s.x,s.y,s.z);
+      ctx.globalCompositeOperation='lighter';
+      drawGlow(p.px,p.py,(s.missile?16:9)*p.sc+4,s.missile?'#ff9b3d':'#ff3b6b',0.9);
+      ctx.globalCompositeOperation='source-over';
+    }
+    else {
+      const b=it.o,p=ckProjPt(vpx,vpy,b.x,b.y,b.z);
+      const r2=(1-b.t/0.5)*90*p.sc+10;
+      ctx.globalCompositeOperation='lighter';
+      drawGlow(p.px,p.py,r2,'#ff9b3d',b.t*1.6);
+      drawGlow(p.px,p.py,r2*0.5,'#ffffff',b.t*1.4);
+      ctx.strokeStyle='#ffd98a';ctx.globalAlpha=clamp(b.t*2,0,1);
+      ctx.beginPath();ctx.arc(p.px,p.py,r2,0,Math.PI*2);ctx.stroke();
+      ctx.globalAlpha=1;
+      ctx.globalCompositeOperation='source-over';
+    }
+  }
+  /* own cannon fire + missiles: tracers from the nose to the lock */
+  ctx.globalCompositeOperation='lighter';
+  for(const s of c.shots){
+    const t2=s.tgt;if(!t2)continue;
+    const end=ckProjPt(vpx,vpy,t2.x,t2.y,Math.max(60,t2.z));
+    const ox=s.side===0?W/2:W*(0.5+s.side*0.14),oy=H*0.745;
+    const cx2=lerp(ox,end.px,s.p),cy2=lerp(oy,end.py,s.p);
+    ctx.strokeStyle=s.missile?'#ff9b3d':th.accent;
+    ctx.lineWidth=s.missile?3:1.6;
+    ctx.globalAlpha=0.85;
+    ctx.beginPath();
+    ctx.moveTo(lerp(ox,end.px,Math.max(0,s.p-0.12)),lerp(oy,end.py,Math.max(0,s.p-0.12)));
+    ctx.lineTo(cx2,cy2);
+    ctx.stroke();
+    drawGlow(cx2,cy2,s.missile?12:6,s.missile?'#ff9b3d':th.accent,0.9);
+  }
+  ctx.globalAlpha=1;
+  /* debris streaking past the canopy */
+  for(const s2 of c.streaks){
+    ctx.strokeStyle=s2.col;
+    ctx.globalAlpha=clamp(s2.t*2.5,0,0.9);
+    ctx.lineWidth=2;
+    const ex2=W*(0.5+s2.side*0.46),ey2=H*s2.y;
+    ctx.beginPath();ctx.moveTo(ex2,ey2);ctx.lineTo(ex2+s2.side*60,ey2+90);ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+  ctx.globalCompositeOperation='source-over';
+  /* target lock brackets */
+  if(c.target&&!c.target.dead&&c.target.hp>0){
+    const t2=c.target,p=ckProjPt(vpx,vpy,t2.x,t2.y,t2.z);
+    const locked=c.lockT>0.35;
+    const br=CK_ENEMY_STATS[t2.cls].size*p.sc*2.6*0.8+12+(locked?0:10*Math.sin(c.t*10));
+    ctx.strokeStyle=locked?'#ff3b6b':th.hud;
+    ctx.lineWidth=2;
+    for(const sx2 of [-1,1])for(const sy2 of [-1,1]){
+      ctx.beginPath();
+      ctx.moveTo(p.px+sx2*br,p.py+sy2*br-sy2*9);
+      ctx.lineTo(p.px+sx2*br,p.py+sy2*br);
+      ctx.lineTo(p.px+sx2*br-sx2*9,p.py+sy2*br);
+      ctx.stroke();
+    }
+    ctx.font='9px monospace';ctx.textAlign='center';
+    ctx.fillStyle=locked?'#ff3b6b':th.hud;
+    ctx.fillText(locked?'TARGET LOCK':'ACQUIRING',p.px,p.py-br-6);
+    ctx.fillText(Math.round(t2.z)+'m · '+t2.cls.toUpperCase(),p.px,p.py+br+12);
+  }
+  /* threat arrows at canopy edges for off-cone hostiles */
+  for(const e of c.enemies){
+    if(e.z>1700)continue;
+    const dx2=e.x-n.nx;
+    if(Math.abs(dx2)<=0.62)continue;
+    const ax2=dx2>0?W*0.93:W*0.07;
+    ctx.fillStyle='#ff5d7d';
+    ctx.globalAlpha=0.5+0.4*Math.sin(c.t*8);
+    ctx.beginPath();
+    ctx.moveTo(ax2+(dx2>0?10:-10),H*0.3);
+    ctx.lineTo(ax2-(dx2>0?6:-6),H*0.3-9);
+    ctx.lineTo(ax2-(dx2>0?6:-6),H*0.3+9);
+    ctx.closePath();ctx.fill();
+    ctx.globalAlpha=1;
+  }
+  /* shield flare on absorbed hits */
+  if(c.shieldFlare>0){
+    ctx.strokeStyle='rgba(61,242,255,'+(c.shieldFlare*0.9)+')';
+    ctx.lineWidth=6;
+    ctx.beginPath();ctx.arc(W/2,H*0.45,Math.min(W,H)*0.42,0,Math.PI*2);ctx.stroke();
+  }
+}
+function ckRenderInstruments(vpx,vpy){
+  const c=cockpit,th=cockpitTheme();
+  /* central targeting reticle */
+  ctx.strokeStyle=th.hud;ctx.globalAlpha=0.75;ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.arc(vpx,vpy,15,0,Math.PI*2);ctx.stroke();
+  for(const a of [0,Math.PI/2,Math.PI,Math.PI*1.5]){
+    ctx.beginPath();
+    ctx.moveTo(vpx+Math.cos(a)*15,vpy+Math.sin(a)*15);
+    ctx.lineTo(vpx+Math.cos(a)*23,vpy+Math.sin(a)*23);
+    ctx.stroke();
+  }
+  ctx.fillStyle=th.hud;ctx.fillRect(vpx-1,vpy-1,2,2);
+  /* horizon ladder / pitch lines */
+  ctx.globalAlpha=0.4;
+  for(let k=-2;k<=2;k++){
+    const ly=vpy+k*44+c.viewY*0.3;
+    const w2=k===0?120:70-Math.abs(k)*10;
+    ctx.beginPath();
+    ctx.moveTo(vpx-w2,ly);ctx.lineTo(vpx-26,ly);
+    ctx.moveTo(vpx+26,ly);ctx.lineTo(vpx+w2,ly);
+    ctx.stroke();
+    if(k!==0){
+      ctx.font='8px monospace';ctx.textAlign='left';
+      ctx.fillText((k*-5)+'°',vpx+w2+4,ly+3);
+    }
+  }
+  ctx.globalAlpha=1;
+  /* extraction readout */
+  const m=Math.max(0,Math.round(c.extract/10));
+  ctx.font='700 18px monospace';ctx.textAlign='center';
+  ctx.fillStyle='#7dff8a';
+  ctx.fillText('EXTRACT '+m+'m',W/2,H*0.085);
+  ctx.fillStyle='rgba(0,0,0,0.5)';ctx.fillRect(W/2-110,H*0.095,220,5);
+  ctx.fillStyle='#7dff8a';ctx.fillRect(W/2-110,H*0.095,220*(1-c.extract/c.extractMax),5);
+  /* shield + weapon heat panels */
+  const px2=W*0.075+170,py2=H*0.84;
+  ctx.font='10px monospace';ctx.textAlign='left';
+  ctx.fillStyle=th.hud;
+  ctx.fillText('SHIELD',px2,py2-6);
+  ctx.fillStyle='rgba(0,0,0,0.5)';ctx.fillRect(px2,py2,100,11);
+  ctx.fillStyle='#3df2ff';ctx.fillRect(px2,py2,100*c.shield/c.shieldMax,11);
+  const heatHot=c.overheat||c.heat>75;
+  ctx.fillStyle=heatHot&&Math.sin(c.t*10)>0?'#ff3b6b':th.hud;
+  ctx.fillText(c.overheat?'CANNON OVERHEAT':'CANNON HEAT',px2,py2+26);
+  ctx.fillStyle='rgba(0,0,0,0.5)';ctx.fillRect(px2,py2+32,100,11);
+  ctx.fillStyle=heatHot?'#ff3b6b':'#ffb13d';
+  ctx.fillRect(px2,py2+32,100*c.heat/100,11);
+  /* status labels strip */
+  const lock=c.target&&c.lockT>0.35;
+  ctx.font='9px monospace';ctx.textAlign='center';
+  ctx.fillStyle=th.hud;ctx.globalAlpha=0.8;
+  ctx.fillText('AUTO-CANNON '+(c.overheat?'⚠OVERHEAT':lock?'ENGAGED':'SEARCH')
+    +'   ·   REACTOR '+Math.round(c.boost)+'%'
+    +'   ·   NAV LOCKED'
+    +'   ·   SHIELD '+Math.round(c.shield/c.shieldMax*100)+'%',W/2,H*0.795);
+  ctx.globalAlpha=1;
+  /* missile lock + impact warnings */
+  if(c.warnLock>0&&Math.sin(c.t*12)>0){
+    ctx.font='700 26px monospace';ctx.textAlign='center';
+    ctx.fillStyle='#ff3b6b';
+    ctx.fillText('◢ MISSILE LOCK ◣',W/2,H*0.22);
+  }
+  if(c.impact>0&&Math.sin(c.t*14)>0){
+    ctx.font='700 18px monospace';ctx.textAlign='center';
+    ctx.fillStyle='#ffb13d';
+    ctx.fillText('IMPACT WARNING',W/2,H*0.26);
+  }
+  /* end banner */
+  if(c.ended){
+    ctx.fillStyle='rgba(3,5,14,0.55)';ctx.fillRect(0,H*0.36,W,H*0.18);
+    ctx.font='700 34px monospace';ctx.textAlign='center';
+    ctx.fillStyle=c.ended==='win'?'#7dff8a':'#ff3b6b';
+    ctx.fillText(c.ended==='win'?'EXTRACTION COMPLETE':'SHIP LOST',W/2,H*0.45);
+    ctx.font='12px monospace';ctx.fillStyle='#cfe0ff';
+    ctx.fillText(c.kills+' hostiles destroyed',W/2,H*0.49);
+  }
 }
 
 /* ---------- main loop ---------- */
@@ -5638,6 +6107,19 @@ if(HASH==='#2p5d'||HASH==='#isodemo'){
   },200);
 }
 if(HASH==='#data'){SAVE.settings.sound=false;openDataPanel();}
+if(HASH==='#cockpitrun'){
+  SAVE.settings.sound=false;
+  startCockpitRun((SAVE.garage&&SAVE.garage.chassis)||'skiff');
+  setInterval(()=>{if(cockpit)cockpitStep(1/60);},16);
+  setInterval(()=>{
+    if(!cockpit)return;
+    keys['a']=Math.sin(cockpit.t*0.9)<-0.25;
+    keys['d']=Math.sin(cockpit.t*0.9)>0.25;
+    keys['w']=Math.sin(cockpit.t*0.6)>0.3;
+    keys['s']=Math.sin(cockpit.t*0.6)<-0.3;
+    keys['shift']=Math.sin(cockpit.t*0.4)>0.35;
+  },150);
+}
 if(HASH==='#cockpit'||HASH==='#cockpitdamage'){
   SAVE.settings.sound=false;
   startCockpit(HASH==='#cockpitdamage');
@@ -5753,6 +6235,9 @@ window.__TEST={
   /* cockpit spike */
   startCockpit,exitCockpit,cockpitStep,cockpitRender,cockpitDamage,
   getCockpit:()=>cockpit,COCKPIT_THEMES,
+  /* cockpit combat */
+  startCockpitRun,finishCockpitRun,ckHitPlayer,ckAutoTarget,ckApplyHit,
+  ckProject,ckSpawnX,ckPickClass,CK_ENEMY_STATS,CK_ENEMY_IDS,
   startRun,update,render,updateHUD,
   spawnEnemy,spawnBoss,gainXP,buildChoices,applyChoice,pickCard,doReroll,
   endRun,togglePause,buyMeta,refreshShop,keys,
