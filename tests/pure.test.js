@@ -24,6 +24,7 @@ new Function(`${m[1]}
     genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
     ARCHETYPE_LOOKS, CITIZEN_KIT_IDS, archetypeLook,
     FACE_KIT_IDS, ACCESSORY_KIT_IDS, CYBER_KIT_IDS, KIT_GEAR, citizenGear,
+    AIRSHIP_CLASSES, AIRSHIP_CLASS_IDS, TRAFFIC_MIX, airTrafficCount, genAirTraffic, airShipPos, AIR_PAD,
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     driveStep, DRIVE3D,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
@@ -48,6 +49,7 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
   ARCHETYPE_LOOKS, CITIZEN_KIT_IDS, archetypeLook,
   FACE_KIT_IDS, ACCESSORY_KIT_IDS, CYBER_KIT_IDS, KIT_GEAR, citizenGear,
+  AIRSHIP_CLASSES, AIRSHIP_CLASS_IDS, TRAFFIC_MIX, airTrafficCount, genAirTraffic, airShipPos, AIR_PAD,
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   driveStep, DRIVE3D,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
@@ -673,6 +675,56 @@ t('district culture biases gear: forge crews carry tools, velvet does not', () =
   assert(forgeTools > velvetTools * 3, 'tool belts not biased to forgeworks');
   const gridCables = count('undergrid', 'katana') + count('undergrid', 'shoulder-rig');
   assert(gridCables > 30, 'undergrid should carry blades and rigs: ' + gridCables);
+});
+
+/* ---- ambient air traffic ---- */
+
+t('air traffic is deterministic per seed and district', () => {
+  const d = { id: 'market', vendorTier: 2, danger: 2 };
+  const a = genAirTraffic(1234, d, 12), b = genAirTraffic(1234, d, 12);
+  assert(JSON.stringify(a) === JSON.stringify(b), 'traffic not deterministic');
+  const c = genAirTraffic(1235, d, 12);
+  assert(JSON.stringify(a) !== JSON.stringify(c), 'different seeds must differ');
+  for (const ship of a) {
+    assert(AIRSHIP_CLASS_IDS.includes(ship.cls), 'unknown ship class ' + ship.cls);
+    assert(ship.alt >= 18 && ship.alt <= 48, 'altitude out of band: ' + ship.alt);
+    assert(Math.abs(ship.spd) > 0, 'ship with no speed');
+  }
+});
+
+t('district culture shapes the traffic mix', () => {
+  const countCls = (dId, cls) => {
+    let n = 0;
+    const ships = genAirTraffic(777, { id: dId }, 400);
+    for (const s of ships) if (s.cls === cls) n++;
+    return n;
+  };
+  assert(countCls('forgeworks', 'cargo') > 100, 'forgeworks skies need cargo haulers');
+  assert(countCls('stacks', 'luxury') + countCls('stacks', 'limo') > 180, 'stacks skies need luxury craft');
+  assert(countCls('undergrid', 'junker') > 90, 'undergrid skies need junkers');
+  assert(countCls('undergrid', 'luxury') === 0, 'no luxury shuttles over the undergrid');
+  assert(countCls('market', 'courierbike') > 80, 'market skies need courier bikes');
+});
+
+t('air ship paths stay bounded to the district apron forever', () => {
+  const rect = { x0: 1000, x1: 1980, y0: -575, y1: 575 };
+  const ships = genAirTraffic(42, { id: 'downtown' }, 16);
+  for (const ship of ships) {
+    for (let t = 0; t < 600; t += 7.3) {
+      const p = airShipPos(ship, rect, t);
+      assert(p.x >= rect.x0 - AIR_PAD - 1 && p.x <= rect.x1 + AIR_PAD + 1, 'x escaped: ' + p.x);
+      assert(p.y >= rect.y0 - AIR_PAD - 1 && p.y <= rect.y1 + AIR_PAD + 1, 'y escaped: ' + p.y);
+      assert(isFinite(p.dir), 'bad direction');
+    }
+  }
+});
+
+t('perf tiers shrink the traffic count monotonically', () => {
+  const d = { id: 'downtown', vendorTier: 2, danger: 3 };
+  const t0 = airTrafficCount(d, 0), t1 = airTrafficCount(d, 1), t2 = airTrafficCount(d, 2);
+  assert(t0 >= 8 && t0 <= 24, 'tier0 count out of spec: ' + t0);
+  assert(t0 > t1 && t1 > t2, 'tiers must reduce traffic: ' + [t0, t1, t2]);
+  assert(t2 >= 3, 'always keep a few ships airborne');
 });
 
 /* ---- 3D vehicle-relative driving model ---- */

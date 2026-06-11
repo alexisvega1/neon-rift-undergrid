@@ -1965,6 +1965,45 @@ t('3d street driving is vehicle-relative: W follows the nose, A/D steer', () => 
   d3.force = false; d3.spd = 0;
 });
 
+/* ---- ambient air traffic ---- */
+
+t('air traffic QA hashes are registered', () => {
+  for (const h of ['#airtraffic', '#3dairtraffic', '#penthouseairtraffic'])
+    assert(T.isQAHash(h), h + ' missing from QA_HASHES');
+});
+
+t('classic city renders ambient air traffic without errors', () => {
+  T.getSave().settings.visualMode = 'classic';
+  T.enterCity(2);
+  const ships = T.cityAirTraffic(T.getCity().districts[2]);
+  assert(ships.length >= 3, 'no ambient ships generated');
+  for (let i = 0; i < 10; i++) { T.cityUpdate(1 / 60); T.cityRender(); }
+  /* convoy path also renders */
+  for (let i = 0; i < 600 && !T.getAirConvoy(); i++) T.stepAirConvoy(0.5);
+  assert(T.getAirConvoy(), 'convoy never spawned');
+  T.cityRender();
+  while (T.getAirConvoy()) T.stepAirConvoy(0.5);
+});
+
+t('3d air traffic mode falls back to classic rendering in Node', () => {
+  const save = T.getSave();
+  const prev = save.settings.visualMode;
+  save.settings.visualMode = '3d';
+  T.enterCity(2);
+  assert(T.use3D() === false, '3d must stay off without WebGL');
+  T.cityRender(); /* classic path renders ships fine */
+  save.settings.visualMode = prev;
+});
+
+t('apartment district has skyline traffic data', () => {
+  T.enterCity(2);
+  T.getSave().cores = 99999;
+  if (!T.hasProperty('apartment')) T.buyProperty('apartment', 2);
+  const d = T.getCity().districts[T.getSave().properties.apartment.d];
+  const ships = T.genAirTraffic(T.getCity().seed, d, 12);
+  assert(ships.length === 12, 'no skyline traffic for the penthouse view');
+});
+
 t('rift entry from a 3d city starts a classic run', () => {
   const save = T.getSave();
   const prev = save.settings.visualMode;

@@ -1001,6 +1001,69 @@ function genDistrictCrowd(citySeed,d,n){
   for(let i=0;i<n;i++)out.push(genCitizen(base+i*977,d));
   return out;
 }
+/* ---- ambient air traffic (pure, deterministic per city seed + district) ----
+   Ships fly elevated lanes above the streets. Class mix follows district culture;
+   nothing here touches gameplay — it is a world-feel layer. */
+const AIRSHIP_CLASSES={
+  skiff:      {len:11,wid:5,  alt:[24,34],spd:[55,95],  body:'#2a3344',accent:'#3df2ff',trail:'#3df2ff',rare:false},
+  racer:      {len:12,wid:4,  alt:[22,30],spd:[140,210],body:'#33121c',accent:'#ff3b6b',trail:'#ff3b6b',rare:false},
+  luxury:     {len:14,wid:6,  alt:[30,42],spd:[45,75],  body:'#241f14',accent:'#e8c878',trail:'#ffe9b8',rare:false},
+  cargo:      {len:22,wid:9,  alt:[36,48],spd:[30,50],  body:'#2e2a22',accent:'#ffb347',trail:'#ffb347',rare:false},
+  interceptor:{len:13,wid:5,  alt:[26,38],spd:[110,170],body:'#10182a',accent:'#4d7dff',trail:'#ff3b3b',rare:false},
+  courierbike:{len:6, wid:2.4,alt:[18,26],spd:[120,180],body:'#1c2230',accent:'#aaff3d',trail:'#aaff3d',rare:false},
+  limo:       {len:18,wid:6,  alt:[32,44],spd:[40,65],  body:'#14161f',accent:'#aab4cc',trail:'#9fb3ff',rare:false},
+  junker:     {len:12,wid:7,  alt:[20,30],spd:[35,70],  body:'#23201a',accent:'#ff8c3a',trail:'#7a8699',rare:false},
+  exotic:     {len:13,wid:5,  alt:[34,46],spd:[160,240],body:'#1a0f24',accent:'#b96bff',trail:'#ff7ad9',rare:true},
+};
+const AIRSHIP_CLASS_IDS=Object.keys(AIRSHIP_CLASSES);
+const TRAFFIC_MIX={
+  market:    [['courierbike',30],['skiff',25],['racer',20],['cargo',10],['luxury',10],['exotic',5]],
+  stacks:    [['luxury',35],['limo',25],['skiff',20],['interceptor',10],['exotic',10]],
+  downtown:  [['limo',30],['luxury',20],['interceptor',20],['skiff',20],['cargo',10]],
+  forgeworks:[['cargo',40],['junker',25],['skiff',20],['courierbike',10],['interceptor',5]],
+  undergrid: [['junker',35],['interceptor',25],['courierbike',15],['skiff',15],['exotic',10]],
+  velvet:    [['luxury',30],['racer',25],['limo',20],['skiff',15],['exotic',10]],
+};
+function airTrafficCount(d,perfTier){
+  const base=10+((d&&d.vendorTier)||0)*4+((d&&d.danger)||1)*2;
+  const cap=clamp(base,8,24);
+  const mul=perfTier>=2?0.35:perfTier>=1?0.6:1;
+  return Math.max(3,Math.round(cap*mul));
+}
+function genAirTraffic(citySeed,d,count){
+  const rng=mulberry32(((citySeed^hashStr('air'+(d?d.id:'x')))>>>0)||1);
+  const mix=TRAFFIC_MIX[districtStyleId(d)]||TRAFFIC_MIX.downtown;
+  const out=[];
+  for(let i=0;i<count;i++){
+    const cls=pickWeighted(rng(),mix);
+    const C=AIRSHIP_CLASSES[cls];
+    out.push({
+      cls,
+      axis:rng()<0.5?'x':'y',
+      lane:0.08+rng()*0.84,
+      alt:C.alt[0]+rng()*(C.alt[1]-C.alt[0]),
+      spd:(C.spd[0]+rng()*(C.spd[1]-C.spd[0]))*(rng()<0.5?-1:1),
+      phase:rng(),
+      size:0.85+rng()*0.4,
+      blink:rng()*Math.PI*2,
+    });
+  }
+  return out;
+}
+const AIR_PAD=140;
+function airShipPos(ship,rect,t){
+  /* smooth looping path bounded to the rect plus AIR_PAD apron */
+  if(ship.axis==='x'){
+    const span=(rect.x1-rect.x0)+AIR_PAD*2;
+    const u=(((ship.phase*span+ship.spd*t)%span)+span)%span;
+    return {x:rect.x0-AIR_PAD+u,y:rect.y0+ship.lane*(rect.y1-rect.y0),alt:ship.alt,
+      dir:ship.spd>=0?0:Math.PI};
+  }
+  const span=(rect.y1-rect.y0)+AIR_PAD*2;
+  const u=(((ship.phase*span+ship.spd*t)%span)+span)%span;
+  return {x:rect.x0+ship.lane*(rect.x1-rect.x0),y:rect.y0-AIR_PAD+u,alt:ship.alt,
+    dir:ship.spd>=0?Math.PI/2:-Math.PI/2};
+}
 const VISITOR_HOMES=['market','stacks','forgeworks','undergrid','velvet'];
 const VISITOR_LINES={
   courier:'“Ran the Market loop in nine flat. Your couch is better than my squat.”',
@@ -1492,7 +1555,8 @@ function composeEnding(s){
 const QA_HASHES=['#demo','#demo2','#city','#citydlg','#characters','#citizens','#courier','#data','#cyber','#build',
   '#garage','#highlevel','#map','#metromap','#apartment','#apartmentinside','#apartmentt3','#race','#ship','#shipdemo',
   '#touch','#touchcity','#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d',
-  '#3dcity','#3dcockpit','#3dapartment','#3dactivity','#3dmetro','#3dperf'];
+  '#3dcity','#3dcockpit','#3dapartment','#3dactivity','#3dmetro','#3dperf',
+  '#airtraffic','#3dairtraffic','#penthouseairtraffic'];
 function isQAHash(h){return typeof h==='string'&&QA_HASHES.indexOf(h)>=0;}
 /* ---- cockpit combat math (pure) ----
    Coordinates: threats live in a normalized flight corridor — x,y in [-1,1]
@@ -4497,6 +4561,91 @@ function genCity(seed){
   return c;
 }
 function visibleDistricts(){return city?city.districts:[];}
+/* ---------- ambient air traffic glue (visual layer, no gameplay) ---------- */
+function districtAirRect(d){return {x0:d.x0,x1:d.x1,y0:d.cy-DH/2,y1:d.cy+DH/2};}
+function cityAirTraffic(d){
+  city.air=city.air||{};
+  if(!city.air[d.i])city.air[d.i]=genAirTraffic(city.seed,d,airTrafficCount(d,0));
+  return city.air[d.i];
+}
+let airConvoy=null,airConvoyTimer=40;
+function stepAirConvoy(dt){
+  if(!city)return;
+  if(airConvoy){
+    airConvoy.t+=dt;
+    if(airConvoy.t>airConvoy.dur)airConvoy=null;
+    return;
+  }
+  airConvoyTimer-=dt;
+  if(airConvoyTimer<=0){
+    const d=city.districts[cityPos.d];
+    const cls=(d&&(d.danger||1)>=3)?'interceptor':'limo';
+    airConvoy={cls,d:cityPos.d,t:0,dur:9,lane:0.25+Math.random()*0.5,count:3};
+    airConvoyTimer=40+Math.random()*35;
+    notify(cls==='interceptor'?'POLICE SWEEP OVERHEAD':'CORPORATE CONVOY PASSING');
+  }
+}
+function airConvoyShipPos(i){
+  const d=city.districts[airConvoy.d];
+  const t01=clamp((airConvoy.t-i*0.7)/(airConvoy.dur-1.6),0,1);
+  return {x:d.x0-AIR_PAD+t01*((d.x1-d.x0)+AIR_PAD*2),
+    y:d.cy-DH/2+airConvoy.lane*DH+i*14,alt:38,dir:0};
+}
+function drawAirShip2D(cls,x,y,alt,dir,size,blink){
+  const C=AIRSHIP_CLASSES[cls];
+  const s=size*(0.75+alt*0.006);
+  /* ground shadow anchors the ship over the street */
+  ctx.fillStyle='rgba(0,0,0,0.22)';
+  ctx.beginPath();ctx.ellipse(x,y,C.len*0.4*s,C.wid*0.4*s,dir,0,Math.PI*2);ctx.fill();
+  ctx.save();
+  ctx.translate(x,y-alt*0.55);
+  ctx.rotate(dir);
+  const bank=Math.sin(menuT*0.9+blink)*0.16; /* occasional banking */
+  ctx.transform(1,0,0,1+bank*0.4,0,0);
+  /* glow trail */
+  ctx.globalCompositeOperation='lighter';
+  ctx.strokeStyle=C.trail+'55';ctx.lineWidth=Math.max(1,C.wid*0.3*s);
+  ctx.beginPath();ctx.moveTo(-C.len*0.5*s,0);ctx.lineTo(-C.len*1.6*s,0);ctx.stroke();
+  ctx.globalCompositeOperation='source-over';
+  /* hull silhouette */
+  ctx.fillStyle=C.body;
+  ctx.beginPath();
+  ctx.moveTo(C.len*0.55*s,0);
+  ctx.lineTo(-C.len*0.45*s,C.wid*0.5*s);
+  ctx.lineTo(-C.len*0.3*s,0);
+  ctx.lineTo(-C.len*0.45*s,-C.wid*0.5*s);
+  ctx.closePath();ctx.fill();
+  ctx.strokeStyle=C.accent;ctx.lineWidth=1.1;ctx.stroke();
+  if(cls==='cargo'){ /* container spine */
+    ctx.fillStyle='#1c1812';ctx.fillRect(-C.len*0.3*s,-C.wid*0.28*s,C.len*0.5*s,C.wid*0.56*s);
+    ctx.strokeStyle=C.accent+'88';ctx.strokeRect(-C.len*0.3*s,-C.wid*0.28*s,C.len*0.5*s,C.wid*0.56*s);
+  }
+  /* nav lights */
+  const bl=Math.sin(menuT*6+blink)>0.35;
+  if(bl){
+    ctx.fillStyle=cls==='interceptor'
+      ?(Math.sin(menuT*12+blink)>0?'#ff3b3b':'#4d7dff')
+      :C.accent;
+    ctx.fillRect(C.len*0.38*s-1.2,-1.2,2.4,2.4);
+  }
+  ctx.restore();
+}
+function renderAirTraffic2D(camx,camy){
+  for(const d of visibleDistricts()){
+    if(d.x1<camx-AIR_PAD||d.x0>camx+W+AIR_PAD)continue;
+    const rect=districtAirRect(d);
+    if(rect.y1<camy-AIR_PAD||rect.y0>camy+H+AIR_PAD)continue;
+    for(const ship of cityAirTraffic(d)){
+      const p=airShipPos(ship,rect,menuT);
+      if(p.x<camx-70||p.x>camx+W+70||p.y<camy-90||p.y>camy+H+70)continue;
+      drawAirShip2D(ship.cls,p.x,p.y,p.alt,p.dir,ship.size,ship.blink);
+    }
+  }
+  if(airConvoy)for(let i=0;i<airConvoy.count;i++){
+    const p=airConvoyShipPos(i);
+    drawAirShip2D(airConvoy.cls,p.x,p.y,p.alt,p.dir,1.1,i*2.1);
+  }
+}
 function districtOrigin(dIdx){
   const d=districtByIndex(dIdx);
   return {x:d.x0==null?d.col*DW:d.x0,y:d.origin?d.origin.y:(d.row-LEGACY_DISTRICT_ROW)*DH};
@@ -4613,6 +4762,7 @@ function cityUpdate(dt){
       finishCityActivity(!!cityAct.done&&!cityAct.fail);
   }
   updateActivityHUD();
+  stepAirConvoy(dt);
   const sp=300;
   let mx=0,my=0;
   if(keys['w']||keys['arrowup'])my-=1;
@@ -5860,6 +6010,8 @@ function cityRender(){
     boostActive:boostState.active&&boostState.energy>0,
     boost:(boostState.active&&boostState.energy>0)?0.95:((keys['w']||keys['a']||keys['s']||keys['d']||touchInput.mx||touchInput.my)?0.7:0.15),
     player:{weapons:[{id:'blaster',lvl:1},{id:'rail',lvl:1}]}});
+  /* ambient air traffic above the streets (below UI, above the world) */
+  renderAirTraffic2D(camx,camy);
   ctx.restore();
   /* rain (screen space, derived from menuT so it never desyncs) */
   ctx.globalCompositeOperation='lighter';
@@ -7663,6 +7815,7 @@ function r3dBuildCity(){
   R3D.citySeedBuilt=city.seed;
   R3D.actKey='none';R3D.actGroup=null;
   r3dBuildCrowds(g);
+  r3dBuildAirTraffic(g);
   r3dBuildVehicle();
   r3dBuildRain();
   r3dApplyPerfTier();
@@ -7839,6 +7992,87 @@ function r3dBuildVehicle(){
   R3D.scene.add(g);
   r3dBuildTrailFX();
 }
+/* ---------- ambient air traffic (3D) ---------- */
+function r3dBuildAirShip(cls){
+  const T=R3D.T,C=AIRSHIP_CLASSES[cls],g=new T.Group();
+  const k=0.4,L=C.len*k,Wd=C.wid*k;
+  r3dBox(g,Wd,Wd*0.35,L,C.body,false,0,0,0); /* hull */
+  r3dBox(g,Wd*0.55,Wd*0.22,L*0.3,0x10131c,false,0,Wd*0.25,L*0.08); /* canopy */
+  r3dBox(g,Wd*0.9,0.07,0.18,C.accent,true,0,0.02,L*0.44); /* nose strip */
+  r3dBox(g,Wd*0.75,0.09,0.12,C.trail,true,0,0,-L*0.46); /* engine strip */
+  if(cls==='cargo'){
+    r3dBox(g,Wd*0.8,Wd*0.5,L*0.45,0x1c1812,false,0,Wd*0.35,-L*0.1);
+    r3dBox(g,Wd*0.82,0.06,L*0.46,C.accent,true,0,Wd*0.62,-L*0.1);
+  } else if(cls==='interceptor'){
+    r3dBox(g,0.1,0.1,0.1,'#ff3b3b',true,-Wd*0.4,Wd*0.4,0);
+    r3dBox(g,0.1,0.1,0.1,'#4d7dff',true,Wd*0.4,Wd*0.4,0);
+  } else if(cls==='junker'){
+    r3dBox(g,Wd*0.5,Wd*0.4,L*0.3,0x3a3228,false,Wd*0.45,Wd*0.1,-L*0.15); /* strapped-on pod */
+  } else if(cls==='limo'||cls==='luxury'){
+    r3dBox(g,Wd*1.02,0.05,L*0.8,C.accent,true,0,-Wd*0.18,0); /* underbody trim */
+  } else if(cls==='courierbike'){
+    g.children[0].scale.y=0.5; /* slim the hull */
+  }
+  const tr=new T.Sprite(new T.SpriteMaterial({map:r3dGlowTex(C.trail),transparent:true,opacity:0.45,depthWrite:false}));
+  tr.scale.set(1.8,0.9,1);tr.position.set(0,0,-L*0.75);
+  g.add(tr);
+  return g;
+}
+function r3dBuildAirTraffic(parent){
+  R3D.airShips=[];
+  for(const d of city.districts){
+    const ships=cityAirTraffic(d);
+    ships.forEach((ship,idx)=>{
+      const mesh=r3dBuildAirShip(ship.cls);
+      mesh.scale.setScalar(ship.size);
+      parent.add(mesh);
+      if(AIRSHIP_CLASSES[ship.cls].rare){ /* only rare exotics get a tiny label */
+        const lbl=r3dLabelSprite('EXOTIC CRAFT',AIRSHIP_CLASSES[ship.cls].accent);
+        lbl.scale.set(6,1,1);lbl.position.y=2;lbl.material.opacity=0.7;
+        mesh.add(lbl);
+      }
+      R3D.airShips.push({ship,d,mesh,idx});
+    });
+  }
+  R3D.convoyMeshes=null;
+}
+function r3dUpdateAirTraffic(){
+  if(!R3D.airShips)return;
+  const pd=city.districts[cityPos.d];
+  const tierMul=[1,0.6,0.35][R3D.perfTier||0]||0.35;
+  for(const a of R3D.airShips){
+    /* only animate traffic in the player's district neighborhood */
+    if(Math.abs(a.d.col-pd.col)>1||Math.abs(a.d.row-pd.row)>1){a.mesh.visible=false;continue;}
+    const allowed=Math.ceil(cityAirTraffic(a.d).length*tierMul);
+    if(a.idx>=allowed){a.mesh.visible=false;continue;}
+    a.mesh.visible=true;
+    const p=airShipPos(a.ship,districtAirRect(a.d),menuT);
+    a.mesh.position.set(p.x*S3,p.alt*0.55,p.y*S3);
+    a.mesh.rotation.y=Math.PI/2-p.dir;
+    a.mesh.rotation.z=Math.sin(menuT*0.8+a.ship.blink)*0.1; /* gentle banking */
+  }
+  /* convoy flyby */
+  if(airConvoy){
+    if(!R3D.convoyMeshes||R3D.convoyCls!==airConvoy.cls){
+      if(R3D.convoyMeshes)for(const m of R3D.convoyMeshes)R3D.scene.remove(m);
+      R3D.convoyMeshes=[];
+      R3D.convoyCls=airConvoy.cls;
+      for(let i=0;i<airConvoy.count;i++){
+        const m=r3dBuildAirShip(airConvoy.cls);
+        m.scale.setScalar(1.15);
+        R3D.scene.add(m);R3D.convoyMeshes.push(m);
+      }
+    }
+    R3D.convoyMeshes.forEach((m,i)=>{
+      const p=airConvoyShipPos(i);
+      m.visible=true;
+      m.position.set(p.x*S3,p.alt*0.55,p.y*S3);
+      m.rotation.y=Math.PI/2-p.dir;
+    });
+  } else if(R3D.convoyMeshes){
+    for(const m of R3D.convoyMeshes)m.visible=false;
+  }
+}
 /* boost trail sprites + speed-line streaks */
 function r3dBuildTrailFX(){
   const T=R3D.T;
@@ -7959,12 +8193,19 @@ function r3dBuildApartment(tier){
     g.add(tw);
   }
   /* animated traffic dots behind glass */
+  /* skyline air traffic past the glass wall: real ship classes, not light dashes */
   R3D.aptTraffic=[];
-  for(let i=0;i<10;i++){
-    const car=r3dBox(g,1.6,0.18,0.4,i%2?0xff4444:0xffffff,true,0,4+i*1.7,-40-i*6);
-    car.userData={spd:(4+(i%5)*2)*(i%2?-1:1)};
-    R3D.aptTraffic.push(car);
-  }
+  const aptD=city&&city.districts[SAVE.properties.apartment.d||0];
+  const aptShips=genAirTraffic((city&&city.seed)||1,aptD||null,12);
+  aptShips.forEach((ship,i)=>{
+    const m=r3dBuildAirShip(ship.cls);
+    m.scale.setScalar(0.5+ship.size*0.25);
+    m.rotation.y=ship.spd>=0?-Math.PI/2:Math.PI/2;
+    m.position.set(0,4+i*1.9,-38-i*6);
+    m.userData={spd:(4+(i%5)*2.2)*(ship.spd>=0?1:-1)};
+    g.add(m);
+    R3D.aptTraffic.push(m);
+  });
   /* sunken lounge: rug + leather sectional + table */
   r3dBox(g,26,0.1,17,0x7a2648,false,0,0.06,2);
   r3dBox(g,16,1.4,2.6,0x5a3a26,false,0,0.7,8.4);
@@ -8267,6 +8508,7 @@ function r3dFrame(dt){
   r3dSyncActivity();
   r3dUpdateActivity();
   r3dUpdateCrowds();
+  r3dUpdateAirTraffic();
   r3dUpdateRain(dt,px,pz);
   /* camera: cockpit, or spring-damped chase */
   const boostK=clamp(R3D.spd/650,0,1);
@@ -8566,6 +8808,31 @@ if(HASH==='#3dmetro'){
   for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
   setTimeout(()=>{toggleMetro();},600);
 }
+if(HASH==='#airtraffic'){
+  /* classic 2D city with ambient ships overhead; gentle pan to show the lanes */
+  SAVE.settings.sound=false;
+  enterCity(2);
+  for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
+  airConvoyTimer=3; /* trigger a flyby quickly for screenshots */
+  setInterval(()=>{if(state==='city'&&!cityPanel){keys['d']=Math.sin(menuT*0.3)>-0.7;keys['a']=!keys['d'];}},250);
+}
+if(HASH==='#3dairtraffic'){
+  SAVE.settings.sound=false;
+  SAVE.settings.visualMode='3d';
+  enterCity(2);
+  for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
+  airConvoyTimer=3;
+  setInterval(()=>{if(state==='city'&&!cityPanel){keys['w']=Math.sin(menuT*0.6)>-0.4;keys['d']=Math.sin(menuT*0.25)>0.3;}},250);
+}
+if(HASH==='#penthouseairtraffic'){
+  SAVE.settings.sound=false;
+  SAVE.settings.visualMode='3d';
+  enterCity(2);
+  SAVE.cores=Math.max(SAVE.cores,99999);
+  if(!SAVE.properties.apartment.owned)buyProperty('apartment',2);
+  SAVE.properties.apartment.level=3;
+  enterApartment();
+}
 if(HASH==='#3dperf'){
   SAVE.settings.sound=false;
   SAVE.settings.visualMode='3d';
@@ -8753,6 +9020,8 @@ window.__TEST={
   getBoostState:()=>boostState,resetBoost,tickBoost,wantBoost,use2p5dDemo,
   use3D,getR3D:()=>R3D,vehicleParams,toggle3DCamera,drawPortrait,npcPortraitCitizen,
   poiList,POI_COLORS,driveStep,DRIVE3D,getDrive3d:()=>drive3d,
+  AIRSHIP_CLASSES,AIRSHIP_CLASS_IDS,TRAFFIC_MIX,airTrafficCount,genAirTraffic,airShipPos,AIR_PAD,
+  cityAirTraffic,stepAirConvoy,getAirConvoy:()=>airConvoy,renderAirTraffic2D,
   stepBoostEnergy,boostSpeedMul,sanitizeVisualMode,damageVisualTier,chassisDamageAccent,
   BOOST_MAX,BOOST_DRAIN,BOOST_RECHARGE,BOOST_SPEED_MUL,
 };
