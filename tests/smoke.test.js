@@ -822,6 +822,51 @@ t('#metromap and #apartmentinside QA paths load without errors', () => {
   T.exitApartment();
 });
 
+t('district crowds render with their own subcultures', () => {
+  T.enterCity(0);
+  const city = T.getCity();
+  assert(city.crowds && city.crowds.length === city.districts.length, 'crowds missing');
+  for (let i = 0; i < city.districts.length; i++) {
+    const crowd = city.crowds[i];
+    assert(crowd.length >= 8, 'district ' + i + ' crowd too small');
+    const sid = T.districtStyleId(city.districts[i]);
+    for (const c of crowd) assert(c.styleId === sid, 'crowd member wearing wrong subculture');
+  }
+  const market = city.crowds[city.districts.findIndex(d => d.id === 'market')];
+  const grid = city.crowds[city.districts.findIndex(d => d.id === 'undergrid')];
+  assert(market[0].styleId !== grid[0].styleId, 'districts share a subculture');
+  T.cityRender(); // crowd pass must not throw
+  const p = T.citizenStreetPos(market[0], city.districts[0], 0, 1.5);
+  assert(typeof p.x === 'number' && typeof p.y === 'number');
+});
+
+t('apartment visitors hang out in the lounge and talk', () => {
+  T.enterCity(2);
+  const save = T.getSave();
+  save.cores = 99999;
+  if (!save.properties.apartment.owned) T.buyProperty('apartment', 2);
+  while (save.properties.apartment.level < 2) {
+    save.cores = 99999;
+    if (!T.upgradeProperty('apartment')) break;
+  }
+  T.enterApartment();
+  const visitors = T.apartmentVisitors(save.citySeed, T.apartmentTier());
+  assert(visitors.length >= 2, 'expected visitors at tier ' + T.apartmentTier());
+  T.renderApartment(); // visitor pass must not throw
+  const v = visitors[0];
+  T.getAptPlayer().x = v.x;
+  T.getAptPlayer().y = v.y;
+  T.updateApartment(1 / 60);
+  const near = T.getAptNear();
+  assert(near && near.id === 'visitor', 'visitor not interactable');
+  T.apartmentInteract(); // flavor line must not throw
+  T.exitApartment();
+});
+
+t('#citizens QA hash is registered and sandboxed', () => {
+  assert(T.isQAHash('#citizens'), '#citizens missing from QA_HASHES');
+});
+
 t('metro map opens and fast travel respects discovery', () => {
   T.enterCity(2);
   T.toggleMetro();
@@ -847,8 +892,12 @@ t('property purchase and upgrade persist with benefits', () => {
   if (!save.properties.apartment.owned) assert(T.buyProperty('apartment', 2), 'apartment buy failed');
   assert(save.properties.apartment.owned && save.properties.apartment.level >= 1);
   const cap0 = T.inventoryCapacity();
-  if (save.properties.apartment.level < 2) assert(T.upgradeProperty('apartment'), 'upgrade failed');
-  assert(T.inventoryCapacity() > cap0, 'apartment stash did not expand');
+  if (save.properties.apartment.level < 2) {
+    assert(T.upgradeProperty('apartment'), 'upgrade failed');
+    assert(T.inventoryCapacity() > cap0, 'apartment stash did not expand');
+  } else {
+    assert(T.apartmentStashSlots(save.properties) > T.apartmentStashSlots(null), 'stash slots not scaling');
+  }
   save.properties.workshop = { owned: true, level: 2, d: 2 };
   const cost = T.upgradeCost({ name: 'Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10 }, price: 120, lvl: 1 });
   assert(T.propertyWorkshopDiscount(save.properties) === 0.1, 'workshop discount bad');
@@ -899,9 +948,12 @@ t('journal territory counts cover all 20 districts', () => {
 });
 
 t('RPG state persists through localStorage round-trip', () => {
+  T.persist();
   const raw = JSON.parse(store.get('neonrift_save_v1'));
   assert(raw.v === T.SAVE_VERSION, 'save not at current version');
-  assert(raw.rep.kessler === 20, 'rep not persisted');
+  // Compare against live state: world events may legitimately shift rep between tests.
+  assert(raw.rep.kessler === T.getSave().rep.kessler, 'rep not persisted');
+  assert(raw.rep.kessler >= 20, 'k1 quest rep missing from save');
   assert(raw.quests.done.includes('k1'), 'quest completion not persisted');
   assert(typeof raw.citySeed === 'number' && raw.citySeed > 0, 'citySeed missing');
 });

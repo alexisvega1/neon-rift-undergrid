@@ -798,6 +798,118 @@ function metroNodeAt(px,py){
   const row=clamp(Math.round((py-48)/78),0,DISTRICT_ROWS-1);
   return clamp(row*DISTRICT_COLS+col,0,DISTRICT_COUNT-1);
 }
+/* ---- district subcultures: every district family has its own look + population mix ---- */
+const CITIZEN_STYLES={
+  market:{label:'Neon Market street culture',
+    hair:['#ff4fd8','#3df2ff','#aaff3d','#ff7ad9'],hairStyles:['spiked','asymmetrical','twin-tail','shaved-side'],
+    primary:['#1a1024','#241430','#101018'],accent:['#ff4fd8','#3df2ff','#aaff3d'],
+    glow:'#ff4fd8',chrome:0.8,
+    mix:[['courier',40],['vendor',25],['racer',15],['hacker',10],['tourist',10]]},
+  stacks:{label:'Stacks luxury minimalism',
+    hair:['#f5f1e6','#ffffff','#ffe8b0'],hairStyles:['sleek','bob','braided'],
+    primary:['#e8e4da','#d8d4cc','#f2efe8'],accent:['#ffd700','#c0c0c0','#ffffff'],
+    glow:'#ffe9b8',chrome:0.1,
+    mix:[['heir',30],['influencer',25],['broker',25],['student',20]]},
+  downtown:{label:'Downtown executive futurism',
+    hair:['#15151f','#c0c8d8','#1a2a6b'],hairStyles:['slick','cropped','tied'],
+    primary:['#14161f','#1c1f2b','#0e1016'],accent:['#aab4cc','#3df2ff','#8090b0'],
+    glow:'#9fb3ff',chrome:0.25,
+    mix:[['agent',30],['trader',30],['lawyer',20],['security',20]]},
+  forgeworks:{label:'Forgeworks industrial crews',
+    hair:['#ff8c3a','#c87533','#f5f1e6'],hairStyles:['tied-back','buzz','bandana'],
+    primary:['#3a3228','#2e2a22','#46382a'],accent:['#ffb347','#7a8699','#ff8c3a'],
+    glow:'#ffb347',chrome:0.9,
+    mix:[['engineer',45],['mechanic',20],['laborer',15],['security',10],['trader',10]]},
+  undergrid:{label:'Undergrid goth punk',
+    hair:['#39ff6a','#b14fff','#f5f1e6'],hairStyles:['mohawk','asymmetrical','long-ragged'],
+    primary:['#121212','#1a1020','#0c0c14'],accent:['#3df2ff','#ff3b6b','#39ff6a'],
+    glow:'#39ff6a',chrome:1,
+    mix:[['hacker',30],['smuggler',25],['fixer',25],['merc',20]]},
+  velvet:{label:'Velvet Garden nightlife elegance',
+    hair:['#f7c4b2','#f5f1e6','#d8d8e8'],hairStyles:['waved','updo','long-sleek'],
+    primary:['#2a1428','#301a2e','#1e1020'],accent:['#ff9ecb','#e8c878','#d8d8e8'],
+    glow:'#ff9ecb',chrome:0.35,
+    mix:[['entertainer',35],['socialite',25],['celebrity',15],['tourist',15],['security',10]]},
+};
+const CITIZEN_STYLE_IDS=Object.keys(CITIZEN_STYLES);
+function districtStyleId(d){
+  if(!d)return 'downtown';
+  if(CITIZEN_STYLES[d.id])return d.id;
+  /* procedural districts adopt the subculture matching their stats */
+  if((d.danger||0)>=4)return 'undergrid';
+  if((d.vendorTier||0)>=2)return (d.danger||0)<=2?'velvet':'market';
+  if((d.danger||0)<=1)return 'stacks';
+  const h=d.hue||0;
+  return h>=20&&h<90?'forgeworks':'downtown';
+}
+function pickWeighted(r,mix){
+  let total=0;for(const m of mix)total+=m[1];
+  let roll=clamp(r,0,0.999999)*total;
+  for(const m of mix){roll-=m[1];if(roll<0)return m[0];}
+  return mix[mix.length-1][0];
+}
+function genCitizen(seed,d){
+  const styleId=districtStyleId(d);
+  const style=CITIZEN_STYLES[styleId];
+  const rng=mulberry32((seed>>>0)||1);
+  return {
+    district:d?d.id:'downtown',styleId,
+    archetype:pickWeighted(rng(),style.mix),
+    gender:rng()<0.55?'female':'male',
+    age:19+Math.floor(rng()*30),
+    hair:{color:style.hair[Math.floor(rng()*style.hair.length)],
+      style:style.hairStyles[Math.floor(rng()*style.hairStyles.length)]},
+    fashion:{primary:style.primary[Math.floor(rng()*style.primary.length)],
+      accent:style.accent[Math.floor(rng()*style.accent.length)]},
+    cyber:rng()<style.chrome,
+    glow:style.glow,
+    personality:{aggression:Math.round(rng()*100)/100,trust:Math.round(rng()*100)/100,
+      charisma:Math.round(rng()*100)/100},
+    phase:rng()*Math.PI*2,lane:rng(),walk:0.5+rng()*0.8,
+  };
+}
+function genDistrictCrowd(citySeed,d,n){
+  const out=[];
+  const base=((citySeed^hashStr('crowd'+(d?d.id:'x')))>>>0)||1;
+  for(let i=0;i<n;i++)out.push(genCitizen(base+i*977,d));
+  return out;
+}
+const VISITOR_HOMES=['market','stacks','forgeworks','undergrid','velvet'];
+const VISITOR_LINES={
+  courier:'“Ran the Market loop in nine flat. Your couch is better than my squat.”',
+  racer:'“Heard you fly. We should run the Neon Market circuit sometime.”',
+  vendor:'“Brought you something off the back shelf. Don\u2019t ask the provenance.”',
+  hacker:'“Your apartment firewall was cute. I patched it. You\u2019re welcome.”',
+  heir:'“Quaint place. The Stacks would charge triple for this view.”',
+  influencer:'“This interior is so retro-futurist. Can I stream from here?”',
+  broker:'“I hear things, pilot. Stay on the Aurora\u2019s good side this cycle.”',
+  student:'“The Stacks library has nothing on your trophy wall.”',
+  engineer:'“Your hull plating hums a half-tone flat. I can fix that.”',
+  mechanic:'“Smells like clean coolant in here. Respect.”',
+  laborer:'“Forge shift ends, neon starts. Good place to land.”',
+  fixer:'“No jobs tonight. Just checking my favorite asset is alive.”',
+  smuggler:'“If anyone asks, I was never here. Nice sofa though.”',
+  merc:'“Quiet rooms make me nervous. Good kind of nervous.”',
+  entertainer:'“Velvet Garden misses you. The stage lights ask about your ship.”',
+  socialite:'“Darling, this lounge needs a chandelier. I know a guy.”',
+  celebrity:'“Don\u2019t tell the feeds I\u2019m here. This is the only calm room in the city.”',
+  agent:'“Downtown keeps files on pilots like you. Yours reads well.”',
+  trader:'“Cores are up, scrap is down. Buy prisms, thank me later.”',
+  lawyer:'“Sign nothing in the Undergrid without me reading it first.”',
+  security:'“Perimeter\u2019s clean. Habit. Sorry.”',
+  tourist:'“I can\u2019t believe people actually live above the rift lines!”',
+};
+function apartmentVisitors(citySeed,tier){
+  const n=clamp(Math.floor(tier)||0,0,3);
+  const seats=[{x:300,y:368},{x:488,y:368},{x:400,y:262}];
+  const out=[];
+  for(let i=0;i<n;i++){
+    const home=VISITOR_HOMES[(((citySeed>>>0)+i*7)%VISITOR_HOMES.length+VISITOR_HOMES.length)%VISITOR_HOMES.length];
+    const c=genCitizen(((citySeed^hashStr('visitor'+i))>>>0)||1,{id:home});
+    out.push({citizen:c,x:seats[i].x,y:seats[i].y});
+  }
+  return out;
+}
 function buildRaceCheckpoints(seed,dIdx,n){
   const rng=mulberry32(seed||1),origin=activitySpotPos(seed,dIdx),pts=[];
   for(let i=0;i<n;i++){
@@ -1201,7 +1313,7 @@ function composeEnding(s){
    screenshots and bots, so any QA session must be a sandbox that can never
    write to a real campaign. Every demo hash MUST be listed here — a smoke
    test extracts hash literals from the source and fails if one is missing. */
-const QA_HASHES=['#demo','#demo2','#city','#citydlg','#courier','#data','#cyber','#build',
+const QA_HASHES=['#demo','#demo2','#city','#citydlg','#citizens','#courier','#data','#cyber','#build',
   '#garage','#highlevel','#map','#metromap','#apartment','#apartmentinside','#race','#ship','#shipdemo',
   '#touch','#touchcity','#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d'];
 function isQAHash(h){return typeof h==='string'&&QA_HASHES.indexOf(h)>=0;}
@@ -4198,6 +4310,7 @@ function genCity(seed){
   c.activities=[];
   for(let i=0;i<DISTRICT_COUNT;i++)
     c.activities.push({d:i,type:activityTypeForDistrict(seed,i)});
+  c.crowds=c.districts.map(d=>genDistrictCrowd(seed,d,8+(d.danger||0)+((d.vendorTier||0)*2)));
   return c;
 }
 function visibleDistricts(){return city?city.districts:[];}
@@ -4559,6 +4672,14 @@ function updateApartment(dt){
     const d2=dist2(aptPlayer.x,aptPlayer.y,z.x,z.y);
     if(d2<(z.r*z.r)&&d2<bd){bd=d2;aptNear=z;}
   }
+  for(const v of apartmentVisitors(SAVE.citySeed,tier)){
+    const d2=dist2(aptPlayer.x,aptPlayer.y,v.x,v.y);
+    if(d2<40*40&&d2<bd){
+      bd=d2;
+      aptNear={id:'visitor',x:v.x,y:v.y,r:40,visitor:v,
+        label:'Talk — '+v.citizen.archetype+' from '+CITIZEN_STYLES[v.citizen.styleId].label.split(' ')[0].toUpperCase()};
+    }
+  }
   const hint=$('interactHint');
   if(aptNear){
     hint.style.display='block';
@@ -4584,6 +4705,46 @@ function apartmentInteract(){
   }
   if(aptNear.id==='lounge'){notify('Sunken lounge — tier '+apartmentTier()+' comfort');return;}
   if(aptNear.id==='view'){notify('Panoramic Undergrid view — neon rain on glass');return;}
+  if(aptNear.id==='visitor'&&aptNear.visitor){
+    const c=aptNear.visitor.citizen;
+    notify(c.archetype.toUpperCase()+' ('+c.district+'): '+(VISITOR_LINES[c.archetype]||'“Good to see you, pilot.”'));
+    SFX.click();return;
+  }
+}
+function citizenStreetPos(c,d,i,t){
+  /* stateless wander: pedestrians drift along the sidewalks beside the row road */
+  const rowY=(d.row-LEGACY_DISTRICT_ROW)*DH;
+  const side=c.lane<0.5?-1:1;
+  const baseX=d.x0+90+((i*167)%(DW-180));
+  return {x:baseX+Math.sin(t*c.walk+c.phase)*55,
+    y:rowY+side*(86+c.lane*46)+Math.sin(t*1.7+c.phase*2)*4};
+}
+function drawCitizen(x,y,c,t){
+  const bob=Math.sin(t*3*c.walk+c.phase)*1.5;
+  ctx.globalCompositeOperation='lighter';
+  drawGlow(x,y+8,12,c.glow,0.22);
+  ctx.globalCompositeOperation='source-over';
+  /* body */
+  ctx.fillStyle=c.fashion.primary;ctx.strokeStyle=c.fashion.accent;ctx.lineWidth=1;
+  ctx.beginPath();ctx.ellipse(x,y+bob,4.5,8,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+  /* accent trim */
+  ctx.strokeStyle=c.fashion.accent;ctx.lineWidth=1.2;
+  ctx.beginPath();ctx.moveTo(x-4,y+2+bob);ctx.lineTo(x+4,y+2+bob);ctx.stroke();
+  /* chrome arm */
+  if(c.cyber){
+    ctx.strokeStyle='#9aa6b2';ctx.lineWidth=1.6;
+    ctx.beginPath();ctx.moveTo(x+4,y-3+bob);ctx.lineTo(x+8,y+4+bob);ctx.stroke();
+  }
+  /* head + hair */
+  ctx.fillStyle='#d8b89a';
+  ctx.beginPath();ctx.arc(x,y-11+bob,3.6,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=c.hair.color;
+  ctx.beginPath();ctx.arc(x,y-12.4+bob,3.6,Math.PI,Math.PI*2);ctx.fill();
+  if(c.hair.style==='mohawk'||c.hair.style==='spiked')
+    ctx.fillRect(x-1,y-18+bob,2,5);
+  else if(c.hair.style==='twin-tail'||c.hair.style==='long-sleek'||c.hair.style==='long-ragged'){
+    ctx.fillRect(x-5,y-12+bob,1.6,7);ctx.fillRect(x+3.4,y-12+bob,1.6,7);
+  }
 }
 function drawApartmentBuilding(x,y,tier){
   const w=118+tier*8,h=52+tier*4,roof=18+tier*3;
@@ -4661,6 +4822,12 @@ function renderApartment(){
     ctx.fillText('⌂ RIFTS '+ (SAVE.stats.wins||0),90,150);
     ctx.fillText('◎ RACES '+(SAVE.cityStats.race||0),90,168);
     ctx.fillText('◈ SORTIES '+(SAVE.cityStats.cockpit||0),90,186);
+  }
+  /* visitors — friends from other districts hanging out in the lounge */
+  for(const v of apartmentVisitors(SAVE.citySeed,tier)){
+    drawCitizen(v.x,v.y,v.citizen,menuT);
+    ctx.font='9px monospace';ctx.textAlign='center';ctx.fillStyle='#8fa6d9';
+    ctx.fillText(v.citizen.archetype+' · '+v.citizen.district,v.x,v.y+22);
   }
   /* player avatar dot */
   ctx.fillStyle='#3df2ff';
@@ -4901,6 +5068,16 @@ function cityRender(){
     ctx.font='10px monospace';ctx.textAlign='center';
     ctx.fillStyle='#8fd6ff';
     ctx.fillText('RIFT GATE',g.x,g.y+62);
+  }
+  /* district crowds — each subculture dresses its own streets */
+  if(city.crowds)for(const d of city.districts){
+    if(d.x1<camx-60||d.x0>camx+W+60)continue;
+    const crowd=city.crowds[d.i]||[];
+    for(let i=0;i<crowd.length;i++){
+      const c=crowd[i],p=citizenStreetPos(c,d,i,menuT);
+      if(p.x<camx-30||p.x>camx+W+30||p.y<camy-30||p.y>camy+H+30)continue;
+      drawCitizen(p.x,p.y,c,menuT);
+    }
   }
   /* npcs */
   for(const n of city.npcs){
@@ -6554,7 +6731,14 @@ if(HASH==='#apartmentinside'){
   SAVE.settings.sound=false;enterCity(2);
   SAVE.cores=Math.max(SAVE.cores,5000);
   if(!SAVE.properties.apartment.owned)buyProperty('apartment',2);
+  while(SAVE.properties.apartment.level<3&&upgradeProperty('apartment'))SAVE.cores=Math.max(SAVE.cores,99999);
   enterApartment();
+}
+if(HASH==='#citizens'){
+  SAVE.settings.sound=false;enterCity(0);
+  for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
+  /* slow pan along the Neon Market row so the crowd subcultures are visible */
+  setInterval(()=>{menuT+=1/60;if(state==='city'){keys['d']=true;keys['shift']=Math.sin(menuT*0.4)>0.4;}},16);
 }
 if(HASH==='#workshop'){
   SAVE.settings.sound=false;enterCity(2);
@@ -6695,7 +6879,9 @@ window.__TEST={
 	  propertyWorldPos,metroNodePos,metroNodeAt,ownedPropertyPos,drawMetroMap,renderMetroDetail,
 	  getCityMode:()=>cityMode,setCityMode:m=>{cityMode=m;},enterApartment,exitApartment,
 	  updateApartment,renderApartment,apartmentTier,apartmentZones,drawApartmentBuilding,
-	  getAptPlayer:()=>aptPlayer,apartmentInteract,
+	  getAptPlayer:()=>aptPlayer,apartmentInteract,getAptNear:()=>aptNear,
+	  CITIZEN_STYLES,CITIZEN_STYLE_IDS,districtStyleId,pickWeighted,genCitizen,
+	  genDistrictCrowd,apartmentVisitors,citizenStreetPos,drawCitizen,VISITOR_LINES,
 	  createActivity,stepActivity,activityReward,activitySpotPos,activityTypeForDistrict,
 	  rerollAffix,rerollAffixCost,workshopTierCost,simulateDraftChoices,
 	  FACTION_STANDINGS,factionStanding,factionStandingIdx,factionPriceMul,patrolRiskMul,

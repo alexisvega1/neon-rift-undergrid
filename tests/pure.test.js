@@ -20,6 +20,8 @@ new Function(`${m[1]}
     rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
     activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS,
     propertyWorldPos, metroNodePos, metroNodeAt,
+    CITIZEN_STYLES, CITIZEN_STYLE_IDS, districtStyleId, pickWeighted, genCitizen,
+    genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
@@ -39,6 +41,8 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
   activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS,
   propertyWorldPos, metroNodePos, metroNodeAt,
+  CITIZEN_STYLES, CITIZEN_STYLE_IDS, districtStyleId, pickWeighted, genCitizen,
+  genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
@@ -545,6 +549,53 @@ t('propertyWorldPos is deterministic and inside the district bounds', () => {
 t('metroNodeAt maps canvas clicks to district indices', () => {
   const n = metroNodeAt(metroNodePos(2, 1).x, metroNodePos(2, 1).y);
   assert(n === 2 + 1 * DISTRICT_COLS, 'node index wrong: ' + n);
+});
+t('pickWeighted honors population mix boundaries', () => {
+  const mix = [['a', 40], ['b', 35], ['c', 25]];
+  assert(pickWeighted(0, mix) === 'a');
+  assert(pickWeighted(0.399, mix) === 'a');
+  assert(pickWeighted(0.401, mix) === 'b');
+  assert(pickWeighted(0.749, mix) === 'b');
+  assert(pickWeighted(0.751, mix) === 'c');
+  assert(pickWeighted(1, mix) === 'c');
+});
+t('genCitizen is deterministic and stays inside its district schema', () => {
+  const d = { id: 'undergrid' };
+  const a = genCitizen(1234, d), b = genCitizen(1234, d);
+  assert(JSON.stringify(a) === JSON.stringify(b), 'not deterministic');
+  const style = CITIZEN_STYLES.undergrid;
+  assert(style.hair.includes(a.hair.color), 'hair off-palette');
+  assert(style.mix.some(m => m[0] === a.archetype), 'archetype not in district mix');
+  assert(style.primary.includes(a.fashion.primary) && style.accent.includes(a.fashion.accent), 'fashion off-palette');
+  const p = a.personality;
+  assert(p.aggression >= 0 && p.aggression <= 1 && p.trust >= 0 && p.trust <= 1 && p.charisma >= 0 && p.charisma <= 1);
+});
+t('every district resolves to a valid subculture style', () => {
+  const roster = genDistricts(42);
+  for (const d of roster) {
+    const sid = districtStyleId(d);
+    assert(CITIZEN_STYLE_IDS.includes(sid), d.id + ' -> bad style ' + sid);
+    if (CITIZEN_STYLES[d.id]) assert(sid === d.id, 'authored district lost its own subculture');
+  }
+});
+t('district crowds follow their population mix', () => {
+  const crowd = genDistrictCrowd(42, { id: 'market' }, 60);
+  assert(crowd.length === 60);
+  const counts = {};
+  for (const c of crowd) counts[c.archetype] = (counts[c.archetype] || 0) + 1;
+  assert((counts.courier || 0) > (counts.tourist || 0), 'couriers should dominate Neon Market');
+  for (const c of crowd) assert(c.styleId === 'market');
+});
+t('apartment visitors scale with tier and come from real subcultures', () => {
+  assert(apartmentVisitors(42, 0).length === 0);
+  assert(apartmentVisitors(42, 1).length === 1);
+  assert(apartmentVisitors(42, 3).length === 3);
+  const a = apartmentVisitors(42, 3), b = apartmentVisitors(42, 3);
+  assert(JSON.stringify(a) === JSON.stringify(b), 'visitors not deterministic');
+  for (const v of a) {
+    assert(CITIZEN_STYLE_IDS.includes(v.citizen.styleId), 'bad visitor style');
+    assert(VISITOR_LINES[v.citizen.archetype], 'visitor archetype has no flavor line: ' + v.citizen.archetype);
+  }
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);

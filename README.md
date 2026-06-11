@@ -107,6 +107,17 @@ circular station nodes, faction rings, event glyphs, and property icons (⌂). C
 discovered station to travel; the side panel shows faction standing, activities, owned
 property, and travel cost.
 
+### District subcultures
+Every district has its own **street population**, generated procedurally from a
+subculture schema: **Neon Market** (pink/cyan/lime hair, chrome arms, couriers and
+racers), **The Stacks** (platinum minimalism, heirs and brokers), **Downtown Core**
+(executive futurism, agents and traders), **Forgeworks** (copper-haired mechanic
+crews), **The Undergrid** (goth punk hackers and fixers), and **Velvet Garden**
+(rose-gold nightlife elegance). Procedural districts adopt the subculture that matches
+their danger and wealth stats. Each crowd follows its district's **population mix**
+(e.g. Neon Market is 40% couriers, 25% vendors, 15% racers), so different people
+naturally appear in different places. Crowds are deterministic from the city seed.
+
 ### Your apartment in the city
 Purchased **apartments** spawn as a distinct **mid-century modern + futurist building**
 in their district (warm wood, cantilever roof, glass balcony, neon trim, landing pad).
@@ -114,6 +125,12 @@ Drive up and press **E** to enter — walk inside with **WASD**, interact with s
 save terminal, garage ship display, rest station, and trophy wall. Tier upgrades expand
 the interior (lounge at tier 2, penthouse glass wall at tier 3+). Exit through the door
 to return to the street.
+
+Upgraded apartments attract **visitors from other districts** — one per tier, up to
+three: a courier from Neon Market, a broker from The Stacks, a mechanic from
+Forgeworks, a fixer from the Undergrid. Walk up and press **E** to talk; each
+archetype has its own flavor line, making the apartment the hub where the city's
+subcultures intersect.
 
 ### Property and faction standing
 Buy and upgrade **properties** from the Metro Map — apartment (extra stash + save
@@ -168,8 +185,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 60 tests: migrations, property placement, metro nodes, boost math, cockpit combat math
-node tests/smoke.test.js   # 125 tests: transit metro map, apartment interior, activity movement, full RPG loop
+node tests/pure.test.js    # 65 tests: migrations, citizen generation, property placement, metro nodes, boost math, cockpit combat math
+node tests/smoke.test.js   # 128 tests: district crowds, apartment visitors, transit metro map, activity movement, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -179,7 +196,8 @@ equips gear, verifies district modifiers, and checks persistence.
 
 QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#demo2` auto-plays a two-pilot squad dive, `#city` wanders the grid,
-`#citydlg` opens a quest dialogue, `#map` / `#metromap` open the transit-style Metro Map with all districts revealed,
+`#citydlg` opens a quest dialogue, `#citizens` auto-drives along the Neon Market row to showcase district crowds,
+`#map` / `#metromap` open the transit-style Metro Map with all districts revealed,
 `#apartment` starts near your owned apartment building,
 `#apartmentinside` opens the walkable interior scene,
 `#2p5d` / `#isodemo` preview the isolated **2.5D cyberpunk city** rendering prototype (isometric skew, fake-height buildings, depth-sorted entities, neon signs, long shadows, parallax skyline),
