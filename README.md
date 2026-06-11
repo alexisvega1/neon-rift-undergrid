@@ -96,7 +96,13 @@ upgrade equipped gear using salvage materials (scrap, circuits, prisms).
 ### City life
 Between dives the grid stays alive with seeded street activities — checkpoint
 races, courier runs, faction drops, black-market fencing, back-alley chases, and
-terminal hacks. Press **M** for the **Metro Map**: a 20-district overview showing
+terminal hacks. **Activities are overlays, not modal panels**: once a race or
+courier run starts, **WASD and Shift boost keep working** while objective text
+shows in the top **activity HUD** (ring/place/timer for races, destination for
+couriers). Only real modal UI — dialogue, shop, metro map, inventory, journal,
+garage, workshop — blocks movement.
+
+Press **M** for the **Metro Map**: a 20-district overview showing
 faction control, events, rift gates, races, and owned property, with fast travel
 to discovered districts only.
 
@@ -154,7 +160,7 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 
 ```sh
 node tests/pure.test.js    # 58 tests: migrations, boost math, faction tiers, property math, metro, economy, QA sandbox, cockpit combat math
-node tests/smoke.test.js   # 107 tests: boost movement, 2.5D demo, metro travel, property purchase, full RPG loop, save isolation, cockpit POV + combat
+node tests/smoke.test.js   # 117 tests: city activity movement, race/courier AI, boost during activities, metro/modal blocking, full RPG loop
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -167,7 +173,9 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#2p5d` / `#isodemo` preview the isolated **2.5D cyberpunk city** rendering prototype (isometric skew, fake-height buildings, depth-sorted entities, neon signs, long shadows, parallax skyline),
 `#ship` showcases chassis variants in a dive,
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
-`#race` auto-starts a street race, `#highlevel` opens a level-1420 draft screen,
+`#race` auto-starts a street race with AI rivals and auto-drive,
+`#courier` auto-starts a courier run and navigates toward the drop,
+`#highlevel` opens a level-1420 draft screen,
 `#cockpit` / `#cockpitdamage` open the isolated **cockpit POV prototype** (see below),
 and `#touchcity` shows the mobile touch HUD over the city.
 

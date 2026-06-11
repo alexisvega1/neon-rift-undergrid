@@ -558,6 +558,170 @@ t('city activity completes and persists stats', () => {
   assert(act.done, 'race simulation failed');
 });
 
+t('race active: holding W/D changes cityPos', () => {
+  T.enterCity(2);
+  const spot = (T.getCity().activities || []).find(a => a.type === 'race') || { d: 2, type: 'race' };
+  T.startCityActivity(spot);
+  assert(T.getCityAct(), 'race did not start');
+  const x0 = T.cityPos.x, y0 = T.cityPos.y;
+  T.keys['d'] = true;
+  cstep(12);
+  T.keys['d'] = false;
+  assert(T.cityPos.x !== x0 || T.cityPos.y !== y0, 'cityPos frozen during race');
+  if (T.getCityAct()) T.finishCityActivity(false);
+});
+
+t('courier active: holding W/D changes cityPos', () => {
+  T.enterCity(2);
+  const spot = (T.getCity().activities || []).find(a => a.type === 'courier') || { d: 2, type: 'courier' };
+  T.startCityActivity(spot);
+  assert(T.getCityAct(), 'courier did not start');
+  const x0 = T.cityPos.x, y0 = T.cityPos.y;
+  T.keys['w'] = true;
+  T.keys['d'] = true;
+  cstep(12);
+  T.keys['w'] = false;
+  T.keys['d'] = false;
+  assert(T.cityPos.x !== x0 || T.cityPos.y !== y0, 'cityPos frozen during courier');
+  if (T.getCityAct()) T.finishCityActivity(false);
+});
+
+t('boost increases movement distance during race', () => {
+  T.enterCity(2);
+  T.resetBoost(100);
+  const spot = (T.getCity().activities || []).find(a => a.type === 'race') || { d: 2, type: 'race' };
+  T.startCityActivity(spot);
+  const x0 = T.cityPos.x, y0 = T.cityPos.y;
+  T.keys['d'] = true;
+  T.keys['shift'] = false;
+  cstep(10);
+  const dNorm = Math.hypot(T.cityPos.x - x0, T.cityPos.y - y0);
+  T.cityPos.x = x0;
+  T.cityPos.y = y0;
+  T.resetBoost(100);
+  T.keys['shift'] = true;
+  cstep(10);
+  const dBoost = Math.hypot(T.cityPos.x - x0, T.cityPos.y - y0);
+  assert(dBoost > dNorm * 1.25, `boost ${dBoost} vs normal ${dNorm}`);
+  T.keys['d'] = false;
+  T.keys['shift'] = false;
+  if (T.getCityAct()) T.finishCityActivity(false);
+});
+
+t('boost increases movement distance during courier', () => {
+  T.enterCity(2);
+  T.resetBoost(100);
+  const spot = (T.getCity().activities || []).find(a => a.type === 'courier') || { d: 2, type: 'courier' };
+  T.startCityActivity(spot);
+  const x0 = T.cityPos.x, y0 = T.cityPos.y;
+  T.keys['w'] = true;
+  T.keys['shift'] = false;
+  cstep(10);
+  const dNorm = Math.hypot(T.cityPos.x - x0, T.cityPos.y - y0);
+  T.cityPos.x = x0;
+  T.cityPos.y = y0;
+  T.resetBoost(100);
+  T.keys['shift'] = true;
+  cstep(10);
+  const dBoost = Math.hypot(T.cityPos.x - x0, T.cityPos.y - y0);
+  assert(dBoost > dNorm * 1.25, `courier boost ${dBoost} vs normal ${dNorm}`);
+  T.keys['w'] = false;
+  T.keys['shift'] = false;
+  if (T.getCityAct()) T.finishCityActivity(false);
+});
+
+t('courier can complete', () => {
+  T.enterCity(2);
+  const save = T.getSave();
+  const repSnap = JSON.parse(JSON.stringify(save.rep));
+  T.startCityActivity({ d: 2, type: 'courier' });
+  const ca = T.getCityAct();
+  assert(ca, 'courier missing');
+  const dest = T.activitySpotPos(ca.seed ^ ca.dest * 997, ca.dest);
+  T.cityPos.x = dest.x;
+  T.cityPos.y = dest.y;
+  cstep(3);
+  assert(T.getCityAct() === null, 'courier did not finish at destination');
+  save.rep = repSnap;
+  T.persist();
+});
+
+t('race can complete', () => {
+  T.enterCity(2);
+  const save = T.getSave();
+  const repSnap = JSON.parse(JSON.stringify(save.rep));
+  T.startCityActivity({ d: 2, type: 'race' });
+  const act = T.getCityAct();
+  assert(act && act.rings.length, 'race missing rings');
+  for (const ring of act.rings) {
+    T.cityPos.x = ring.x;
+    T.cityPos.y = ring.y;
+    cstep(2);
+  }
+  assert(T.getCityAct() === null, 'race did not complete');
+  save.rep = repSnap;
+  T.persist();
+});
+
+t('race can be lost when a rival finishes first', () => {
+  T.enterCity(2);
+  T.startCityActivity({ d: 2, type: 'race' });
+  const act = T.getCityAct();
+  const last = act.rings.length - 1;
+  act.rivals[0].ring = last;
+  act.rivals[0].x = act.rings[last].x;
+  act.rivals[0].y = act.rings[last].y;
+  T.stepRaceRivals(1 / 30);
+  assert(act.fail, 'rival finish should fail the race');
+  cstep(1);
+  assert(T.getCityAct() === null, 'failed race should finish');
+});
+
+t('AI race rivals exist and advance rings', () => {
+  T.enterCity(2);
+  T.startCityActivity({ d: 2, type: 'race' });
+  const act = T.getCityAct();
+  assert(act.rivals && act.rivals.length >= 2, 'expected AI rivals');
+  const r0 = act.rivals[0].ring;
+  for (let i = 0; i < 180; i++) T.cityUpdate(1 / 60);
+  assert(act.rivals[0].ring > r0 || act.rivals[0].done, 'rival did not advance');
+  if (T.getCityAct()) T.finishCityActivity(false);
+});
+
+t('modal panels still block city movement', () => {
+  T.enterCity(2);
+  const x0 = T.cityPos.x, y0 = T.cityPos.y;
+  T.toggleMetro();
+  assert(T.cityInputBlocked(), 'metro should block input');
+  T.keys['d'] = true;
+  cstep(12);
+  T.keys['d'] = false;
+  assert(T.cityPos.x === x0 && T.cityPos.y === y0, 'moved while metro open');
+  T.closePanel();
+  T.keys['d'] = true;
+  cstep(8);
+  T.keys['d'] = false;
+  assert(T.cityPos.x !== x0, 'should move after panel closes');
+});
+
+t('#race and #courier QA paths render without errors', () => {
+  T.enterCity(2);
+  const rspot = T.getCity().activities.find(a => a.type === 'race');
+  T.startCityActivity(rspot);
+  assert(T.getCityAct().rivals && T.getCityAct().rivals.length >= 2);
+  T.cityRender();
+  T.cityUpdate(1 / 60);
+  assert(elements.activityHUD.style.display === 'block', 'activity HUD hidden during race');
+  if (T.getCityAct()) T.finishCityActivity(false);
+  T.enterCity(2);
+  const cspot = T.getCity().activities.find(a => a.type === 'courier');
+  T.startCityActivity(cspot);
+  T.cityRender();
+  T.cityUpdate(1 / 60);
+  assert(elements.activityHUD.style.display === 'block', 'activity HUD hidden during courier');
+  if (T.getCityAct()) T.finishCityActivity(false);
+});
+
 t('metro map opens and fast travel respects discovery', () => {
   T.enterCity(2);
   T.toggleMetro();
@@ -609,6 +773,7 @@ t('faction standing affects vendor prices and patrol risk', () => {
   const priceHigh = T.vendPrice(mama, { price: 100, slot: 'chip', rarity: 'common', mods: { dmg: 5 } });
   assert(priceHigh < priceLow, 'allied rep did not lower vendor price');
   save.rep.kessler = repK0;
+  T.persist();
 });
 
 t('high-level drafts remain valid at level 200, 500, and 1420', () => {
