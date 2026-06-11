@@ -22,6 +22,7 @@ new Function(`${m[1]}
     propertyWorldPos, metroNodePos, metroNodeAt,
     CITIZEN_STYLES, CITIZEN_STYLE_IDS, districtStyleId, pickWeighted, genCitizen,
     genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
+    ARCHETYPE_LOOKS, CITIZEN_KIT_IDS, archetypeLook,
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
@@ -43,6 +44,7 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   propertyWorldPos, metroNodePos, metroNodeAt,
   CITIZEN_STYLES, CITIZEN_STYLE_IDS, districtStyleId, pickWeighted, genCitizen,
   genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
+  ARCHETYPE_LOOKS, CITIZEN_KIT_IDS, archetypeLook,
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
@@ -585,6 +587,33 @@ t('district crowds follow their population mix', () => {
   for (const c of crowd) counts[c.archetype] = (counts[c.archetype] || 0) + 1;
   assert((counts.courier || 0) > (counts.tourist || 0), 'couriers should dominate Neon Market');
   for (const c of crowd) assert(c.styleId === 'market');
+});
+t('every population archetype has a silhouette kit and a flavor line', () => {
+  for (const sid of CITIZEN_STYLE_IDS) {
+    for (const m of CITIZEN_STYLES[sid].mix) {
+      const arch = m[0];
+      assert(ARCHETYPE_LOOKS[arch], arch + ' has no ARCHETYPE_LOOK');
+      assert(CITIZEN_KIT_IDS.includes(ARCHETYPE_LOOKS[arch].kit), arch + ' kit invalid');
+      assert(VISITOR_LINES[arch], arch + ' has no flavor line');
+    }
+  }
+  const fb = archetypeLook('nonexistent');
+  assert(fb && CITIZEN_KIT_IDS.includes(fb.kit), 'fallback look missing');
+});
+t('genCitizen carries the visual fields the sprite renderer needs', () => {
+  const c = genCitizen(777, { id: 'market' });
+  assert(c.look && typeof c.look.jacket === 'string', 'look.jacket missing');
+  assert(typeof c.look.visor === 'boolean' && typeof c.look.shoesGlow === 'boolean', 'look flags missing');
+  assert(typeof c.look.glyph === 'string' && c.look.glyph.length >= 1, 'glyph missing');
+  assert(c.hair.color && c.hair.style && c.fashion.primary && c.fashion.accent && c.glow, 'palette fields missing');
+});
+t('apartment visitors are posed at real penthouse spots', () => {
+  const vs = apartmentVisitors(42, 3);
+  for (const v of vs) {
+    assert(['sit', 'stand', 'lean'].includes(v.pose), 'bad pose ' + v.pose);
+    assert(typeof v.spot === 'string' && v.spot.length, 'spot missing');
+  }
+  assert(vs.some(v => v.pose === 'sit'), 'no seated guest at tier 3');
 });
 t('apartment visitors scale with tier and come from real subcultures', () => {
   assert(apartmentVisitors(42, 0).length === 0);

@@ -118,19 +118,35 @@ their danger and wealth stats. Each crowd follows its district's **population mi
 (e.g. Neon Market is 40% couriers, 25% vendors, 15% racers), so different people
 naturally appear in different places. Crowds are deterministic from the city seed.
 
+Citizens render as **stylized cyberpunk silhouettes** — each archetype has a
+silhouette kit (street racer, netrunner, corpo, club kid, forge worker, smuggler,
+goth cyborg, nightlife elite) with its own jacket shape, hair, visor or optic glint,
+chrome limbs, glowing shoes, cables, and underglow aura. View the cast with the
+`#characters` demo hash.
+
 ### Your apartment in the city
 Purchased **apartments** spawn as a distinct **mid-century modern + futurist building**
 in their district (warm wood, cantilever roof, glass balcony, neon trim, landing pad).
-Drive up and press **E** to enter — walk inside with **WASD**, interact with stash,
-save terminal, garage ship display, rest station, and trophy wall. Tier upgrades expand
-the interior (lounge at tier 2, penthouse glass wall at tier 3+). Exit through the door
-to return to the street.
+Drive up and press **E** to enter a walkable **luxury interior**: warm wood floors,
+a sunken conversation lounge with leather sectional and holo coffee table, an art
+wall with recessed lighting, plants, a parallax city skyline beyond the glass, a
+stash workbench, a holo workstation (save terminal), and a ship display nook.
+
+Apartment tiers:
+- **Tier 1 — Studio**: compact lounge, picture window, stash, save terminal, ship nook, trophy shelf.
+- **Tier 2 — Apartment**: larger sunken lounge, pendant lights, green wall, visitor seating.
+- **Tier 3 — Penthouse**: floor-to-ceiling glass wall with balcony, premium brass lighting, framed trophy gallery, spotlit rotating ship display.
+
+Interior controls: **WASD** walk · **E** interact · **Esc** or the door to exit.
+Interact points: **Rest** (full heal + **+10% XP on your next dive**), **Stash**
+(inventory + bonus-slot status), **Garage Display** (opens the garage), **Save
+Terminal**, **Trophy Wall** (rifts/races/sorties/level), and tier extras.
 
 Upgraded apartments attract **visitors from other districts** — one per tier, up to
-three: a courier from Neon Market, a broker from The Stacks, a mechanic from
-Forgeworks, a fixer from the Undergrid. Walk up and press **E** to talk; each
-archetype has its own flavor line, making the apartment the hub where the city's
-subcultures intersect.
+three, posed around the penthouse: seated on the couch, standing at the glass wall,
+leaning by the workstation. Walk up and press **E** to talk; a dialogue box shows
+their archetype, home district, personality, and flavor line — the apartment is the
+hub where the city's subcultures intersect.
 
 ### Property and faction standing
 Buy and upgrade **properties** from the Metro Map — apartment (extra stash + save
@@ -185,8 +201,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 65 tests: migrations, citizen generation, property placement, metro nodes, boost math, cockpit combat math
-node tests/smoke.test.js   # 128 tests: district crowds, apartment visitors, transit metro map, activity movement, full RPG loop
+node tests/pure.test.js    # 68 tests: migrations, citizen generation, property placement, metro nodes, boost math, cockpit combat math
+node tests/smoke.test.js   # 135 tests: cyberpunk sprites, penthouse interior, district crowds, apartment visitors, metro map, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -200,6 +216,8 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#map` / `#metromap` open the transit-style Metro Map with all districts revealed,
 `#apartment` starts near your owned apartment building,
 `#apartmentinside` opens the walkable interior scene,
+`#apartmentt3` opens a forced tier-3 penthouse interior for screenshots,
+`#characters` shows the cyberpunk archetype lineup,
 `#2p5d` / `#isodemo` preview the isolated **2.5D cyberpunk city** rendering prototype (isometric skew, fake-height buildings, depth-sorted entities, neon signs, long shadows, parallax skyline),
 `#ship` showcases chassis variants in a dive,
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,

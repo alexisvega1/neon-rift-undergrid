@@ -867,6 +867,94 @@ t('#citizens QA hash is registered and sandboxed', () => {
   assert(T.isQAHash('#citizens'), '#citizens missing from QA_HASHES');
 });
 
+t('new apartment/character QA hashes are registered', () => {
+  assert(T.isQAHash('#apartmentt3'), '#apartmentt3 missing from QA_HASHES');
+  assert(T.isQAHash('#characters'), '#characters missing from QA_HASHES');
+});
+
+t('tier-3 penthouse interior renders without errors', () => {
+  T.enterCity(2);
+  const save = T.getSave();
+  save.cores = 99999;
+  if (!save.properties.apartment.owned) T.buyProperty('apartment', 2);
+  const lvl0 = save.properties.apartment.level;
+  save.properties.apartment.level = 3;
+  T.enterApartment();
+  T.renderApartment();
+  T.updateApartment(1 / 60);
+  T.exitApartment();
+  save.properties.apartment.level = lvl0;
+});
+
+t('apartment interact points all exist', () => {
+  const ids = T.apartmentZones(3).map(z => z.id);
+  for (const need of ['exit', 'stash', 'save', 'garage', 'rest', 'trophy', 'lounge', 'view'])
+    assert(ids.includes(need), 'zone missing: ' + need);
+});
+
+t('resting in the apartment buffs XP on the next dive', () => {
+  T.enterCity(2);
+  const save = T.getSave();
+  save.cores = 99999;
+  if (!save.properties.apartment.owned) T.buyProperty('apartment', 2);
+  T.enterApartment();
+  const rest = T.apartmentZones(T.apartmentTier()).find(z => z.id === 'rest');
+  T.getAptPlayer().x = rest.x;
+  T.getAptPlayer().y = rest.y;
+  T.updateApartment(1 / 60);
+  assert(T.getAptNear() && T.getAptNear().id === 'rest', 'rest zone not detected');
+  T.apartmentInteract();
+  assert(T.getAptRestBuff(), 'rest buff not armed');
+  T.exitApartment();
+  T.startRun();
+  const r = T.getRun();
+  assert(r.restBuff, 'rest buff not applied to run');
+  assert(!T.getAptRestBuff(), 'rest buff should be consumed');
+  r.xp = 0; r.lvl = 99; r.xpNext = 1e9;
+  T.gainXP(100);
+  const buffed = r.xp;
+  r.xp = 0; r.restBuff = false;
+  T.gainXP(100);
+  assert(buffed > r.xp, 'rest buff did not increase XP gain');
+  T.endRun(false);
+});
+
+t('drawCyberCitizen renders every archetype, pose, and facing without throwing', () => {
+  for (const arch in T.ARCHETYPE_LOOKS) {
+    const c = T.genCitizen(1000 + arch.length, { id: 'market' });
+    c.archetype = arch;
+    c.look = T.archetypeLook(arch);
+    for (const pose of ['stand', 'sit', 'lean'])
+      T.drawCyberCitizen(null, c, 100, 100, 1.5, pose === 'sit' ? -1 : 1, true, pose);
+  }
+});
+
+t('character lineup demo renders without errors', () => {
+  T.renderCharacterLineup();
+});
+
+t('talking to a visitor opens a dialogue with their flavor line', () => {
+  T.enterCity(2);
+  const save = T.getSave();
+  save.cores = 99999;
+  if (!save.properties.apartment.owned) T.buyProperty('apartment', 2);
+  while (save.properties.apartment.level < 2) {
+    save.cores = 99999;
+    if (!T.upgradeProperty('apartment')) break;
+  }
+  T.enterApartment();
+  const v = T.apartmentVisitors(save.citySeed, T.apartmentTier())[0];
+  T.getAptPlayer().x = v.x;
+  T.getAptPlayer().y = v.y;
+  T.updateApartment(1 / 60);
+  assert(T.getAptNear() && T.getAptNear().id === 'visitor', 'visitor not near');
+  T.apartmentInteract();
+  const talk = T.getAptTalk();
+  assert(talk && talk.line && talk.line.length > 4, 'dialogue line missing');
+  T.renderApartment(); // dialogue box render must not throw
+  T.exitApartment();
+});
+
 t('metro map opens and fast travel respects discovery', () => {
   T.enterCity(2);
   T.toggleMetro();
