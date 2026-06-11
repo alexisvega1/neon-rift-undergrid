@@ -321,6 +321,7 @@
     <button id="btnStart" class="big">⟶ Jack In</button>
     <button id="btnParty">Squad · Solo</button>
     <button id="btnShop">⬡ Armory · <span class="cores" id="coreCount">0</span></button>
+    <button id="btnGarage">▰ Garage</button>
     <button id="btnMute">Sound · On</button>
     <button id="btnData">Save Data</button>
   </div>
@@ -336,6 +337,14 @@
   <p class="dim">Permanent upgrades — they apply to every run · <span class="cores">⬡ <span id="shopCores">0</span></span></p>
   <div id="shopGrid"></div>
   <button id="btnShopBack">⟵ Back</button>
+</div>
+
+<div id="garage" class="screen panelbg">
+  <h2>GARAGE</h2>
+  <p class="dim">procedural chassis · mild passive bonuses · no imported assets · <span class="cores">⬡ <span id="garageCores">0</span></span></p>
+  <div id="garageGrid" class="eqrow"></div>
+  <div id="trailGrid" class="eqrow"></div>
+  <button id="btnGarageBack">⟵ Back</button>
 </div>
 
 <div id="levelup" class="screen dimbg">
@@ -414,11 +423,21 @@
 
 <div id="inv" class="citypanel">
   <h2>INVENTORY</h2>
-  <p class="dim"><span class="cores">⬡ <span id="invCores">0</span></span> · equipped gear applies to every dive</p>
+  <p class="dim"><span class="cores">⬡ <span id="invCores">0</span></span> · <span id="invCap"></span> · <span id="matLine"></span></p>
   <div class="eqrow" id="eqRow"></div>
   <div id="cyberInv" style="width:min(840px,92vw);max-height:24vh;overflow-y:auto"></div>
   <div id="invGrid"></div>
+  <button id="btnSalvageAll">Salvage all lower value</button>
+  <button id="btnWorkshop">Workshop</button>
   <button id="btnInvClose">Close [I]</button>
+</div>
+
+<div id="workshop" class="citypanel">
+  <h2>WORKSHOP</h2>
+  <p class="dim"><span class="cores">⬡ <span id="wsCores">0</span></span> · <span id="wsMat"></span> · tier <span id="wsTier">0</span></p>
+  <div class="eqrow" id="wsEquip"></div>
+  <div id="wsActions" class="eqrow"></div>
+  <button id="btnWsClose">Close</button>
 </div>
 
 <div id="journal" class="citypanel">
@@ -474,6 +493,51 @@ function coresEarned(kills,time,bossKills,greedLvl,won){
 }
 const SLOT_NAMES=['augment','shell','chip'];
 const RARITY_NAMES=['common','rare','epic'];
+const MATERIAL_NAMES=['scrap','circuit','prism'];
+const RARITY_SCORE={common:1,rare:3,epic:7};
+const RARITY_SELL={common:45,rare:120,epic:280};
+const CHASSIS_IDS=['skiff','hypercar','retro88','interceptor','lightcycle'];
+const TRAIL_IDS=['cyan','magenta','gold','void'];
+function sanitizeChassis(id){return CHASSIS_IDS.indexOf(id)>=0?id:'skiff';}
+function sanitizeTrail(id){return TRAIL_IDS.indexOf(id)>=0?id:'cyan';}
+function defaultMaterials(){return {scrap:0,circuit:0,prism:0};}
+function sanitizeMaterials(raw){
+  const out=defaultMaterials();
+  if(raw&&typeof raw==='object')for(const k of MATERIAL_NAMES){
+    const v=raw[k];
+    if(typeof v==='number'&&isFinite(v))out[k]=Math.max(0,Math.floor(v));
+  }
+  return out;
+}
+function defaultConsumables(){return {eliteBait:0,bossBait:0};}
+function sanitizeConsumables(raw){
+  const out=defaultConsumables();
+  if(raw&&typeof raw==='object')for(const k in out){
+    const v=raw[k];
+    if(typeof v==='number'&&isFinite(v))out[k]=clamp(Math.floor(v),0,99);
+  }
+  return out;
+}
+function defaultGarage(){return {chassis:'skiff',owned:['skiff'],trail:'cyan',trails:['cyan']};}
+function sanitizeGarage(raw){
+  const out=defaultGarage();
+  if(raw&&typeof raw==='object'){
+    out.owned=[];
+    if(Array.isArray(raw.owned))for(const id of raw.owned.slice(0,CHASSIS_IDS.length))
+      if(CHASSIS_IDS.indexOf(id)>=0&&out.owned.indexOf(id)<0)out.owned.push(id);
+    if(out.owned.indexOf('skiff')<0)out.owned.unshift('skiff');
+    const c=sanitizeChassis(raw.chassis);
+    out.chassis=out.owned.indexOf(c)>=0?c:'skiff';
+    out.trails=[];
+    if(Array.isArray(raw.trails))for(const id of raw.trails.slice(0,TRAIL_IDS.length))
+      if(TRAIL_IDS.indexOf(id)>=0&&out.trails.indexOf(id)<0)out.trails.push(id);
+    if(out.trails.indexOf('cyan')<0)out.trails.unshift('cyan');
+    const tr=sanitizeTrail(raw.trail);
+    out.trail=out.trails.indexOf(tr)>=0?tr:'cyan';
+  }
+  return out;
+}
+function inventoryCapacity(meta){return 24+Math.max(0,Math.floor((meta&&meta.cargo)||0))*6;}
 const REP_TIERS=[{at:0,name:'Outsider'},{at:60,name:'Associate'},{at:150,name:'Trusted'},{at:320,name:'Inner Circle'}];
 const FACTION_IDS=['kessler','aurora','forge'];
 const LEGACY_DISTRICT_IDS=['market','stacks','downtown','forgeworks','undergrid'];
@@ -564,14 +628,170 @@ function sanitizeItem(raw){
   if(Object.keys(mods).length===0)return null;
   const price=(typeof raw.price==='number'&&isFinite(raw.price))?Math.max(0,Math.round(raw.price)):10;
   const uid=(typeof raw.uid==='number'&&isFinite(raw.uid))?Math.floor(raw.uid):0;
-  return {uid,name:raw.name,slot:raw.slot,rarity:raw.rarity,mods,price};
+  const lvl=(typeof raw.lvl==='number'&&isFinite(raw.lvl))?clamp(Math.floor(raw.lvl),1,99):1;
+  return {uid,name:raw.name,slot:raw.slot,rarity:raw.rarity,mods,price,lvl};
+}
+function itemStatPower(it){
+  if(!it||!it.mods)return 0;
+  let p=0;
+  for(const k in it.mods)p+=Math.max(0,Number(it.mods[k])||0);
+  return p;
+}
+function itemScore(it){
+  if(!it)return 0;
+  const slotBias={augment:3,shell:2,chip:2}[it.slot]||0;
+  return (RARITY_SCORE[it.rarity]||0)*1000+slotBias*40+itemStatPower(it)*12+(it.lvl||1)*55+(it.price||0);
+}
+function sellValuePure(it,marketMul){
+  return Math.floor(((it&&it.price)||10)*(marketMul==null?0.4:marketMul));
+}
+function salvageYield(it){
+  const lvl=Math.max(1,(it&&it.lvl)||1);
+  if(!it||it.rarity==='common')return {scrap:6+lvl*2,circuit:0,prism:0};
+  if(it.rarity==='rare')return {scrap:8+lvl*2,circuit:2+Math.floor(lvl/2),prism:0};
+  return {scrap:10+lvl*2,circuit:4+Math.floor(lvl/2),prism:1+Math.floor(lvl/5)};
+}
+function upgradeCost(it){
+  const lvl=Math.max(1,(it&&it.lvl)||1),r=RARITY_SCORE[it&&it.rarity]||1;
+  return {cores:Math.round(90*r*Math.pow(1.32,lvl-1)),
+    materials:{scrap:10*r+lvl*3,circuit:(r>=3?3:1)+Math.floor(lvl/2),prism:r>=7?1+Math.floor(lvl/4):0}};
+}
+function upgradeItem(it){
+  const c=sanitizeItem(it);
+  if(!c)return null;
+  c.lvl=Math.min(99,c.lvl+1);
+  for(const k in c.mods)c.mods[k]=Math.round(c.mods[k]*1.12*10)/10;
+  c.price=Math.round(c.price*1.18+20);
+  return c;
+}
+function applyAutosell(existing,loot,cap,marketMul){
+  const all=(Array.isArray(existing)?existing:[]).concat(Array.isArray(loot)?loot:[]).filter(Boolean);
+  all.sort((a,b)=>itemScore(b)-itemScore(a));
+  const kept=all.slice(0,Math.max(0,cap));
+  const sold=all.slice(Math.max(0,cap));
+  return {kept,sold,cores:sold.reduce((s,it)=>s+sellValuePure(it,marketMul),0)};
+}
+const AFFIX_RANGES={dmg:[2,18],hp:[8,45],spd:[1,8],mag:[3,18],armor:[1,6],regen:[0.4,3],cdr:[2,12],xp:[3,15],cores:[2,12]};
+function defaultWorkshop(){return {tier:0};}
+function sanitizeWorkshop(raw){
+  const out=defaultWorkshop();
+  if(raw&&typeof raw==='object'){
+    const t=raw.tier;
+    if(typeof t==='number'&&isFinite(t))out.tier=clamp(Math.floor(t),0,5);
+  }
+  return out;
+}
+function defaultCityStats(){return {race:0,courier:0,faction:0,market:0,ambush:0,hack:0};}
+function sanitizeCityStats(raw){
+  const out=defaultCityStats();
+  if(raw&&typeof raw==='object')for(const k in out){
+    const v=raw[k];
+    if(typeof v==='number'&&isFinite(v))out[k]=Math.max(0,Math.floor(v));
+  }
+  return out;
+}
+function rerollAffixCost(it,tier){
+  const r=RARITY_SCORE[it&&it.rarity]||1,t=Math.max(0,tier||0);
+  return {cores:40+r*18+t*25,materials:{scrap:6+r*3+t*4,circuit:r>=3?2:0,prism:0}};
+}
+function rerollAffix(it,rng,tier){
+  const c=sanitizeItem(it);
+  if(!c||!c.mods)return null;
+  const keys=Object.keys(c.mods);
+  if(!keys.length)return null;
+  const roll=rng||Math.random,k=keys[Math.floor(roll()*keys.length)];
+  const span=AFFIX_RANGES[k]||[1,10],boost=1+0.08*Math.max(0,tier||0);
+  let v=span[0]+roll()*(span[1]-span[0]);
+  v=Math.round(v*boost*10)/10;
+  c.mods[k]=v;
+  return c;
+}
+function workshopTierCost(tier){
+  const t=Math.max(0,tier||0);
+  return {cores:550+t*420,materials:{scrap:35+t*18,circuit:6+t*5,prism:t>=2?1:0}};
+}
+const ACTIVITY_IDS=['race','courier','faction','market','ambush','hack'];
+const ACTIVITY_LABELS={race:'Street Race',courier:'Courier Run',faction:'Faction Drop',market:'Black Market',ambush:'Back-Alley Chase',hack:'Terminal Hack'};
+function activityTypeForDistrict(citySeed,dIdx){
+  const rng=mulberry32(((citySeed^hashStr('act'+dIdx))>>>0)||1);
+  return ACTIVITY_IDS[Math.floor(rng()*ACTIVITY_IDS.length)];
+}
+function activitySpotPos(citySeed,dIdx){
+  const rng=mulberry32(((citySeed+dIdx*7919)>>>0)||1);
+  const col=dIdx%DISTRICT_COLS,row=Math.floor(dIdx/DISTRICT_COLS);
+  const cx=col*980+490,cy=(row-LEGACY_DISTRICT_ROW)*1150+40;
+  const ang=rng()*Math.PI*2,rad=95+rng()*95;
+  return {x:cx+Math.cos(ang)*rad,y:cy+Math.sin(ang)*rad};
+}
+function buildRaceCheckpoints(seed,dIdx,n){
+  const rng=mulberry32(seed||1),origin=activitySpotPos(seed,dIdx),pts=[];
+  for(let i=0;i<n;i++){
+    if(i===0)pts.push({x:origin.x,y:origin.y,r:54});
+    else pts.push({x:origin.x+(rng()-0.5)*380,y:origin.y+(rng()-0.5)*300,r:52});
+  }
+  return pts;
+}
+function activityReward(type,seed,dIdx){
+  const rng=mulberry32((seed||1)+dIdx*17);
+  const rw={cores:30+Math.floor(rng()*35),rep:0,repFaction:null,materials:{scrap:5+Math.floor(rng()*8),circuit:0,prism:0}};
+  if(type==='race'){rw.cores+=25;rw.materials.scrap+=4;}
+  else if(type==='courier'){rw.cores+=15;rw.rep=8;rw.repFaction=FACTION_IDS[Math.floor(rng()*3)];}
+  else if(type==='faction'){rw.rep=15;rw.repFaction=FACTION_IDS[Math.floor(rng()*3)];rw.cores+=10;}
+  else if(type==='market'){rw.cores+=40;rw.materials.circuit=2+Math.floor(rng()*3);}
+  else if(type==='ambush'){rw.cores+=35;rw.materials.scrap+=8;}
+  else if(type==='hack'){rw.cores+=20;rw.materials.circuit=3+Math.floor(rng()*2);rw.materials.prism=rng()<0.2?1:0;}
+  return rw;
+}
+function createActivity(type,seed,dIdx,extra){
+  extra=extra||{};
+  if(type==='race')return {type,seed,dIdx,t:0,limit:44,idx:0,rings:buildRaceCheckpoints(seed,dIdx,5),done:false,fail:false};
+  if(type==='courier'){
+    const dest=extra.dest!=null?extra.dest:((dIdx+3+Math.floor(((seed||1)%5)))%DISTRICT_COUNT);
+    return {type,seed,dIdx,dest,t:0,limit:78,done:false,fail:false};
+  }
+  if(type==='hack')return {type,seed,dIdx,t:0,limit:14,progress:0,done:false,fail:false};
+  if(type==='ambush')return {type,seed,dIdx,t:0,limit:28,chase:0,done:false,fail:false};
+  if(type==='market')return {type,seed,dIdx,done:false,fail:false,phase:'offer'};
+  if(type==='faction')return {type,seed,dIdx,faction:extra.faction||FACTION_IDS[(seed||0)%3],done:false,fail:false,phase:'offer'};
+  return null;
+}
+function stepActivity(act,dt,pos){
+  if(!act||act.done||act.fail)return act;
+  act.t=(act.t||0)+dt;
+  if(act.type==='race'){
+    const ring=act.rings[act.idx];
+    if(ring&&pos&&dist2(pos.x,pos.y,ring.x,ring.y)<ring.r*ring.r){
+      act.idx++;
+      if(act.idx>=act.rings.length)act.done=true;
+    }
+    if(act.t>act.limit)act.fail=true;
+  } else if(act.type==='courier'){
+    const dest=activitySpotPos(act.seed^act.dest*997,act.dest);
+    if(pos&&dist2(pos.x,pos.y,dest.x,dest.y)<75*75)act.done=true;
+    if(act.t>act.limit)act.fail=true;
+  } else if(act.type==='hack'){
+    act.progress=Math.min(1,(act.progress||0)+dt/9);
+    if(act.progress>=1)act.done=true;
+    if(act.t>act.limit)act.fail=true;
+  } else if(act.type==='ambush'){
+    const spd=Math.hypot(pos&&pos.vx||0,pos&&pos.vy||0);
+    act.chase=Math.max(0,(act.chase||0)+dt*0.07-spd*0.00035);
+    if(act.t>=act.limit)act.done=true;
+    if(act.chase>=1)act.fail=true;
+  }
+  return act;
+}
+function dist2(x1,y1,x2,y2){const dx=x1-x2,dy=y1-y2;return dx*dx+dy*dy;}
+function simulateDraftChoices(lvl,rng){
+  const opts=[{kind:'prestige'},{kind:'reroll'},{kind:'cores',amt:25+Math.floor(lvl)},{kind:'heal'}];
+  return opts.slice(0,3);
 }
 /* ---- save versioning & migration ----
    The contract: never break an old save. migrateSave() upgrades any older
    save step-by-step to the current version; mergeSave() then sanitizes
    field-by-field, filling anything missing with defaults. New features add
    fields and a migration step — they never remove or rename old fields. */
-const SAVE_VERSION=5;
+const SAVE_VERSION=7;
 const MIGRATIONS={
   /* v1 (arena era) -> v2 (city era): cores/meta/stats/settings carry over;
      the RPG fields (inventory, rep, quests, world…) are new and filled with
@@ -593,6 +813,23 @@ const MIGRATIONS={
       for(const id of DISTRICT_IDS)next[id]=old[id]===undefined?null:old[id];
       s.world.control=next;
     }
+    return s;
+  },
+  /* v5 -> v6 (ship/economy era): garage identity, materials, and consumables. */
+  5:s=>{
+    s.v=6;
+    if(!s.garage||typeof s.garage!=='object')s.garage=defaultGarage();
+    if(!s.materials||typeof s.materials!=='object')s.materials=defaultMaterials();
+    if(!s.consumables||typeof s.consumables!=='object')s.consumables=defaultConsumables();
+    return s;
+  },
+  /* v6 -> v7 (city life): workshop tier, city activity stats, travel permits. */
+  6:s=>{
+    s.v=7;
+    if(!s.workshop||typeof s.workshop!=='object')s.workshop=defaultWorkshop();
+    if(!s.cityStats||typeof s.cityStats!=='object')s.cityStats=defaultCityStats();
+    if(!s.meta||typeof s.meta!=='object')s.meta={};
+    if(typeof s.meta.permits!=='number')s.meta.permits=0;
     return s;
   },
 };
@@ -618,6 +855,8 @@ function migrateSave(raw){
 function defaultSave(){return {v:SAVE_VERSION,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0},settings:{sound:true,party:1},
   citySeed:0,uidc:1,rep:{kessler:0,aurora:0,forge:0},
   inventory:[],equip:{augment:null,shell:null,chip:null},
+  materials:defaultMaterials(),consumables:defaultConsumables(),garage:defaultGarage(),
+  workshop:defaultWorkshop(),cityStats:defaultCityStats(),
   quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}},
   cyberOwned:[],cyberEquipped:[],
   discovered:['downtown'],
@@ -645,7 +884,7 @@ function mergeSave(raw){
     const v=raw.rep[k];
     if(typeof v==='number'&&isFinite(v))s.rep[k]=Math.max(0,Math.floor(v));
   }
-  if(Array.isArray(raw.inventory))for(const it of raw.inventory.slice(0,24)){
+  if(Array.isArray(raw.inventory))for(const it of raw.inventory.slice(0,300)){
     const c=sanitizeItem(it);if(c)s.inventory.push(c);
   }
   if(raw.equip&&typeof raw.equip==='object')for(const k of SLOT_NAMES){
@@ -656,6 +895,11 @@ function mergeSave(raw){
     if(CYBER_IDS.indexOf(id)>=0&&s.cyberOwned.indexOf(id)<0)s.cyberOwned.push(id);
   if(Array.isArray(raw.cyberEquipped))for(const id of raw.cyberEquipped.slice(0,10))
     if(s.cyberEquipped.length<3&&s.cyberOwned.indexOf(id)>=0&&s.cyberEquipped.indexOf(id)<0)s.cyberEquipped.push(id);
+  s.materials=sanitizeMaterials(raw.materials);
+  s.consumables=sanitizeConsumables(raw.consumables);
+  s.garage=sanitizeGarage(raw.garage);
+  s.workshop=sanitizeWorkshop(raw.workshop);
+  s.cityStats=sanitizeCityStats(raw.cityStats);
   if(Array.isArray(raw.discovered)){
     s.discovered=[];
     for(const id of raw.discovered.slice(0,DISTRICT_COUNT))
@@ -784,7 +1028,6 @@ function composeEnding(s){
 
 const rand=(a,b)=>a+Math.random()*(b-a);
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
-const dist2=(ax,ay,bx,by)=>{const dx=ax-bx,dy=ay-by;return dx*dx+dy*dy;};
 function segDist(px,py,x1,y1,x2,y2){
   const dx=x2-x1,dy=y2-y1,len2=dx*dx+dy*dy;
   if(len2===0)return Math.hypot(px-x1,py-y1);
@@ -1087,10 +1330,12 @@ function drawShipModules(pl,t,color){
 }
 function drawInterceptor(x,y,aim,opt){
   opt=opt||{};
-  const color=opt.color||'#3df2ff',t=opt.t||0,scale=opt.scale||1;
+  const chassis=opt.chassis||CHASSIS_IDS[(opt.skin||0)%CHASSIS_IDS.length]||'skiff';
+  const cd=(typeof CHASSIS_DEFS!=='undefined'&&CHASSIS_DEFS[chassis])||{};
+  const color=opt.color||cd.color||'#3df2ff',t=opt.t||0,scale=opt.scale||1;
   const skin=opt.skin||0,boost=clamp(opt.boost||0,0,1),damaged=!!opt.damaged;
   const accent=['#ff7ad9','#ffe14d','#7dff8a','#b96bff'][skin%4];
-  const core=skin===1?'#ffe14d':skin===2?'#ff7ad9':skin===3?'#7dff8a':'#3df2ff';
+  const core=opt.trailColor||cd.trail||(skin===1?'#ffe14d':skin===2?'#ff7ad9':skin===3?'#7dff8a':'#3df2ff');
   ctx.save();
   ctx.translate(x,y);ctx.rotate(aim);ctx.scale(scale,scale);
   ctx.globalCompositeOperation='lighter';
@@ -1106,9 +1351,28 @@ function drawInterceptor(x,y,aim,opt){
   ctx.globalCompositeOperation='source-over';
   const hull=damaged?'rgba(18,12,20,.82)':'rgba(7,12,27,.96)';
   const plate=skin===3?'rgba(32,28,18,.94)':skin===2?'rgba(25,16,28,.94)':'rgba(10,16,34,.94)';
-  if(skin===3){
+  if(chassis==='hypercar'){
+    drawPoly([[34,0],[9,-13],[-18,-16],[-31,-8],[-18,0],[-31,8],[-18,16],[9,13]],
+      hull,color,2.2);
+    drawPoly([[18,0],[0,-8],[-14,-5],[-20,0],[-14,5],[0,8]],'rgba(255,59,107,.13)',core,1.5);
+    drawPoly([[-8,-17],[-25,-24],[-34,-16],[-19,-10]],plate,accent,1.3);
+    drawPoly([[-8,17],[-25,24],[-34,16],[-19,10]],plate,accent,1.3);
+  } else if(chassis==='retro88'){
+    ctx.beginPath();ctx.roundRect?ctx.roundRect(-25,-15,46,30,8):ctx.rect(-25,-15,46,30);
+    ctx.fillStyle=hull;ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
+    drawPoly([[27,0],[18,-10],[18,10]],plate,core,1.4);
+    ctx.strokeStyle=core;ctx.lineWidth=1.4;
+    ctx.beginPath();ctx.moveTo(-18,-7);ctx.lineTo(-6,0);ctx.lineTo(-18,7);ctx.stroke();
+  } else if(chassis==='interceptor'){
     drawPoly([[-24,-9],[-12,-20],[17,-14],[27,-4],[17,4],[-10,2]],plate,color,1.8);
     drawPoly([[-19,7],[-8,18],[18,12],[25,4],[10,2],[-8,5]],plate,accent,1.4);
+    drawPoly([[31,0],[14,-4],[11,0],[14,4]],'rgba(255,255,255,.08)',core,1.2);
+  } else if(chassis==='lightcycle'){
+    drawPoly([[36,0],[12,-6],[-30,-8],[-38,0],[-30,8],[12,6]],hull,color,2.4);
+    ctx.globalCompositeOperation='lighter';
+    ctx.strokeStyle=core;ctx.lineWidth=3;
+    ctx.beginPath();ctx.moveTo(-34,-11);ctx.lineTo(25,-8);ctx.moveTo(-34,11);ctx.lineTo(25,8);ctx.stroke();
+    ctx.globalCompositeOperation='source-over';
   } else {
     drawPoly([[29,0],[7,-10],[-15,-20],[-25,-14],[-14,-4],[-28,0],[-14,4],[-25,14],[-15,20],[7,10]],
       hull,color,2);
@@ -1119,7 +1383,16 @@ function drawInterceptor(x,y,aim,opt){
   ctx.fillStyle='rgba(255,255,255,.85)';
   ctx.beginPath();ctx.ellipse(8,0,7,3.4,0,0,Math.PI*2);ctx.fill();
   ctx.strokeStyle=core;ctx.lineWidth=1.4;ctx.stroke();
-  const pulse=1+0.14*Math.sin(t*6+skin);
+  const pulse=1+0.14*Math.sin(t*6+skin+(chassis==='lightcycle'?2:chassis==='hypercar'?0.5:0));
+  if(chassis==='retro88'){
+    ctx.globalAlpha=0.35+0.15*Math.sin(t*4);
+    ctx.fillStyle=core;ctx.fillRect(-22,-2,8,4);ctx.fillRect(-22,2,8,4);
+    ctx.globalAlpha=1;
+  } else if(chassis==='interceptor'&&!boost){
+    ctx.strokeStyle=accent;ctx.lineWidth=1.2;ctx.globalAlpha=0.45+0.25*Math.sin(t*5);
+    ctx.beginPath();ctx.moveTo(-20,-12);ctx.lineTo(-28,-16);ctx.moveTo(-20,12);ctx.lineTo(-28,16);ctx.stroke();
+    ctx.globalAlpha=1;
+  }
   ctx.globalCompositeOperation='lighter';
   drawGlow(-8,0,11*pulse,core,0.7);
   ctx.globalCompositeOperation='source-over';
@@ -1175,10 +1448,24 @@ const META_ITEMS=[
   {id:'regen',icon:'✚',name:'Nanobots',desc:'+0.6 HP/s regeneration per level',max:3,base:50},
   {id:'armor',icon:'▣',name:'Deflector',desc:'-1 contact damage taken per level',max:3,base:50},
   {id:'greed',icon:'◆',name:'Salvager',desc:'+10% cores earned per level',max:5,base:45},
-  {id:'reroll',icon:'⟳',name:'Probability Drive',desc:'+1 upgrade reroll per run',max:3,base:60},
+  {id:'cargo',icon:'▤',name:'Cargo Lattice',desc:'+6 inventory slots per level',max:20,base:120},
+  {id:'reroll',icon:'⟳',name:'Probability Drive',desc:'+1 upgrade reroll per run',max:8,base:60},
   {id:'railgun',icon:'☰',name:'Unlock · Railgun',desc:'Adds the Railgun to the upgrade pool',max:1,base:150},
   {id:'missiles',icon:'➶',name:'Unlock · Seeker Swarm',desc:'Adds homing missiles to the upgrade pool',max:1,base:150},
 ];
+const CHASSIS_DEFS={
+  skiff:{name:'Rift Skiff',tag:'default rift runner',color:'#3df2ff',trail:'#3df2ff',cost:0,bonus:'balanced baseline',mods:{}},
+  hypercar:{name:'Neon Wedge',tag:'street-race hypercar profile',color:'#ff3b6b',trail:'#ff7ad9',cost:900,bonus:'+7% move speed',mods:{spd:0.07}},
+  retro88:{name:'Deluxe-88 Hover Coupe',tag:'retro flux cruiser',color:'#ffe14d',trail:'#7dff8a',cost:1200,bonus:'+10% XP',mods:{xp:0.1}},
+  interceptor:{name:'Outer Rim Interceptor',tag:'asymmetric smuggler fighter',color:'#ff9b3d',trail:'#ffe14d',cost:1500,bonus:'+6% weapon damage',mods:{dmg:0.06}},
+  lightcycle:{name:'Lightcycle Blade',tag:'razor-thin TRON streak',color:'#7dff8a',trail:'#3df2ff',cost:2000,bonus:'+6% fire rate',mods:{cdr:0.06}},
+};
+const TRAIL_DEFS={
+  cyan:{name:'Cyan Edge',color:'#3df2ff',cost:0},
+  magenta:{name:'Magenta Underglow',color:'#ff2bd6',cost:650},
+  gold:{name:'Flux Gold',color:'#ffe14d',cost:950},
+  void:{name:'Void Police Blacklight',color:'#b96bff',cost:1400},
+};
 /* ---------- RPG layer: factions, districts, NPCs, quests, items ---------- */
 const FACTIONS={
   kessler:{name:'Kessler Syndicate',color:'#ff3b6b',icon:'♦',rival:'aurora',
@@ -1431,18 +1718,34 @@ function genItem(rarity,rng){
     else if(a.stat==='hp')v=Math.round(v);
     mods[a.stat]=Math.round(v*10)/10;
   }
-  return sanitizeItem({uid:SAVE.uidc++,name:adj+' '+SLOT_INFO[slot].noun,slot,rarity:rar,
-    mods,price:Math.round(RARITIES[rar].price*(0.85+rng()*0.4))});
+	  return sanitizeItem({uid:SAVE.uidc++,name:adj+' '+SLOT_INFO[slot].noun,slot,rarity:rar,
+	    mods,price:Math.round(RARITIES[rar].price*(0.85+rng()*0.4))});
+}
+function invCapacity(){return inventoryCapacity(SAVE.meta);}
+function materialText(m){return 'scrap '+m.scrap+' · circuits '+m.circuit+' · prisms '+m.prism;}
+function canPayMaterials(cost){
+  for(const k of MATERIAL_NAMES)if((SAVE.materials[k]||0)<((cost.materials&&cost.materials[k])||0))return false;
+  return SAVE.cores>=cost.cores;
+}
+function payMaterials(cost){
+  if(!canPayMaterials(cost))return false;
+  SAVE.cores-=cost.cores;
+  for(const k of MATERIAL_NAMES)SAVE.materials[k]-=(cost.materials&&cost.materials[k])||0;
+  return true;
+}
+function autosellLoot(loot){
+  const market=W_().events.some(e=>e.id==='crash')?0.2:0.4;
+  const res=applyAutosell(SAVE.inventory,loot,invCapacity(),market);
+  SAVE.inventory=res.kept;
+  SAVE.cores+=res.cores;
+  return res;
 }
 function addItem(it){
   if(!it)return false;
-  if(SAVE.inventory.length>=24){
-    SAVE.cores+=Math.floor(it.price*0.4);
-    notify('Inventory full — '+it.name+' auto-sold');
-    return false;
-  }
-  SAVE.inventory.push(it);
-  return true;
+  const uid=it.uid||0,res=autosellLoot([it]);
+  const kept=res.kept.indexOf(it)>=0||res.kept.some(x=>uid&&x.uid===uid);
+  if(!kept)notify('Inventory full — '+it.name+' auto-sold');
+  return kept;
 }
 function itemStat(s){
   let v=0;
@@ -1453,8 +1756,9 @@ function modText(mods){
   return Object.keys(mods).map(k=>{
     const a=AFFIXES.find(x=>x.stat===k);
     return '+'+mods[k]+a.unit+' '+a.label;
-  }).join('<br>');
+	  }).join('<br>');
 }
+function itemTitle(it){return SLOT_INFO[it.slot].icon+' '+it.name+(it.lvl>1?' +'+(it.lvl-1):'');}
 function equipItem(i){
   const it=SAVE.inventory[i];if(!it)return false;
   SAVE.inventory.splice(i,1);
@@ -1465,7 +1769,7 @@ function equipItem(i){
 }
 function unequipItem(slot){
   const it=SAVE.equip[slot];
-  if(!it||SAVE.inventory.length>=24)return false;
+  if(!it||SAVE.inventory.length>=invCapacity())return false;
   SAVE.equip[slot]=null;SAVE.inventory.push(it);
   persist();return true;
 }
@@ -1475,6 +1779,79 @@ function sellItem(i){
   SAVE.cores+=sellValue(it);
   persist();return true;
 }
+function salvageItem(i){
+  const it=SAVE.inventory[i];if(!it)return false;
+  SAVE.inventory.splice(i,1);
+  const y=salvageYield(it);
+  for(const k of MATERIAL_NAMES)SAVE.materials[k]+=y[k]||0;
+  persist();notify('Salvaged '+it.name+' — '+materialText(y));
+  return true;
+}
+function salvageAllLowerValue(){
+  const equipped=SLOT_NAMES.map(s=>SAVE.equip[s]).filter(Boolean);
+  const floor=equipped.length?Math.min(...equipped.map(itemScore)):Infinity;
+  let n=0,gain=defaultMaterials();
+  for(let i=SAVE.inventory.length-1;i>=0;i--){
+    const it=SAVE.inventory[i];
+    if(itemScore(it)>=floor)continue;
+    SAVE.inventory.splice(i,1);n++;
+    const y=salvageYield(it);
+    for(const k of MATERIAL_NAMES)gain[k]+=y[k]||0;
+  }
+  if(!n)return false;
+  for(const k of MATERIAL_NAMES)SAVE.materials[k]+=gain[k];
+  persist();notify('Salvaged '+n+' lower-value items — '+materialText(gain));
+  return true;
+}
+function upgradeEquipped(slot){
+  const it=SAVE.equip[slot];if(!it)return false;
+  const cost=upgradeCost(it);
+  if(!payMaterials(cost))return false;
+  SAVE.equip[slot]=upgradeItem(it);
+  persist();notify('Upgraded '+SAVE.equip[slot].name);
+  return true;
+}
+function rerollEquipped(slot){
+  const it=SAVE.equip[slot];if(!it)return false;
+  const cost=rerollAffixCost(it,SAVE.workshop.tier);
+  if(!payMaterials(cost))return false;
+  const next=rerollAffix(it,Math.random,SAVE.workshop.tier);
+  if(!next)return false;
+  SAVE.equip[slot]=next;
+  persist();notify('Rerolled affix on '+next.name);
+  return true;
+}
+function upgradeWorkshopTier(){
+  const t=SAVE.workshop.tier;
+  if(t>=5)return false;
+  const cost=workshopTierCost(t);
+  if(!payMaterials(cost))return false;
+  SAVE.workshop.tier=t+1;
+  persist();notify('Workshop tier '+SAVE.workshop.tier+' — better rerolls');
+  return true;
+}
+function buyPermit(){
+  const lvl=SAVE.meta.permits||0;
+  if(lvl>=8)return false;
+  const cost=350+lvl*280;
+  if(SAVE.cores<cost)return false;
+  SAVE.cores-=cost;SAVE.meta.permits=lvl+1;
+  persist();notify('Travel permit tier '+(lvl+1)+' — vendors discount prices');
+  return true;
+}
+function buyInfluence(faction){
+  if(FACTION_IDS.indexOf(faction)<0)return false;
+  const w=W_(),p=w.power[faction]||0;
+  const cost=160+Math.floor(p*2.5)+Math.floor((SAVE.rep[faction]||0)*0.4);
+  if(SAVE.cores<cost)return false;
+  SAVE.cores-=cost;
+  w.power[faction]=clamp(p+10,0,100);
+  const rival=FACTIONS[faction].rival;
+  if(rival)w.power[rival]=clamp((w.power[rival]||0)-4,0,100);
+  persist();refreshCityHUD();notify('Influence bought for '+FACTIONS[faction].name);
+  return true;
+}
+function permitDiscount(){return 1-0.04*Math.min(8,SAVE.meta.permits||0);}
 
 /* ---------- cursed cyberware ---------- */
 const CYBERWARE={
@@ -1851,6 +2228,9 @@ const PLAYER_KEYS=[
   {pad:0},
   {pad:1},
 ];
+function selectedChassis(){return CHASSIS_DEFS[SAVE.garage.chassis]||CHASSIS_DEFS.skiff;}
+function selectedTrail(){return TRAIL_DEFS[SAVE.garage.trail]||TRAIL_DEFS.cyan;}
+function chassisMod(k){const d=selectedChassis();return d&&d.mods&&d.mods[k]||0;}
 function newPlayer(i,maxhp,party){
   return {i,color:PLAYER_COLORS[i],
     x:party>1?(i%2)*70-35:0,y:party>1?Math.floor(i/2)*70-35:0,
@@ -1877,10 +2257,10 @@ function newRun(){
     get p(){return this.players[0];},
     get weapons(){return this.players[0].weapons;},
     get passives(){return this.players[0].passives;},
-    enemies:[],bullets:[],ebullets:[],gems:[],hearts:[],
-    parts:[],texts:[],fx:[],rings:[],
-    spawnAcc:0,bossIdx:0,boss:null,shake:0,flash:0,
-  };
+	    enemies:[],bullets:[],ebullets:[],gems:[],hearts:[],
+	    parts:[],texts:[],fx:[],rings:[],
+	    spawnAcc:0,bossIdx:0,boss:null,shake:0,flash:0,eliteBait:false,bossBait:false,
+	  };
 }
 function partyMul(k){return 1+k*(((run&&run.party)||1)-1);}
 function cwDmgMult(pl){
@@ -1891,13 +2271,13 @@ function cwDmgMult(pl){
   if(cwHas('adrenal_cascade')&&pl.hp/pl.maxhp<0.3)m*=1.6;
   return m;
 }
-function dmgMult(pl){pl=pl||run.p;return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(pl.passives.power||0))*(1+itemStat('dmg')/100)*cwDmgMult(pl);}
+function dmgMult(pl){pl=pl||run.p;return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(pl.passives.power||0)+0.03*(pl.prestige||0))*(1+itemStat('dmg')/100)*(1+chassisMod('dmg'))*cwDmgMult(pl);}
 function cdMult(pl){
   pl=pl||run.p;
   let cw=1;
   if(cwHas('overclock'))cw*=1.45;
   if(cwHas('glass_array'))cw*=1.2;
-  return 1/((1+0.1*(pl.passives.haste||0))*(1+itemStat('cdr')/100)*cw);
+  return 1/((1+0.1*(pl.passives.haste||0))*(1+itemStat('cdr')/100)*(1+chassisMod('cdr'))*cw);
 }
 function moveSpeed(pl){
   pl=pl||run.p;
@@ -1905,7 +2285,7 @@ function moveSpeed(pl){
   if(cwHas('chrono_stutter'))cw*=0.85;
   if(cwHas('mirror_rig'))cw*=0.8;
   if(cwHas('adrenal_cascade')&&pl.hp/pl.maxhp<0.3)cw*=1.25;
-  return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(pl.passives.boots||0)+itemStat('spd')/100)*cw;
+  return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(pl.passives.boots||0)+itemStat('spd')/100+chassisMod('spd'))*cw;
 }
 function pickupR(pl){
   pl=pl||run.p;
@@ -2052,7 +2432,7 @@ function spawnEnemy(type,fx,fy){
     x=c.x+Math.cos(a)*r;y=c.y+Math.sin(a)*r;
   }
   const sc=hpScale(run.t)*((run.district&&run.district.mod.hp)||1)*partyMul(0.3);
-  const elite=fx==null&&run.t>120&&Math.random()<Math.min(0.16,(run.t-120)/2400);
+  const elite=fx==null&&run.t>120&&Math.random()<Math.min(run.eliteBait?0.28:0.16,(run.t-120)/(run.eliteBait?1400:2400));
   const e={
     type,x,y,vx:0,vy:0,
     r:d.r*(elite?1.35:1),
@@ -2408,7 +2788,7 @@ function update(dt){
     for(let i=0;i<n;i++)spawnEnemy(pickType(run.t));
   }
   if(run.bossIdx<BOSSES.length&&!run.boss
-    &&run.t>=BOSSES[run.bossIdx].at-(cwHas('pale_bargain')?60:0)){
+    &&run.t>=BOSSES[run.bossIdx].at-(cwHas('pale_bargain')?60:0)-(run.bossBait?45:0)){
     spawnBoss(BOSSES[run.bossIdx]);run.bossIdx++;
   }
 
@@ -2501,7 +2881,7 @@ function hurtPlayer(pl,dmg){
 }
 function gainXP(v){
   run.xp+=v*((run.district&&run.district.mod.xp)||1)*(1+itemStat('xp')/100)
-    *(cwHas('blackout_core')?1.6:1)*(cwHas('gamblers_spine')?1.35:1);
+    *(1+chassisMod('xp'))*(cwHas('blackout_core')?1.6:1)*(cwHas('gamblers_spine')?1.35:1);
   while(run.xp>=run.xpNext){
     run.xp-=run.xpNext;run.lvl++;run.xpNext=xpForLevel(run.lvl);run.pending++;
     questEvent('level',run.lvl);
@@ -2524,8 +2904,14 @@ function buildChoices(pl){
     if(cur<PASSIVES[id].max)opts.push({kind:'p',id,lvl:cur+1});
   }
   shuffle(opts);
+  const fallback=[
+    {kind:'prestige'},
+    {kind:'reroll'},
+    {kind:'cores',amt:25+Math.floor((run&&run.lvl)||1)},
+    {kind:'heal'},
+  ];
+  for(const f of fallback)if(opts.length<3)opts.push(f);
   let out=opts.slice(0,3);
-  if(out.length===0)out=[{kind:'heal'}];
   return out;
 }
 function applyChoice(c,pl){
@@ -2542,6 +2928,12 @@ function applyChoice(c,pl){
     }
   } else if(c.kind==='heal'){
     pl.hp=pl.maxhp;
+  } else if(c.kind==='prestige'){
+    pl.prestige=(pl.prestige||0)+1;
+  } else if(c.kind==='reroll'){
+    run.rerolls++;
+  } else if(c.kind==='cores'){
+    SAVE.cores+=c.amt||25;
   }
 }
 function setupDraft(){
@@ -2557,6 +2949,9 @@ function setupDraft(){
 function choiceLabel(c){
   if(c.kind==='w')return WEAPONS[c.id].name;
   if(c.kind==='p')return PASSIVES[c.id].name;
+  if(c.kind==='prestige')return 'Prestige Overdrive';
+  if(c.kind==='reroll')return 'Banked Reroll';
+  if(c.kind==='cores')return 'Core Cache';
   return 'Field Repair';
 }
 function billDebt(){
@@ -2596,6 +2991,12 @@ function renderCards(){
     } else if(c.kind==='p'){
       const d=PASSIVES[c.id];icon=d.icon;name=d.name;color=d.color;desc=d.tip;
       lvltxt=c.lvl===1?'<span class="cnew">NEW MODULE</span>':'LV '+(c.lvl-1)+' → '+c.lvl;
+    } else if(c.kind==='prestige'){
+      icon='◆';name='Prestige Overdrive';color='#ffe14d';desc='+3% weapon damage for this pilot, uncapped.';lvltxt='ENDLESS';
+    } else if(c.kind==='reroll'){
+      icon='⟳';name='Banked Reroll';color='#3df2ff';desc='+1 reroll banked for this dive.';lvltxt='UTILITY';
+    } else if(c.kind==='cores'){
+      icon='⬡';name='Core Cache';color='#ffe14d';desc='Bank '+(c.amt||25)+' cores immediately.';lvltxt='PAYOUT';
     } else {
       icon='✚';name='Field Repair';color='#7dff8a';desc='Fully restore hull integrity.';lvltxt='';
     }
@@ -2633,6 +3034,9 @@ function doReroll(){
 /* ---------- run lifecycle ---------- */
 function startRun(district){
   run=newRun();
+  let usedBait=false;
+  if(SAVE.consumables.eliteBait>0){SAVE.consumables.eliteBait--;run.eliteBait=true;usedBait=true;}
+  if(SAVE.consumables.bossBait>0){SAVE.consumables.bossBait--;run.bossBait=true;usedBait=true;}
   run.district=district?Object.assign({},district,{mod:getDiveMod(district)}):null;
   if(district)lastDistrict=district;
   state='run';
@@ -2641,6 +3045,7 @@ function startRun(district){
   show(null);
   $('hud').classList.add('on');
   if(district)notify(district.name+' dive — '+district.mod.label);
+  if(usedBait)persist();
   SFX.click();
 }
 function endRun(won){
@@ -2656,9 +3061,11 @@ function endRun(won){
   if(won)SAVE.stats.wins++;
   advanceWorld();
   let salvageHtml='';
-  for(const it of run.salvage){
-    if(addItem(it))salvageHtml+='<span style="color:'+RARITIES[it.rarity].color+'">'+SLOT_INFO[it.slot].icon+' '+it.name+'</span> · ';
-  }
+  const lootSet=new Set(run.salvage.map(it=>it.uid));
+  const auto=run.salvage.length?autosellLoot(run.salvage):{sold:[],cores:0};
+  for(const it of SAVE.inventory)
+    if(lootSet.has(it.uid))salvageHtml+='<span style="color:'+RARITIES[it.rarity].color+'">'+itemTitle(it)+'</span> · ';
+  const autoLine=auto.sold.length?'<br><span style="color:#ffe14d">Autosold '+auto.sold.length+' lower-value item'+(auto.sold.length>1?'s':'')+' for '+auto.cores+' cores</span>':'';
   persist();
   state='over';
   $('overTitle').textContent=won?'RIFT SEALED':'SIGNAL LOST';
@@ -2683,9 +3090,10 @@ function endRun(won){
     'survived <b>'+fmtTime(run.t)+'</b> · level <b>'+run.lvl+'</b> · <b>'+run.kills+'</b> kills'+
     (run.bossKills?' · <b>'+run.bossKills+'</b> boss'+(run.bossKills>1?'es':'')+' destroyed':'')+
     '<br>best: <b>'+fmtTime(SAVE.stats.best)+'</b>'+
-    cyberLine+
-    (salvageHtml?'<br><br>SALVAGE — '+salvageHtml.slice(0,-3):'')+
-    report;
+	    cyberLine+
+	    (salvageHtml?'<br><br>SALVAGE — '+salvageHtml.slice(0,-3):'')+
+	    autoLine+
+	    report;
   $('overEarn').textContent='+ '+earned+' ⬡ cores';
   show('over');
   won?SFX.win():SFX.die();
@@ -2865,7 +3273,8 @@ function render(){
     if(pl.down){
       /* downed wreck + revive ring */
       ctx.globalAlpha=0.45+0.3*Math.sin(run.t*6);
-      drawInterceptor(pl.x,pl.y,pl.aim,{color:pl.color,t:run.t,skin:pl.i,damaged:true,scale:0.92,player:pl});
+      drawInterceptor(pl.x,pl.y,pl.aim,{color:pl.color,t:run.t,skin:pl.i,damaged:true,scale:0.92,player:pl,
+        chassis:pl.chassis||SAVE.garage.chassis,trailColor:selectedTrail().color});
       ctx.globalAlpha=1;
       ctx.beginPath();ctx.arc(pl.x,pl.y,26,0,Math.PI*2);
       ctx.strokeStyle='rgba(255,255,255,0.22)';ctx.lineWidth=3;ctx.stroke();
@@ -2880,14 +3289,16 @@ function render(){
     drawGlow(pl.x,pl.y,34,pl.color,0.5);
     ctx.globalCompositeOperation='source-over';
     if(pl.inv<=0||Math.floor(run.t*14)%2===0){
-      drawInterceptor(pl.x,pl.y,pl.aim,{color:pl.color,t:run.t,skin:pl.i,boost:Math.hypot(pl.vx,pl.vy)/260,player:pl});
+      drawInterceptor(pl.x,pl.y,pl.aim,{color:pl.color,t:run.t,skin:pl.i,boost:Math.hypot(pl.vx,pl.vy)/260,player:pl,
+        chassis:pl.chassis||SAVE.garage.chassis,trailColor:selectedTrail().color});
     }
   }
   /* mirror rig phase-echo */
   if(cwHas('mirror_rig')&&run.ghostTrail.length){
     const g=run.ghostTrail[0];
     ctx.globalAlpha=0.45;
-    drawInterceptor(g.x,g.y,g.aim,{color:'#ff2bd6',t:run.t,skin:2,boost:0.4,scale:0.94});
+    drawInterceptor(g.x,g.y,g.aim,{color:'#ff2bd6',t:run.t,skin:2,boost:0.4,scale:0.94,
+      chassis:SAVE.garage.chassis,trailColor:selectedTrail().color});
     ctx.globalAlpha=1;
   }
 
@@ -2922,7 +3333,7 @@ function render(){
 }
 
 /* ---------- UI ---------- */
-const SCREENS=['menu','shop','levelup','pause','over','cyberoffer','buildpanel'];
+const SCREENS=['menu','shop','garage','levelup','pause','over','cyberoffer','buildpanel'];
 function show(id){
   for(const s of SCREENS)$(s).classList.remove('on');
   if(id)$(id).classList.add('on');
@@ -2957,6 +3368,25 @@ function refreshShop(){
             :'<button class="sbuy" data-buy="'+it.id+'" '+(SAVE.cores<cost?'disabled':'')+'>⬡ '+cost+'</button>')+
       '</div>';
   }
+  html+='<div class="scard"><div class="sicon">▧</div><div class="sname">Material Pack</div>'+
+    '<div class="sdesc">Adds 60 scrap, 18 circuits, and 3 prisms for gear upgrades.</div>'+
+    '<button class="sbuy" data-pack="materials" '+(SAVE.cores<750?'disabled':'')+'>⬡ 750</button></div>';
+  html+='<div class="scard"><div class="sicon">◎</div><div class="sname">Elite Bait</div>'+
+    '<div class="sdesc">Next dive increases elite spawn odds. Stored: '+SAVE.consumables.eliteBait+'</div>'+
+    '<button class="sbuy" data-cons="eliteBait" '+(SAVE.cores<220?'disabled':'')+'>⬡ 220</button></div>';
+  html+='<div class="scard"><div class="sicon">♚</div><div class="sname">Boss Bait</div>'+
+    '<div class="sdesc">Next dive pulls scheduled bosses 45s earlier. Stored: '+SAVE.consumables.bossBait+'</div>'+
+    '<button class="sbuy" data-cons="bossBait" '+(SAVE.cores<420?'disabled':'')+'>⬡ 420</button></div>';
+  const plvl=SAVE.meta.permits||0;
+  html+='<div class="scard"><div class="sicon">▣</div><div class="sname">Travel Permit</div>'+
+    '<div class="sdesc">Permanent vendor discount (-4% per tier, max 8). Tier '+plvl+'.</div>'+
+    '<button class="sbuy" data-permit="1" '+(plvl>=8||SAVE.cores<350+plvl*280?'disabled':'')+'>⬡ '+(350+plvl*280)+'</button></div>';
+  for(const f of FACTION_IDS){
+    const fd=FACTIONS[f],ic=350+Math.floor((W_().power[f]||0)*2.5);
+    html+='<div class="scard"><div class="sicon">'+fd.icon+'</div><div class="sname">'+fd.name+' Influence</div>'+
+      '<div class="sdesc">Shift faction power in the city (+10 power, rival -4).</div>'+
+      '<button class="sbuy" data-influence="'+f+'" '+(SAVE.cores<ic?'disabled':'')+'>⬡ '+ic+'</button></div>';
+  }
   $('shopGrid').innerHTML=html;
 }
 function buyMeta(id){
@@ -2971,6 +3401,63 @@ function buyMeta(id){
   persist();refreshShop();SFX.buy();
   return true;
 }
+function buyMaterialPack(){
+  if(SAVE.cores<750)return false;
+  SAVE.cores-=750;SAVE.materials.scrap+=60;SAVE.materials.circuit+=18;SAVE.materials.prism+=3;
+  persist();refreshShop();SFX.buy();notify('Material pack loaded');
+  return true;
+}
+function buyConsumable(id){
+  const cost=id==='bossBait'?420:220;
+  if(!SAVE.consumables.hasOwnProperty(id)||SAVE.cores<cost||SAVE.consumables[id]>=99)return false;
+  SAVE.cores-=cost;SAVE.consumables[id]++;
+  persist();refreshShop();SFX.buy();notify((id==='bossBait'?'Boss':'Elite')+' bait stocked');
+  return true;
+}
+function renderGarage(){
+  $('garageCores').textContent=SAVE.cores;
+  $('garageGrid').innerHTML=CHASSIS_IDS.map(id=>{
+    const d=CHASSIS_DEFS[id],own=SAVE.garage.owned.indexOf(id)>=0,sel=SAVE.garage.chassis===id;
+    return '<div class="item" style="--ic:'+d.color+';width:205px">'+
+      '<div class="iname">'+(sel?'◆ ':'')+d.name+'</div>'+
+      '<div class="imods">'+d.tag+'<br>'+d.bonus+'</div>'+
+      (own?'<button class="sbuy" data-chassis="'+id+'" '+(sel?'disabled':'')+'>'+(sel?'SELECTED':'Select')+'</button>'
+        :'<button class="sbuy" data-buychassis="'+id+'" '+(SAVE.cores<d.cost?'disabled':'')+'>⬡ '+d.cost+'</button>')+
+      '</div>';
+  }).join('');
+  $('trailGrid').innerHTML=TRAIL_IDS.map(id=>{
+    const d=TRAIL_DEFS[id],own=SAVE.garage.trails.indexOf(id)>=0,sel=SAVE.garage.trail===id;
+    return '<div class="item" style="--ic:'+d.color+';width:170px">'+
+      '<div class="iname">'+(sel?'◆ ':'')+d.name+'</div>'+
+      '<div class="imods">engine trail cosmetic</div>'+
+      (own?'<button class="sbuy" data-trail="'+id+'" '+(sel?'disabled':'')+'>'+(sel?'SELECTED':'Select')+'</button>'
+        :'<button class="sbuy" data-buytrail="'+id+'" '+(SAVE.cores<d.cost?'disabled':'')+'>⬡ '+d.cost+'</button>')+
+      '</div>';
+  }).join('');
+}
+function openGarage(){
+  closePanel();shopFromCity=false;
+  if(state==='city')$('cityhud').classList.remove('on');
+  renderGarage();show('garage');SFX.click();
+}
+function buyChassis(id){
+  const d=CHASSIS_DEFS[id];if(!d||SAVE.garage.owned.indexOf(id)>=0||SAVE.cores<d.cost)return false;
+  SAVE.cores-=d.cost;SAVE.garage.owned.push(id);SAVE.garage.chassis=id;
+  persist();renderGarage();SFX.buy();return true;
+}
+function selectChassis(id){
+  if(SAVE.garage.owned.indexOf(id)<0)return false;
+  SAVE.garage.chassis=id;persist();renderGarage();SFX.click();return true;
+}
+function buyTrail(id){
+  const d=TRAIL_DEFS[id];if(!d||SAVE.garage.trails.indexOf(id)>=0||SAVE.cores<d.cost)return false;
+  SAVE.cores-=d.cost;SAVE.garage.trails.push(id);SAVE.garage.trail=id;
+  persist();renderGarage();SFX.buy();return true;
+}
+function selectTrail(id){
+  if(SAVE.garage.trails.indexOf(id)<0)return false;
+  SAVE.garage.trail=id;persist();renderGarage();SFX.click();return true;
+}
 
 $('btnStart').addEventListener('click',()=>enterCity(lastDistrict?lastDistrict.i:2));
 $('btnParty').addEventListener('click',()=>{
@@ -2979,9 +3466,15 @@ $('btnParty').addEventListener('click',()=>{
 });
 $('btnAgain').addEventListener('click',()=>startRun(lastDistrict));
 $('btnShop').addEventListener('click',()=>{shopFromCity=false;refreshShop();show('shop');SFX.click();});
+$('btnGarage').addEventListener('click',openGarage);
 $('btnShopBack').addEventListener('click',()=>{
   SFX.click();
   if(shopFromCity){shopFromCity=false;show(null);$('cityhud').classList.add('on');}
+  else show('menu');
+});
+$('btnGarageBack').addEventListener('click',()=>{
+  SFX.click();
+  if(state==='city'){show(null);$('cityhud').classList.add('on');}
   else show('menu');
 });
 $('btnMute').addEventListener('click',()=>{
@@ -2999,6 +3492,20 @@ $('cards').addEventListener('click',e=>{
 $('shopGrid').addEventListener('click',e=>{
   const t=e.target;
   if(t&&t.dataset&&t.dataset.buy)buyMeta(t.dataset.buy);
+  else if(t&&t.dataset&&t.dataset.pack)buyMaterialPack();
+  else if(t&&t.dataset&&t.dataset.cons)buyConsumable(t.dataset.cons);
+  else if(t&&t.dataset&&t.dataset.permit)buyPermit();
+  else if(t&&t.dataset&&t.dataset.influence)buyInfluence(t.dataset.influence);
+});
+$('garageGrid').addEventListener('click',e=>{
+  const t=e.target;
+  if(t&&t.dataset&&t.dataset.buychassis)buyChassis(t.dataset.buychassis);
+  else if(t&&t.dataset&&t.dataset.chassis)selectChassis(t.dataset.chassis);
+});
+$('trailGrid').addEventListener('click',e=>{
+  const t=e.target;
+  if(t&&t.dataset&&t.dataset.buytrail)buyTrail(t.dataset.buytrail);
+  else if(t&&t.dataset&&t.dataset.trail)selectTrail(t.dataset.trail);
 });
 
 /* ---------- HUD ---------- */
@@ -3060,7 +3567,7 @@ function updateHUD(){
 /* ---------- city: generation ---------- */
 const DW=980,DH=1150;
 const SIGN_GLYPHS='ネオリフ電脳市場鋼雨光霊';
-let city=null,cityPanel=null,nearThing=null,lastDistrict=null,shopFromCity=false;
+let city=null,cityPanel=null,nearThing=null,lastDistrict=null,shopFromCity=false,cityAct=null,cityActVel={vx:0,vy:0};
 const cityPos={x:0,y:40,aim:0,d:2};
 let dlg=null,vendorSold={};
 function hueHex(h){
@@ -3104,6 +3611,9 @@ function genCity(seed){
     const d=c.districts[n.d];
     c.npcs.push(Object.assign({x:d.cx+n.ox,y:d.cy-40+n.oy},n));
   }
+  c.activities=[];
+  for(let i=0;i<DISTRICT_COUNT;i++)
+    c.activities.push({d:i,type:activityTypeForDistrict(seed,i)});
   return c;
 }
 function visibleDistricts(){return city?city.districts:[];}
@@ -3187,6 +3697,24 @@ function bearingLabel(a){
 }
 /* ---------- city: update ---------- */
 function cityUpdate(dt){
+  if(cityAct){
+    cityActVel.vx=(cityPos.x-(cityActVel.x||cityPos.x))/Math.max(dt,0.001);
+    cityActVel.vy=(cityPos.y-(cityActVel.y||cityPos.y))/Math.max(dt,0.001);
+    cityActVel.x=cityPos.x;cityActVel.y=cityPos.y;
+    stepActivity(cityAct,dt,{x:cityPos.x,y:cityPos.y,vx:cityActVel.vx,vy:cityActVel.vy});
+    if(cityAct.done||cityAct.fail){
+      finishCityActivity(!!cityAct.done&&!cityAct.fail);
+      return;
+    }
+    const hint=$('interactHint');
+    hint.style.display='block';
+    const left=Math.max(0,Math.ceil((cityAct.limit||0)-(cityAct.t||0)));
+    if(cityAct.type==='race')hint.textContent='RACE — ring '+(cityAct.idx+1)+' / '+cityAct.rings.length+' · '+left+'s';
+    else if(cityAct.type==='courier')hint.textContent='COURIER — reach district '+(cityAct.dest+1)+' · '+left+'s';
+    else if(cityAct.type==='hack')hint.textContent='HACK — '+Math.floor((cityAct.progress||0)*100)+'% · '+left+'s';
+    else if(cityAct.type==='ambush')hint.textContent='CHASE — hold on · '+left+'s';
+    return;
+  }
   const sp=300;
   let mx=0,my=0;
   if(keys['w']||keys['arrowup'])my-=1;
@@ -3215,6 +3743,12 @@ function cityUpdate(dt){
     const d2=dist2(cityPos.x,cityPos.y,g.x,g.y);
     if(d2<bd){bd=d2;nearThing={kind:'gate',gate:g};}
   }
+  for(const a of city.activities){
+    const p=activitySpotPos(city.seed,a.d);
+    a.x=p.x;a.y=p.y;
+    const d2=dist2(cityPos.x,cityPos.y,p.x,p.y);
+    if(d2<bd*1.2&&d2<95*95){bd=d2;nearThing={kind:'activity',act:a};}
+  }
   const hint=$('interactHint');
   if(nearThing){
     hint.style.display='block';
@@ -3222,6 +3756,8 @@ function cityUpdate(dt){
       const d=city.districts[nearThing.gate.d];
       const np=SAVE.settings.party||1;
       hint.textContent=(touchInput.enabled?'DIVE':'[E] DIVE')+(np>1?' ×'+np+' SQUAD':'')+' — '+d.mod.label+' · '+d.mod.desc;
+    } else if(nearThing.kind==='activity'){
+      hint.textContent=(touchInput.enabled?'START':'[E] START')+' — '+ACTIVITY_LABELS[nearThing.act.type];
     } else {
       const n=nearThing.npc;
       const ready=NPCQuestReady(n);
@@ -3241,7 +3777,56 @@ function interact(){
   if(!nearThing||cityPanel||shopFromCity)return;
   if(nearThing.kind==='gate'){
     startRun(city.districts[nearThing.gate.d]);
+  } else if(nearThing.kind==='activity'){
+    startCityActivity(nearThing.act);
   } else openDialog(nearThing.npc);
+}
+function startCityActivity(spot){
+  if(cityAct||!spot)return;
+  const d=city.districts[spot.d];
+  const extra={faction:d.faction||FACTION_IDS[spot.d%3]};
+  cityAct=createActivity(spot.type,((city.seed^hashStr('run'+spot.d+SAVE.stats.runs))>>>0)||1,spot.d,extra);
+  if(!cityAct)return;
+  if(spot.type==='market'){
+    if(SAVE.inventory.length){
+      const it=SAVE.inventory.pop();
+      const y=salvageYield(it);
+      for(const k of MATERIAL_NAMES)SAVE.materials[k]+=y[k]||0;
+      SAVE.cores+=Math.floor((it.price||10)*0.55);
+      notify('Black market fenced '+it.name+' for cores and parts');
+    } else SAVE.cores+=45;
+    finishCityActivity(true);
+    return;
+  }
+  if(spot.type==='faction'){
+    const f=extra.faction;
+    SAVE.rep[f]=(SAVE.rep[f]||0)+12;
+    const rival=FACTIONS[f].rival;
+    if(rival)SAVE.rep[rival]=Math.max(0,(SAVE.rep[rival]||0)-4);
+    finishCityActivity(true);
+    return;
+  }
+  cityActVel.x=cityPos.x;cityActVel.y=cityPos.y;
+  notify(ACTIVITY_LABELS[spot.type]+' started');
+  SFX.click();
+}
+function finishCityActivity(success){
+  if(!cityAct)return;
+  const type=cityAct.type;
+  if(success){
+    const rw=activityReward(type,cityAct.seed,cityAct.dIdx);
+    SAVE.cores+=rw.cores;
+    if(rw.repFaction&&rw.rep){
+      SAVE.rep[rw.repFaction]=(SAVE.rep[rw.repFaction]||0)+rw.rep;
+      const rival=FACTIONS[rw.repFaction].rival;
+      if(rival)SAVE.rep[rival]=Math.max(0,(SAVE.rep[rival]||0)-Math.floor(rw.rep*0.3));
+    }
+    for(const k of MATERIAL_NAMES)SAVE.materials[k]+=(rw.materials&&rw.materials[k])||0;
+    if(SAVE.cityStats[type]!=null)SAVE.cityStats[type]++;
+    notify(ACTIVITY_LABELS[type]+' complete — +'+rw.cores+' ⬡');
+    persist();refreshCityHUD();
+  } else notify(ACTIVITY_LABELS[type]+' failed.');
+  cityAct=null;
 }
 /* ---------- city: render ---------- */
 function cityRender(){
@@ -3361,11 +3946,43 @@ function cityRender(){
       ctx.fillText(n.name,n.x,n.y+32);
     }
   }
+  /* city activity spots */
+  if(city.activities)for(const a of city.activities){
+    const p=activitySpotPos(city.seed,a.d);
+    if(p.x<camx-80||p.x>camx+W+80)continue;
+    const col=a.type==='race'?'#ff3b6b':a.type==='courier'?'#ffe14d':a.type==='hack'?'#7dff8a':'#b96bff';
+    ctx.globalCompositeOperation='lighter';
+    drawGlow(p.x,p.y,18+4*Math.sin(menuT*3+a.d),col,0.35);
+    ctx.globalCompositeOperation='source-over';
+    ctx.strokeStyle=col;ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.arc(p.x,p.y,14+2*Math.sin(menuT*4+a.d),0,Math.PI*2);ctx.stroke();
+    if(nearThing&&nearThing.kind==='activity'&&nearThing.act===a){
+      ctx.font='10px monospace';ctx.textAlign='center';ctx.fillStyle='#cfe0ff';
+      ctx.fillText(ACTIVITY_LABELS[a.type],p.x,p.y+28);
+    }
+  }
+  if(cityAct&&cityAct.type==='race'&&cityAct.rings){
+    for(let ri=0;ri<cityAct.rings.length;ri++){
+      const ring=cityAct.rings[ri];
+      const hit=ri<cityAct.idx,done=ri===cityAct.idx;
+      ctx.strokeStyle=hit?'#7dff8a':done?'#ffe14d':'#3df2ff';
+      ctx.lineWidth=done?3:2;
+      ctx.globalAlpha=hit?0.35:0.75;
+      ctx.beginPath();ctx.arc(ring.x,ring.y,ring.r,0,Math.PI*2);ctx.stroke();
+      ctx.globalAlpha=1;
+    }
+  }
+  if(cityAct&&cityAct.type==='courier'){
+    const dest=activitySpotPos(cityAct.seed^cityAct.dest*997,cityAct.dest);
+    ctx.strokeStyle='#ffe14d';ctx.lineWidth=2;ctx.setLineDash([8,10]);
+    ctx.beginPath();ctx.arc(dest.x,dest.y,70,0,Math.PI*2);ctx.stroke();
+    ctx.setLineDash([]);
+  }
   /* player rig */
   ctx.globalCompositeOperation='lighter';
   drawGlow(cityPos.x,cityPos.y,30,'#3df2ff',0.5);
   ctx.globalCompositeOperation='source-over';
-  drawInterceptor(cityPos.x,cityPos.y,cityPos.aim,{color:'#3df2ff',t:menuT,skin:0,
+  drawInterceptor(cityPos.x,cityPos.y,cityPos.aim,{color:selectedChassis().color,t:menuT,skin:0,chassis:SAVE.garage.chassis,trailColor:selectedTrail().color,
     boost:(keys['w']||keys['a']||keys['s']||keys['d']||touchInput.mx||touchInput.my)?0.7:0.15,
     player:{weapons:[{id:'blaster',lvl:1},{id:'rail',lvl:1}]}});
   ctx.restore();
@@ -3472,12 +4089,14 @@ function rootNode(npc){
     }
     return node;
   }
-  if(npc.role==='armory')return {
-    text:npcGreeting(npc),
-    opts:[
-      {label:'Open the Armory (permanent upgrades)',act:()=>{closePanel();shopFromCity=true;$('cityhud').classList.remove('on');refreshShop();show('shop');}},
-      {label:'Leave',act:'close'},
-    ]};
+	  if(npc.role==='armory')return {
+	    text:npcGreeting(npc),
+	    opts:[
+	      {label:'Open the Armory (permanent upgrades)',act:()=>{closePanel();shopFromCity=true;$('cityhud').classList.remove('on');refreshShop();show('shop');}},
+	      {label:'Open the Garage (ship chassis)',act:()=>openGarage()},
+	      {label:'Open the Workshop (gear upgrades)',act:()=>{closePanel();openWorkshop();}},
+	      {label:'Leave',act:'close'},
+	    ]};
   return {text:npcGreeting(npc),opts:[
     {label:'Anything else?',go:()=>({text:flavorLine(npc),opts:[{label:'Anything else?',go:()=>rootNode(npc)},{label:'Leave',act:'close'}]})},
     {label:'Leave',act:'close'},
@@ -3566,8 +4185,41 @@ function togglePanel(p){
   cityPanel=p;
   if(p==='inv')renderInv();
   if(p==='journal')renderJournal();
+  if(p==='workshop')renderWorkshop();
   $(p).classList.add('on');
   SFX.click();
+}
+function openWorkshop(){
+  closePanel();cityPanel='workshop';
+  renderWorkshop();$('workshop').classList.add('on');SFX.click();
+}
+function renderWorkshop(){
+  $('wsCores').textContent=SAVE.cores;
+  $('wsMat').textContent=materialText(SAVE.materials);
+  $('wsTier').textContent=SAVE.workshop.tier;
+  $('wsEquip').innerHTML=SLOT_NAMES.map(s=>{
+    const it=SAVE.equip[s];
+    return '<div class="eqslot"><div class="slabel">'+SLOT_INFO[s].icon+' '+s+'</div>'+
+      (it?'<div class="iname" style="color:'+RARITIES[it.rarity].color+'">'+itemTitle(it)+'</div>'+
+          '<div class="imods">'+modText(it.mods)+'</div>'
+        :'<div class="dim" style="margin-top:14px">— empty —</div>')+
+      '</div>';
+  }).join('');
+  let acts='';
+  for(const s of SLOT_NAMES){
+    const it=SAVE.equip[s];
+    if(!it)continue;
+    const uc=upgradeCost(it),rc=rerollAffixCost(it,SAVE.workshop.tier);
+    acts+='<div class="item" style="--ic:'+RARITIES[it.rarity].color+';width:240px">'+
+      '<div class="iname">'+SLOT_INFO[it.slot].icon+' '+it.name+'</div>'+
+      '<button class="sbuy" data-wsup="'+s+'" '+(canPayMaterials(uc)?'':'disabled')+'>Upgrade · ⬡ '+uc.cores+'</button> '+
+      '<button class="sbuy" data-wsreroll="'+s+'" '+(canPayMaterials(rc)?'':'disabled')+'>Reroll affix · ⬡ '+rc.cores+'</button></div>';
+  }
+  const tc=workshopTierCost(SAVE.workshop.tier);
+  acts+='<div class="item" style="--ic:#ffe14d;width:240px"><div class="iname">Workshop Tier</div>'+
+    '<div class="imods">Better reroll bounds · max tier 5</div>'+
+    '<button class="sbuy" data-wstier="1" '+(SAVE.workshop.tier>=5||!canPayMaterials(tc)?'disabled':'')+'>Upgrade tier · ⬡ '+tc.cores+'</button></div>';
+  $('wsActions').innerHTML=acts||'<p class="dim">Equip gear to upgrade or reroll affixes here.</p>';
 }
 function closePanel(){
   if(!cityPanel)return;
@@ -3576,11 +4228,16 @@ function closePanel(){
 }
 function renderInv(){
   $('invCores').textContent=SAVE.cores;
+  $('invCap').textContent='cargo '+SAVE.inventory.length+' / '+invCapacity();
+  $('matLine').textContent=materialText(SAVE.materials);
   $('eqRow').innerHTML=SLOT_NAMES.map(s=>{
     const it=SAVE.equip[s];
+    const cost=it?upgradeCost(it):null;
+    const costTxt=cost?'⬡ '+cost.cores+' · '+materialText(cost.materials):'';
     return '<div class="eqslot"><div class="slabel">'+SLOT_INFO[s].icon+' '+s+'</div>'+
-      (it?'<div class="iname" style="color:'+RARITIES[it.rarity].color+'">'+it.name+'</div>'+
+      (it?'<div class="iname" style="color:'+RARITIES[it.rarity].color+'">'+itemTitle(it)+'</div>'+
           '<div class="imods">'+modText(it.mods)+'</div>'+
+          '<button class="sbuy" data-upgrade="'+s+'" '+(canPayMaterials(cost)?'':'disabled')+'>Upgrade<br>'+costTxt+'</button> '+
           '<button class="sbuy" data-uneq="'+s+'">Unequip</button>'
         :'<div class="dim" style="margin-top:14px">— empty —</div>')+
       '</div>';
@@ -3604,11 +4261,13 @@ function renderInv(){
   $('cyberInv').innerHTML=ch;
   $('invGrid').innerHTML=SAVE.inventory.map((it,i)=>
     '<div class="item" style="--ic:'+RARITIES[it.rarity].color+'">'+
-    '<div class="iname">'+SLOT_INFO[it.slot].icon+' '+it.name+'</div>'+
-    '<div class="imods">'+modText(it.mods)+'</div>'+
+    '<div class="iname">'+itemTitle(it)+'</div>'+
+    '<div class="imods">'+modText(it.mods)+'<br>score '+Math.round(itemScore(it))+'</div>'+
     '<button class="sbuy" data-eq="'+i+'">Equip</button> '+
+    '<button class="sbuy" data-salvage="'+i+'">Salvage</button> '+
     '<button class="sbuy" data-sell="'+i+'">Sell ⬡'+sellValue(it)+'</button></div>'
   ).join('')||'<p class="dim">No gear yet — elites and bosses drop salvage in the rift.</p>';
+  $('btnSalvageAll').disabled=!SAVE.inventory.length;
 }
 function renderJournal(){
   const w=W_();
@@ -3675,7 +4334,7 @@ function vendPrice(npc,it){
     if(ev.d===dIdx&&ev.id==='blackout')m*=1.3;
     if(ev.d===dIdx&&ev.id==='convoy')m*=0.75;
   }
-  return Math.max(5,Math.round(it.price*(1-0.06*tier)*m));
+  return Math.max(5,Math.round(it.price*(1-0.06*tier)*m*permitDiscount()));
 }
 function sellValue(it){
   let m=0.4;
@@ -3757,10 +4416,10 @@ function buyVendor(idx){
   const stock=vendorStock(npc);
   const it=stock[idx];if(!it)return false;
   const price=vendPrice(npc,it);
-  if(SAVE.cores<price||SAVE.inventory.length>=24)return false;
+  if(SAVE.cores<price)return false;
   SAVE.cores-=price;
   it.uid=SAVE.uidc++;
-  SAVE.inventory.push(it);
+  addItem(it);
   vendorSold[key][idx]=true;
   persist();renderVendor(npc);refreshCityHUD();
   SFX.buy();
@@ -3820,9 +4479,20 @@ $('inv').addEventListener('click',e=>{
   const t=e.target;if(!t||!t.dataset)return;
   if(t.dataset.eq!=null){equipItem(+t.dataset.eq);renderInv();SFX.click();}
   else if(t.dataset.sell!=null){sellItem(+t.dataset.sell);renderInv();refreshCityHUD();SFX.buy();}
+  else if(t.dataset.salvage!=null){salvageItem(+t.dataset.salvage);renderInv();refreshCityHUD();SFX.buy();}
   else if(t.dataset.uneq!=null){unequipItem(t.dataset.uneq);renderInv();SFX.click();}
+  else if(t.dataset.upgrade!=null){upgradeEquipped(t.dataset.upgrade);renderInv();refreshCityHUD();SFX.buy();}
   else if(t.dataset.cweq!=null){cwEquip(t.dataset.cweq);renderInv();SFX.buy();}
   else if(t.dataset.cwuneq!=null){cwUnequip(t.dataset.cwuneq);renderInv();SFX.click();}
+});
+$('btnSalvageAll').addEventListener('click',()=>{salvageAllLowerValue();renderInv();refreshCityHUD();SFX.buy();});
+$('btnWorkshop').addEventListener('click',openWorkshop);
+$('btnWsClose').addEventListener('click',closePanel);
+$('workshop').addEventListener('click',e=>{
+  const t=e.target;if(!t||!t.dataset)return;
+  if(t.dataset.wsup){upgradeEquipped(t.dataset.wsup);renderWorkshop();refreshCityHUD();SFX.buy();}
+  else if(t.dataset.wsreroll){rerollEquipped(t.dataset.wsreroll);renderWorkshop();refreshCityHUD();SFX.buy();}
+  else if(t.dataset.wstier){upgradeWorkshopTier();renderWorkshop();refreshCityHUD();SFX.buy();}
 });
 $('vendGrid').addEventListener('click',e=>{
   const t=e.target;
@@ -3976,6 +4646,7 @@ if(HASH==='#city'||HASH==='#citydlg'||HASH==='#touchcity'){
   },200);
 }
 if(HASH==='#data'){SAVE.settings.sound=false;openDataPanel();}
+if(HASH==='#garage'){SAVE.settings.sound=false;renderGarage();show('garage');}
 if(HASH==='#cyber'){SAVE.settings.sound=false;startRun();openCyberOffer();}
 if(HASH==='#touchrun'){SAVE.settings.sound=false;startRun();refreshTouchHUD(true);}
 if(HASH==='#ship'){
@@ -3983,6 +4654,7 @@ if(HASH==='#ship'){
   startRun(districtByIndex(2));
   run.players.forEach((pl,i)=>{
     pl.x=(i%2)*120-60;pl.y=Math.floor(i/2)*95-48;pl.aim=-0.2+i*0.28;
+    pl.chassis=CHASSIS_IDS[i+1]||'skiff';
     pl.weapons=[
       {id:'blaster',lvl:3,cd:0,phase:0},
       {id:['rail','seeker','orbit','bolt'][i],lvl:2,cd:0,phase:0},
@@ -4042,9 +4714,11 @@ window.__TEST={
   openDialog,dlgChoose,getDlg:()=>dlg,closePanel,togglePanel,
   setTouchEnabled,setTouchVector,touchInput:()=>touchInput,refreshTouchHUD,
   getQuest,acceptQuest,turnInQuest,questEvent,questComplete,bountyId,
-  genItem,addItem,itemStat,equipItem,unequipItem,sellItem,
-  vendorStock,openVendor,buyVendor,vendPrice,
-  FACTIONS,DISTRICT_DEFS,NPC_DEFS,QUEST_DEFS,CHAINS,RARITIES,
+	  genItem,addItem,itemStat,equipItem,unequipItem,sellItem,salvageItem,salvageAllLowerValue,
+	  upgradeEquipped,inventoryCapacity:invCapacity,autosellLoot,itemScore,salvageYield,upgradeCost,upgradeItem,
+	  vendorStock,openVendor,buyVendor,vendPrice,
+	  FACTIONS,DISTRICT_DEFS,NPC_DEFS,QUEST_DEFS,CHAINS,RARITIES,CHASSIS_DEFS,TRAIL_DEFS,
+	  renderGarage,buyChassis,selectChassis,buyTrail,selectTrail,buyMaterialPack,buyConsumable,
   npc:id=>city?city.npcs.find(n=>n.id===id):null,
   /* co-op */
   hurtPlayer,nearestPlayer,camCenter,playerInput,PLAYER_KEYS,PLAYER_COLORS,

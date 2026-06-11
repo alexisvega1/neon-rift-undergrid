@@ -201,6 +201,25 @@ t('shop purchase deducts cores and applies next run', () => {
   assert(T.getRun().p.maxhp === 120, 'Hull Plating did not apply (+20 HP)');
 });
 
+t('garage chassis selection persists', () => {
+  const save = T.getSave();
+  save.cores = 5000;
+  assert(T.buyChassis('hypercar'), 'hypercar purchase failed');
+  assert(save.garage.chassis === 'hypercar' && save.garage.owned.includes('hypercar'), 'chassis not selected/owned');
+  assert(T.buyTrail('magenta'), 'trail purchase failed');
+  assert(save.garage.trail === 'magenta', 'trail not selected');
+  const raw = JSON.parse(store.get('neonrift_save_v1'));
+  assert(raw.garage.chassis === 'hypercar' && raw.garage.trail === 'magenta', 'garage not persisted');
+});
+
+t('inventory capacity upgrade expands cargo', () => {
+  const save = T.getSave();
+  save.cores = 10000;
+  const c0 = T.inventoryCapacity();
+  assert(T.buyMeta('cargo'), 'cargo purchase failed');
+  assert(T.inventoryCapacity() === c0 + 6, 'capacity did not grow by 6');
+});
+
 t('insufficient cores blocks purchase', () => {
   const save = T.getSave();
   save.cores = 0;
@@ -440,9 +459,26 @@ t('boss kills always drop salvage into the run', () => {
   assert(T.getSave().inventory.length === inv0 + 1, 'salvage not banked at run end');
 });
 
+t('autosell keeps stronger loot and sells weak items', () => {
+  const save = T.getSave();
+  save.meta.cargo = 0;
+  save.inventory = [{ uid: 8001, name: 'Weak Chip', slot: 'chip', rarity: 'common', mods: { dmg: 1 }, price: 10, lvl: 1 }];
+  for (let i = 0; i < 23; i++)
+    save.inventory.push({ uid: 8100 + i, name: 'Filler Shell ' + i, slot: 'shell', rarity: 'common', mods: { hp: 2 + i }, price: 20 + i, lvl: 1 });
+  const best = { uid: 9001, name: 'Best Augment', slot: 'augment', rarity: 'epic', mods: { dmg: 25, cores: 15 }, price: 300, lvl: 3 };
+  const mid = { uid: 9002, name: 'Mid Shell', slot: 'shell', rarity: 'rare', mods: { hp: 30 }, price: 120, lvl: 1 };
+  const cores0 = save.cores;
+  const res = T.autosellLoot([best, mid]);
+  assert(save.inventory.some(it => it.uid === best.uid), 'best loot not retained');
+  assert(save.inventory.some(it => it.uid === mid.uid), 'mid loot not retained');
+  assert(!save.inventory.some(it => it.uid === 8001), 'weak item was not sold');
+  assert(res.sold.length === 2 && save.cores > cores0, 'autosell did not sell overflow');
+});
+
 t('vendors sell, deduct cores, and mark stock sold', () => {
   const save = T.getSave();
   save.cores = 5000;
+  save.inventory = [];
   T.enterCity(0);
   const mama = T.npc('mama');
   T.openVendor(mama);
@@ -470,6 +506,34 @@ t('journal and inventory panels render without crashing', () => {
   T.enterCity(2);
   T.togglePanel('journal'); T.closePanel();
   T.togglePanel('inv'); T.closePanel();
+});
+
+t('salvage gives materials and equipped gear upgrade raises stats', () => {
+  const save = T.getSave();
+  save.inventory = [{ uid: 9101, name: 'Rare Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10, xp: 5 }, price: 120, lvl: 2 }];
+  save.materials = { scrap: 0, circuit: 0, prism: 0 };
+  assert(T.salvageItem(0), 'salvage failed');
+  assert(save.materials.scrap > 0 && save.materials.circuit > 0, 'materials not awarded');
+  save.equip.chip = { uid: 9102, name: 'Lethal Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10 }, price: 120, lvl: 1 };
+  save.materials = { scrap: 999, circuit: 999, prism: 999 };
+  save.cores = 9999;
+  const before = save.equip.chip.mods.dmg;
+  assert(T.upgradeEquipped('chip'), 'upgrade failed');
+  assert(save.equip.chip.lvl === 2 && save.equip.chip.mods.dmg > before, 'upgrade did not improve item');
+});
+
+t('high-level drafts remain valid at level 200, 500, and 1420', () => {
+  T.startRun();
+  const r = T.getRun(), p = r.p;
+  p.weapons = Object.keys(T.WEAPONS).map(id => ({ id, lvl: T.WEAPONS[id].max, cd: 0, phase: 0 }));
+  for (const id in T.PASSIVES) p.passives[id] = T.PASSIVES[id].max;
+  for (const lvl of [200, 500, 1420]) {
+    r.lvl = lvl;
+    const choices = T.buildChoices(p);
+    assert(choices.length === 3 && choices.every(Boolean), 'bad choices at level ' + lvl);
+    assert(choices.some(c => ['prestige', 'reroll', 'cores', 'heal'].includes(c.kind)), 'no fallback at level ' + lvl);
+  }
+  T.endRun(false);
 });
 
 t('journal territory counts cover all 20 districts', () => {

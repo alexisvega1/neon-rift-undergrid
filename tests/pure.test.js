@@ -13,12 +13,16 @@ new Function(`${m[1]}
   Object.assign(arguments[0], {clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
     repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
     SAVE_VERSION, MIGRATIONS, migrateSave, genDistricts, districtNeighbors, DISTRICT_COUNT,
-    DISTRICT_COLS, DISTRICT_ROWS, LEGACY_DISTRICT_IDS, DISTRICT_IDS});
+    DISTRICT_COLS, DISTRICT_ROWS, LEGACY_DISTRICT_IDS, DISTRICT_IDS, CHASSIS_IDS, TRAIL_IDS,
+    sanitizeChassis, sanitizeGarage, sanitizeMaterials, sanitizeConsumables, inventoryCapacity,
+    itemScore, applyAutosell, salvageYield, upgradeCost, upgradeItem});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
   repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
   SAVE_VERSION, MIGRATIONS, migrateSave, genDistricts, districtNeighbors, DISTRICT_COUNT,
-  DISTRICT_COLS, DISTRICT_ROWS, LEGACY_DISTRICT_IDS, DISTRICT_IDS } = exported;
+  DISTRICT_COLS, DISTRICT_ROWS, LEGACY_DISTRICT_IDS, DISTRICT_IDS, CHASSIS_IDS, TRAIL_IDS,
+  sanitizeChassis, sanitizeGarage, sanitizeMaterials, sanitizeConsumables, inventoryCapacity,
+  itemScore, applyAutosell, salvageYield, upgradeCost, upgradeItem } = exported;
 
 let passed = 0, failed = 0;
 function t(name, fn) {
@@ -35,9 +39,9 @@ t('lerp interpolates', () => {
 });
 t('xp curve is positive and strictly increasing', () => {
   let prev = 0;
-  for (let l = 1; l <= 60; l++) {
+  for (let l = 1; l <= 1420; l++) {
     const v = xpForLevel(l);
-    assert(Number.isInteger(v) && v > 0, `level ${l} gave ${v}`);
+    assert(Number.isInteger(v) && v > 0 && Number.isFinite(v), `level ${l} gave ${v}`);
     assert(v >= prev, `not monotonic at level ${l}`);
     prev = v;
   }
@@ -80,8 +84,8 @@ t('repTier maps reputation to tiers monotonically', () => {
 });
 t('sanitizeItem accepts a valid item and rounds mods', () => {
   const it = sanitizeItem({ uid: 3, name: 'Lethal Chip', slot: 'chip', rarity: 'rare',
-    mods: { dmg: 11.91, hp: 20 }, price: 99.7 });
-  assert(it && it.mods.dmg === 11.9 && it.mods.hp === 20 && it.price === 100 && it.uid === 3);
+    mods: { dmg: 11.91, hp: 20 }, price: 99.7, lvl: 4 });
+  assert(it && it.mods.dmg === 11.9 && it.mods.hp === 20 && it.price === 100 && it.uid === 3 && it.lvl === 4);
 });
 t('sanitizeItem rejects garbage', () => {
   for (const raw of [null, 7, 'x', {}, { name: 'a', slot: 'hat', rarity: 'rare', mods: { dmg: 5 } },
@@ -130,6 +134,21 @@ t('mergeSave clamps squad size to 1-4 and defaults to solo', () => {
   assert(mergeSave({ settings: { party: -2 } }).settings.party === 1);
   assert(mergeSave({ settings: { party: 'four' } }).settings.party === 1);
 });
+t('mergeSave v6: garage, materials, consumables, and capacity sanitize safely', () => {
+  const r = mergeSave({ garage: { chassis: 'bogus', owned: ['hypercar', 'nope'], trail: 'gold', trails: ['gold'] },
+    materials: { scrap: 12.8, circuit: -5, prism: 2 }, consumables: { eliteBait: 3.7, bossBait: 200 },
+    meta: { cargo: 2 } });
+  assert(r.v === SAVE_VERSION && r.garage.chassis === 'skiff', 'invalid chassis not defaulted');
+  assert(r.garage.owned.includes('skiff') && r.garage.owned.includes('hypercar'), 'garage ownership sanitized badly');
+  assert(r.garage.trail === 'gold', 'valid trail not preserved');
+  assert(r.materials.scrap === 12 && r.materials.circuit === 0 && r.materials.prism === 2, 'materials bad');
+  assert(r.consumables.eliteBait === 3 && r.consumables.bossBait === 99, 'consumables bad');
+  assert(inventoryCapacity(r.meta) === 36, 'capacity upgrade math bad');
+});
+t('chassis and trail sanitizers default invalid ids', () => {
+  assert(sanitizeChassis('lightcycle') === 'lightcycle' && sanitizeChassis('x') === 'skiff');
+  assert(TRAIL_IDS.includes('cyan') && CHASSIS_IDS.length === 5);
+});
 t('mergeSave migrates a v1 save, preserving cores/meta/stats', () => {
   const v1 = { v: 1, cores: 321, meta: { vit: 2 }, stats: { best: 100, kills: 50, runs: 3, wins: 1 },
     settings: { sound: false } };
@@ -146,6 +165,11 @@ t('migrateSave walks every step and stamps the current version', () => {
   const out = migrateSave({ v: 1, cores: 50 });
   assert(out.v === SAVE_VERSION && out.cores === 50, 'chain did not complete: v' + out.v);
 });
+t('migrateSave v5 adds v6 economy fields without losing progress', () => {
+  const out = mergeSave(migrateSave({ v: 5, cores: 88, inventory: [{ name: 'Old Chip', slot: 'chip', rarity: 'common', mods: { dmg: 5 } }] }));
+  assert(out.v === SAVE_VERSION && out.cores === 88 && out.inventory.length === 1, 'progress lost');
+  assert(out.garage.chassis === 'skiff' && out.materials.scrap === 0 && out.consumables.eliteBait === 0, 'v6 defaults missing');
+});
 t('migrateSave treats a missing version as v1', () => {
   const out = migrateSave({ cores: 9 });
   assert(out.v === SAVE_VERSION && out.cores === 9);
@@ -160,6 +184,26 @@ t('migrateSave passes garbage through for mergeSave to default', () => {
   assert(migrateSave(null) === null);
   const r = mergeSave(migrateSave(null));
   assert(r.v === SAVE_VERSION && r.cores === 0);
+});
+
+t('autosell keeps the highest-value items and sells weakest first', () => {
+  const weak = { name: 'Weak Chip', slot: 'chip', rarity: 'common', mods: { dmg: 1 }, price: 10, lvl: 1 };
+  const mid = { name: 'Mid Shell', slot: 'shell', rarity: 'rare', mods: { hp: 20 }, price: 100, lvl: 1 };
+  const best = { name: 'Best Augment', slot: 'augment', rarity: 'epic', mods: { dmg: 20, cores: 10 }, price: 300, lvl: 3 };
+  const res = applyAutosell([weak], [mid, best], 2, 0.4);
+  assert(res.kept.includes(best) && res.kept.includes(mid), 'best items not retained');
+  assert(res.sold.includes(weak) && res.cores === 4, 'weak item not sold first');
+  assert(itemScore(best) > itemScore(mid) && itemScore(mid) > itemScore(weak), 'score ordering bad');
+});
+
+t('salvage yields materials and upgrade raises item stats', () => {
+  const it = { name: 'Rare Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10, xp: 5 }, price: 120, lvl: 2 };
+  const y = salvageYield(it);
+  assert(y.scrap > 0 && y.circuit > 0 && y.prism === 0, 'rare salvage yield bad');
+  const cost = upgradeCost(it);
+  assert(cost.cores > 0 && cost.materials.scrap > 0, 'upgrade cost bad');
+  const up = upgradeItem(it);
+  assert(up.lvl === 3 && up.mods.dmg > it.mods.dmg && up.mods.xp > it.mods.xp && up.name === it.name, 'upgrade did not preserve and improve');
 });
 
 t('genDistricts is deterministic for a seed', () => {
