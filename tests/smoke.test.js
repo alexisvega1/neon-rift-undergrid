@@ -2029,5 +2029,124 @@ t('rift entry from a 3d city starts a classic run', () => {
   save.settings.visualMode = prev;
 });
 
+/* ---- combat VFX layer ---- */
+
+t('railgun charges before firing, then leaves a beam, ion trail and flash', () => {
+  T.getSave().settings.party = 1;
+  T.startRun();
+  const r = T.getRun();
+  T.applyChoice({ kind: 'w', id: 'rail', lvl: 1 });
+  r.p.weapons = r.p.weapons.filter(w => w.id === 'rail');
+  r.p.hp = r.p.maxhp = 99999;
+  const w = r.p.weapons[0];
+  let sawCharge = false;
+  for (let i = 0; i < 3600 && !r.fx.some(q => q.type === 'beam'); i++) {
+    T.update(1 / 60); T.render();
+    if (w.charge > 0) sawCharge = true; /* loop guard: still pre-beam here */
+    if (T.state === 'levelup') T.pickCard(0);
+    if (T.state === 'over') break;
+  }
+  assert(sawCharge, 'railgun never entered its charge phase');
+  assert(r.fx.some(q => q.type === 'beam'), 'charged railgun never fired a beam');
+  assert(r.fx.some(q => q.type === 'beamtrail'), 'no lingering ionized trail');
+  assert(r.fx.some(q => q.type === 'flash'), 'no discharge flash');
+  T.render(); /* draws beam + trail + flash branches */
+  T.endRun(false);
+});
+
+t('seeker missiles smoke, track a target, and detonate with an expanding ring', () => {
+  T.startRun();
+  const r = T.getRun();
+  T.applyChoice({ kind: 'w', id: 'seeker', lvl: 1 });
+  r.p.weapons = r.p.weapons.filter(w => w.id === 'seeker');
+  r.p.hp = r.p.maxhp = 99999;
+  let sawMissile = false, sawSmoke = false, sawTracking = false;
+  for (let i = 0; i < 3600 && !r.fx.some(q => q.type === 'boomring'); i++) {
+    T.update(1 / 60); T.render();
+    for (const b of r.bullets) {
+      if (!b.seeker) continue;
+      sawMissile = true;
+      if (b.target && !b.target.dead) sawTracking = true;
+    }
+    if (sawMissile && r.parts.some(p2 => p2.color === '#8a93a6')) sawSmoke = true;
+    if (T.state === 'levelup') T.pickCard(0);
+    if (T.state === 'over') break;
+  }
+  assert(sawMissile, 'no missile ever launched');
+  assert(sawSmoke, 'missiles left no smoke trail');
+  assert(sawTracking, 'missiles never acquired a target');
+  assert(r.fx.some(q => q.type === 'boomring'), 'no expanding detonation ring');
+  T.render();
+  T.endRun(false);
+});
+
+t('pulse blaster alternates barrels, fires visible plasma, and the rack reports status', () => {
+  T.startRun();
+  const r = T.getRun();
+  r.p.hp = r.p.maxhp = 99999;
+  const w = r.p.weapons.find(x => x.id === 'blaster');
+  assert(w, 'starting blaster missing');
+  const barrels = new Set();
+  let sawPlasma = false, sawMuzzle = false;
+  for (let i = 0; i < 1800 && !(barrels.size === 2 && sawPlasma && sawMuzzle); i++) {
+    T.update(1 / 60); T.render();
+    if (w.barrel !== undefined) barrels.add(w.barrel);
+    if (r.bullets.some(b => b.plasma)) sawPlasma = true;
+    if (r.fx.some(q => q.type === 'muzzle')) sawMuzzle = true;
+    if (T.state === 'levelup') T.pickCard(0);
+    if (T.state === 'over') break;
+  }
+  assert(barrels.has(0) && barrels.has(1), 'barrels never alternated');
+  assert(sawPlasma, 'no plasma bolt projectile observed');
+  assert(sawMuzzle, 'no muzzle flash fx observed');
+  T.updateHUD();
+  const rack = elements.weaponRack.innerHTML;
+  assert(rack.includes('PULSE'), 'rack missing the weapon name: ' + rack);
+  assert(/READY|CYCLING|FIRING|CHARGING|IN FLIGHT|ACTIVE/.test(rack), 'rack has no status label: ' + rack);
+  assert(rack.includes('wcd'), 'rack missing the cooldown bar');
+  T.endRun(false);
+});
+
+t('arc lightning precomputes branched chain geometry and EMP sparks', () => {
+  T.startRun();
+  const r = T.getRun();
+  T.applyChoice({ kind: 'w', id: 'bolt', lvl: 1 });
+  r.p.weapons = r.p.weapons.filter(x => x.id === 'bolt');
+  r.p.hp = r.p.maxhp = 99999;
+  let arc = null;
+  for (let i = 0; i < 3600 && !arc; i++) {
+    T.update(1 / 60); T.render();
+    arc = r.fx.find(q => q.type === 'bolt') || null;
+    if (T.state === 'levelup') T.pickCard(0);
+    if (T.state === 'over') break;
+  }
+  assert(arc, 'lightning never fired');
+  assert(arc.path && arc.path.segs.length === arc.pts.length - 1, 'chain geometry not precomputed');
+  T.render(); /* exercises the bloom + branch passes */
+  T.endRun(false);
+});
+
+t('cockpit sortie renders lock compression, weapon rack, and missile trails', () => {
+  for (const k in T.keys) T.keys[k] = false;
+  const c = T.startCockpitRun('skiff');
+  c.hull = 99999;
+  let sawMissile = false;
+  for (let i = 0; i < 1200; i++) {
+    T.cockpitStep(1 / 60); T.cockpitRender();
+    if (c.shots.some(s => s.missile)) sawMissile = true;
+    if (c.ended) break;
+  }
+  assert(c.t > 5, 'sortie stalled');
+  /* steer a target under the reticle so lock compression + missile fire render */
+  c.viewX = 0; c.viewY = 0;
+  c.enemies.length = 0; c.shots.length = 0; c.heat = 0; c.overheat = false;
+  c.missileCd = 0;
+  c.enemies.push({ cls: 'bomber', x: 0, y: 0, z: 1400, hp: 9999, fireT: 99, jinkT: 99, jx: 0, dead: false });
+  for (let i = 0; i < 120; i++) { T.cockpitStep(1 / 60); T.cockpitRender(); if (c.shots.some(s => s.missile)) sawMissile = true; }
+  assert(c.lockT > 0.35, 'lock never acquired on a centered bomber');
+  assert(sawMissile, 'missile never launched on a sustained lock');
+  T.exitCockpit();
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -86,6 +86,21 @@ it. Level scaling continues into extreme levels; if every normal weapon/passive 
 maxed, drafts roll into prestige damage, repairs, rerolls, or core payouts instead
 of dead choices.
 
+**Combat VFX layer:** every weapon now has visible charge / firing / projectile /
+impact states on top of unchanged damage math. The Railgun winds up — glow swells
+on the mount, a compression reticle tightens around the target — then fires a
+white-cored lance that sparks off every ship in line, leaves a lingering ionized
+trail, and flashes the arena. Seeker missiles tube-launch sideways out of the
+bays, stream smoke, fly independent tracking arcs with red lock boxes over their
+targets, and detonate as an expanding ring with debris. Arc Lightning renders a
+stable jagged chain with side branches, node bloom, alpha flicker, and EMP sparks
+at every strike. The Pulse Blaster alternates barrels, throws elongated plasma
+bolts with white-hot cores, and pops a muzzle flash per shot. A weapon status
+rack (bottom-left) reports READY / CHARGING / CYCLING / FIRING / *n* IN FLIGHT
+per weapon with animated cooldown bars; the cockpit sortie gets the same
+treatment — lock-compressing reticle, per-weapon CANNON/MISSILE readout with an
+arming ring, smoke-trailed missiles, and explosions that shed debris fragments.
+
 ### Visual layer
 The Garage offers five procedural chassis: Rift Skiff, Neon Wedge, Deluxe-88 Hover
 Coupe, Outer Rim Interceptor, and Lightcycle Blade. Each has a distinct Canvas
@@ -298,8 +313,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 82 tests: migrations, citizen generation + gear kits, air traffic, 3D driving model, property placement, metro nodes, boost math, cockpit combat math
-node tests/smoke.test.js   # 155 tests: cyberpunk sprites, 3D fallback + parity, vehicle-relative driving, air traffic, portraits, penthouse interior, district crowds, metro map, full RPG loop
+node tests/pure.test.js    # 85 tests: migrations, citizen generation + gear kits, air traffic, 3D driving model, combat VFX state math, property placement, metro nodes, boost math, cockpit combat math
+node tests/smoke.test.js   # 160 tests: cyberpunk sprites, 3D fallback + parity, vehicle-relative driving, combat VFX, air traffic, portraits, penthouse interior, district crowds, metro map, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -317,6 +332,7 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#characters` shows the cyberpunk archetype lineup,
 `#2p5d` / `#isodemo` preview the isolated **2.5D cyberpunk city** rendering prototype (isometric skew, fake-height buildings, depth-sorted entities, neon signs, long shadows, parallax skyline),
 `#ship` showcases chassis variants in a dive,
+`#vfx` runs an auto-playing dive with all four spectacle weapons (railgun charge + lance, missile swarms, lightning chains, plasma barrels) and the weapon status rack,
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
 `#race` auto-starts a street race with AI rivals and auto-drive,
 `#courier` auto-starts a courier run and navigates toward the drop,

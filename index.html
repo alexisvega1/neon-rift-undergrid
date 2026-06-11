@@ -120,6 +120,11 @@
   .wchip{min-width:30px;height:26px;padding:0 7px;display:flex;align-items:center;justify-content:center;
     border:1px solid currentColor;border-radius:3px;background:rgba(4,8,18,.74);font-size:13px;
     box-shadow:0 0 12px rgba(61,242,255,.18);}
+  .wchip.armed{flex-direction:column;align-items:flex-start;justify-content:center;height:auto;
+    padding:3px 8px 4px;min-width:96px;line-height:1.25;}
+  .wchip .wstat{font-size:8px;letter-spacing:.14em;opacity:.85;font-weight:700;}
+  .wchip .wcd{display:block;height:2px;background:currentColor;border-radius:1px;
+    transition:width .08s linear;box-shadow:0 0 6px currentColor;}
 
   /* level-up cards */
   #cards{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;margin:8px 0;}
@@ -1223,6 +1228,49 @@ function driveStep(st,input,dt,C){
   while(aim<-Math.PI)aim+=2*Math.PI;
   return {spd,aim};
 }
+/* ---- combat VFX state math (pure) ----
+   Every weapon gets charge / firing / projectile / impact states the renderer
+   can read. Damage numbers are untouched — this layer is presentation state. */
+const VFX_RAIL_CHARGE=0.5;   /* seconds of railgun wind-up before the beam */
+function railChargeVfx(t01){
+  const k=clamp(t01,0,1);
+  return {glow:k*k,reticle:1-0.72*k,fire:k>=1};
+}
+function weaponHudStatus(w,inFlight){
+  if(w.id==='rail'&&(w.charge||0)>0)
+    return {label:'CHARGING',frac:clamp((w.charge||0)/VFX_RAIL_CHARGE,0,1)};
+  if(w.id==='seeker'&&(inFlight||0)>0)
+    return {label:inFlight+' IN FLIGHT',frac:1};
+  if(w.id==='orbit')return {label:'ACTIVE',frac:1};
+  if((w.cd||0)>0&&(w.cdMax||0)>0)
+    return {label:'CYCLING',frac:clamp(1-w.cd/w.cdMax,0,1)};
+  return {label:'READY',frac:1};
+}
+function boltChainPath(pts,rng){
+  /* precomputed jagged main path + side branches so the arc is stable for its
+     lifetime and flicker comes from alpha, not from re-rolled geometry */
+  const segs=[],branches=[];
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i],b=pts[i+1];
+    const path=[{x:a.x,y:a.y}];
+    const steps=3;
+    for(let j=1;j<steps;j++){
+      const t=j/steps;
+      path.push({x:a.x+(b.x-a.x)*t+(rng()*2-1)*14,
+                 y:a.y+(b.y-a.y)*t+(rng()*2-1)*14});
+    }
+    path.push({x:b.x,y:b.y});
+    segs.push(path);
+    if(rng()<0.75){
+      const m=path[1+Math.floor(rng()*(path.length-2))];
+      const ang=rng()*Math.PI*2,len=16+rng()*26;
+      branches.push([{x:m.x,y:m.y},
+        {x:m.x+Math.cos(ang)*len*0.55,y:m.y+Math.sin(ang)*len*0.55},
+        {x:m.x+Math.cos(ang+(rng()-0.5))*len,y:m.y+Math.sin(ang+(rng()-0.5))*len}]);
+    }
+  }
+  return {segs,branches};
+}
 function sanitizeVisualMode(v){return v==='2.5d-demo'||v==='3d'?v:'classic';}
 function damageVisualTier(hpRatio){
   const r=clamp(hpRatio,0,1);
@@ -1556,7 +1604,7 @@ const QA_HASHES=['#demo','#demo2','#city','#citydlg','#characters','#citizens','
   '#garage','#highlevel','#map','#metromap','#apartment','#apartmentinside','#apartmentt3','#race','#ship','#shipdemo',
   '#touch','#touchcity','#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d',
   '#3dcity','#3dcockpit','#3dapartment','#3dactivity','#3dmetro','#3dperf',
-  '#airtraffic','#3dairtraffic','#penthouseairtraffic'];
+  '#airtraffic','#3dairtraffic','#penthouseairtraffic','#vfx'];
 function isQAHash(h){return typeof h==='string'&&QA_HASHES.indexOf(h)>=0;}
 /* ---- cockpit combat math (pure) ----
    Coordinates: threats live in a normalized flight corridor — x,y in [-1,1]
@@ -3356,12 +3404,17 @@ function fireWeaponsFor(p,dt){
       if(!t){w.cd=0.12;continue;}
       const n=lvl>=5?3:lvl>=3?2:1;
       const base=Math.atan2(t.y-p.y,t.x-p.x);
+      /* alternate barrels: bolts leave the left/right cannon ports in turn */
+      w.barrel=1-(w.barrel||0);
+      const boff=(w.barrel?1:-1)*8;
+      const ox=p.x+Math.cos(base+Math.PI/2)*boff,oy=p.y+Math.sin(base+Math.PI/2)*boff;
       for(let i=0;i<n;i++){
         const a=base+(i-(n-1)/2)*0.13;
-        run.bullets.push({x:p.x,y:p.y,vx:Math.cos(a)*580,vy:Math.sin(a)*580,
-          dmg:(8+3.5*lvl)*M,r:4,life:1.15,pierce:lvl>=5?1:0,color:WEAPONS.blaster.color,src:'blaster'});
+        run.bullets.push({x:ox,y:oy,vx:Math.cos(a)*580,vy:Math.sin(a)*580,
+          dmg:(8+3.5*lvl)*M,r:4,life:1.15,pierce:lvl>=5?1:0,color:WEAPONS.blaster.color,src:'blaster',plasma:true});
       }
-      w.cd=0.52*Math.pow(0.87,lvl-1)*cdMult(p);
+      run.fx.push({type:'muzzle',x:ox,y:oy,a:base,t:0.07,life:0.07,color:WEAPONS.blaster.color});
+      w.cdMax=w.cd=0.52*Math.pow(0.87,lvl-1)*cdMult(p);
       SFX.shoot();
     }
     else if(w.id==='bolt'){
@@ -3371,40 +3424,62 @@ function fireWeaponsFor(p,dt){
       let dmg=(14+7*lvl)*M;
       for(let i=0;i<2+lvl&&cur;i++){
         damageEnemy(cur,dmg,0,0,'bolt');hit.add(cur);pts.push({x:cur.x,y:cur.y});
+        burst(cur.x,cur.y,'#fff7c0',5,260); /* EMP sparks at each strike */
         dmg*=0.82;
         cur=nearestEnemy(cur.x,cur.y,250,hit);
       }
-      run.fx.push({type:'bolt',pts,t:0.22,color:WEAPONS.bolt.color});
-      w.cd=(2.4-0.16*lvl)*cdMult(p);
+      /* stable jagged geometry + branches; flicker comes from alpha in render */
+      const path=boltChainPath(pts,mulberry32((Math.random()*1e9)|0));
+      run.fx.push({type:'bolt',pts,path,t:0.3,life:0.3,color:WEAPONS.bolt.color});
+      run.shake=Math.min(8,run.shake+1.2);
+      w.cdMax=w.cd=(2.4-0.16*lvl)*cdMult(p);
     }
     else if(w.id==='nova'){
       run.rings.push({x:p.x,y:p.y,r:10,maxR:135+38*lvl,spd:430,
         dmg:(16+8*lvl)*M,hit:new Set(),color:WEAPONS.nova.color,src:'nova'});
-      w.cd=(4.4-0.3*lvl)*cdMult(p);
+      w.cdMax=w.cd=(4.4-0.3*lvl)*cdMult(p);
       run.shake=Math.min(10,run.shake+2);
       SFX.nova();
     }
     else if(w.id==='rail'){
-      const t=nearestEnemy(p.x,p.y,640);
-      if(!t){w.cd=0.3;continue;}
+      /* charge phase: glow builds on the mount and the reticle compresses
+         around the target before the lance fires */
+      const t=(w.chargeTgt&&!w.chargeTgt.dead)?w.chargeTgt:nearestEnemy(p.x,p.y,640);
+      if(!t){w.cd=0.3;w.charge=0;w.chargeTgt=null;continue;}
+      w.chargeTgt=t;
+      w.charge=(w.charge||0)+dt;
+      if(w.charge<VFX_RAIL_CHARGE)continue;
+      w.charge=0;w.chargeTgt=null;
       const a=Math.atan2(t.y-p.y,t.x-p.x);
       const x2=p.x+Math.cos(a)*950,y2=p.y+Math.sin(a)*950;
       const width=16+2*lvl,dmg=(34+16*lvl)*M;
       for(const e of run.enemies)
-        if(!e.dead&&segDist(e.x,e.y,p.x,p.y,x2,y2)<width+e.r)damageEnemy(e,dmg,0,0,'rail');
-      run.fx.push({type:'beam',x1:p.x,y1:p.y,x2,y2,t:0.18,color:WEAPONS.rail.color,w:width});
-      run.shake=Math.min(10,run.shake+3);
-      w.cd=(3.1-0.2*lvl)*cdMult(p);
+        if(!e.dead&&segDist(e.x,e.y,p.x,p.y,x2,y2)<width+e.r){
+          damageEnemy(e,dmg,Math.cos(a)*26,Math.sin(a)*26,'rail');
+          burst(e.x,e.y,'#caffd9',9,330); /* sparks ripped off every ship in line */
+          run.fx.push({type:'impact',x:e.x,y:e.y,t:0.3,life:0.3,color:'#eafff2'});
+        }
+      run.fx.push({type:'beam',x1:p.x,y1:p.y,x2,y2,t:0.2,life:0.2,color:'#eaffff',w:width});
+      run.fx.push({type:'beamtrail',x1:p.x,y1:p.y,x2,y2,t:0.7,life:0.7,color:WEAPONS.rail.color,w:width*0.5});
+      run.fx.push({type:'flash',t:0.12,life:0.12,color:'190,255,230'});
+      run.shake=Math.min(12,run.shake+5);
+      SFX.nova();
+      w.cdMax=w.cd=(3.1-0.2*lvl)*cdMult(p);
     }
     else if(w.id==='seeker'){
       const n=1+Math.floor(lvl/2);
       for(let i=0;i<n;i++){
-        const a=rand(0,Math.PI*2);
-        run.bullets.push({x:p.x,y:p.y,vx:Math.cos(a)*240,vy:Math.sin(a)*240,
-          dmg:(18+8*lvl)*M,r:5,life:3.2,pierce:0,seeker:true,aoe:62,
+        /* missiles tube-launch sideways out of the bays, then arc onto targets */
+        const side=i%2?1:-1;
+        const a=(p.aimA!=null?p.aimA:rand(0,Math.PI*2))+side*(1.9+rand(-0.3,0.3));
+        const bx=p.x+Math.cos(a)*10,by=p.y+Math.sin(a)*10;
+        run.bullets.push({x:bx,y:by,vx:Math.cos(a)*240,vy:Math.sin(a)*240,
+          dmg:(18+8*lvl)*M,r:5,life:3.2,pierce:0,seeker:true,aoe:62,trailT:0,
           color:WEAPONS.seeker.color,target:null,src:'seeker'});
+        run.fx.push({type:'muzzle',x:bx,y:by,a,t:0.09,life:0.09,color:WEAPONS.seeker.color});
       }
-      w.cd=(1.9-0.13*lvl)*cdMult(p);
+      w.cdMax=w.cd=(1.9-0.13*lvl)*cdMult(p);
+      SFX.shoot();
     }
     if(w.cd>0&&cwHas('quantum_echo')&&Math.random()<0.3)w.cd*=0.12;
   }
@@ -3500,6 +3575,13 @@ function update(dt){
   /* player bullets */
   for(const b of run.bullets){
     if(b.seeker){
+      /* exhaust smoke puffs along the flight path */
+      b.trailT=(b.trailT||0)-dt;
+      if(b.trailT<=0&&run.parts.length<520){
+        b.trailT=0.04;
+        run.parts.push({x:b.x,y:b.y,vx:rand(-18,18),vy:rand(-18,18),
+          t:rand(0.3,0.5),life:0.5,color:'#8a93a6',r:rand(1.6,2.8)});
+      }
       if(!b.target||b.target.dead)b.target=nearestEnemy(b.x,b.y,700);
       if(b.target){
         const want=Math.atan2(b.target.y-b.y,b.target.x-b.x);
@@ -3518,8 +3600,12 @@ function update(dt){
       const rr=b.r+e.r;
       if(dist2(b.x,b.y,e.x,e.y)<rr*rr){
         if(b.seeker){
-          burst(b.x,b.y,b.color,14,240);
-          run.shake=Math.min(8,run.shake+1);
+          /* bright expanding sphere + debris fragments */
+          burst(b.x,b.y,b.color,12,260);
+          burst(b.x,b.y,'#ffe9c0',8,340);
+          burst(b.x,b.y,'#7a8699',7,180);
+          run.fx.push({type:'boomring',x:b.x,y:b.y,t:0.35,life:0.35,maxR:b.aoe*1.15,color:b.color});
+          run.shake=Math.min(9,run.shake+2);
           for(const e2 of run.enemies)
             if(!e2.dead&&dist2(b.x,b.y,e2.x,e2.y)<b.aoe*b.aoe)damageEnemy(e2,b.dmg,0,0,b.src);
           b.dead=true;
@@ -4111,7 +4197,38 @@ function render(){
   }
   /* bullets */
   for(const b of run.bullets){
-    drawGlow(b.x,b.y,b.r*3.2,b.color,1);
+    if(b.plasma){
+      /* elongated plasma bolt along its velocity, white-hot core */
+      const sp=Math.hypot(b.vx,b.vy)||1,ux=b.vx/sp,uy=b.vy/sp,L=13;
+      ctx.strokeStyle=b.color;ctx.lineWidth=4.4;ctx.lineCap='round';
+      ctx.beginPath();ctx.moveTo(b.x-ux*L,b.y-uy*L);ctx.lineTo(b.x+ux*L*0.4,b.y+uy*L*0.4);ctx.stroke();
+      ctx.strokeStyle='#ffffff';ctx.lineWidth=1.6;
+      ctx.beginPath();ctx.moveTo(b.x-ux*L*0.7,b.y-uy*L*0.7);ctx.lineTo(b.x+ux*L*0.3,b.y+uy*L*0.3);ctx.stroke();
+      ctx.lineCap='butt';
+      drawGlow(b.x,b.y,b.r*2.4,b.color,0.8);
+    } else if(b.seeker){
+      /* missile dart + engine flare + red tracking box on its target */
+      const a=Math.atan2(b.vy,b.vx);
+      ctx.save();ctx.translate(b.x,b.y);ctx.rotate(a);
+      ctx.fillStyle='#dde6f2';
+      ctx.beginPath();ctx.moveTo(7,0);ctx.lineTo(-5,3);ctx.lineTo(-5,-3);ctx.closePath();ctx.fill();
+      ctx.restore();
+      drawGlow(b.x-Math.cos(a)*6,b.y-Math.sin(a)*6,7,b.color,0.95);
+      if(b.target&&!b.target.dead){
+        const tr=b.target.r+9;
+        ctx.strokeStyle='#ff3b5d';ctx.lineWidth=1.4;ctx.globalAlpha=0.85;
+        for(const sx of [-1,1])for(const sy of [-1,1]){
+          ctx.beginPath();
+          ctx.moveTo(b.target.x+sx*tr,b.target.y+sy*tr-sy*6);
+          ctx.lineTo(b.target.x+sx*tr,b.target.y+sy*tr);
+          ctx.lineTo(b.target.x+sx*tr-sx*6,b.target.y+sy*tr);
+          ctx.stroke();
+        }
+        ctx.globalAlpha=1;
+      }
+    } else {
+      drawGlow(b.x,b.y,b.r*3.2,b.color,1);
+    }
   }
   for(const b of run.ebullets){
     drawGlow(b.x,b.y,b.r*2.8,b.color,1);
@@ -4123,24 +4240,73 @@ function render(){
     ctx.beginPath();ctx.arc(ring.x,ring.y,ring.r,0,Math.PI*2);ctx.stroke();
     ctx.globalAlpha=1;
   }
-  /* fx: bolts & beams */
+  /* fx: bolts, beams, muzzles, impacts, explosions */
+  const fxPath=pts=>{ctx.beginPath();pts.forEach((p2,i)=>i?ctx.lineTo(p2.x,p2.y):ctx.moveTo(p2.x,p2.y));ctx.stroke();};
   for(const q of run.fx){
-    ctx.globalAlpha=clamp(q.t/0.22,0,1);
+    const k=clamp(q.t/(q.life||0.22),0,1);
+    ctx.globalAlpha=k;
     if(q.type==='bolt'){
-      ctx.strokeStyle=q.color;ctx.lineWidth=2.5;
-      ctx.beginPath();
-      for(let i=0;i<q.pts.length-1;i++){
-        const a=q.pts[i],b=q.pts[i+1];
-        ctx.moveTo(a.x,a.y);
-        const mx=(a.x+b.x)/2+rand(-12,12),my=(a.y+b.y)/2+rand(-12,12);
-        ctx.lineTo(mx,my);ctx.lineTo(b.x,b.y);
-      }
-      ctx.stroke();
+      /* lightning: soft bloom pass, colored arc, white core, side branches, flicker */
+      const flick=0.65+0.35*Math.sin(run.t*70+q.t*40);
+      ctx.globalAlpha=k*flick;
+      const geo=q.path||boltChainPath(q.pts,mulberry32(7));
+      ctx.lineCap='round';ctx.lineJoin='round';
+      ctx.strokeStyle=q.color;ctx.lineWidth=7;ctx.globalAlpha=k*flick*0.3;
+      for(const seg of geo.segs)fxPath(seg);
+      ctx.lineWidth=2.4;ctx.globalAlpha=k*flick;
+      for(const seg of geo.segs)fxPath(seg);
+      ctx.strokeStyle='#ffffff';ctx.lineWidth=1;
+      for(const seg of geo.segs)fxPath(seg);
+      ctx.strokeStyle=q.color;ctx.lineWidth=1.2;ctx.globalAlpha=k*flick*0.8;
+      for(const br of geo.branches)fxPath(br);
+      ctx.lineCap='butt';ctx.lineJoin='miter';
+      for(const p2 of q.pts)drawGlow(p2.x,p2.y,14,q.color,k*flick*0.8); /* node bloom */
     } else if(q.type==='beam'){
-      ctx.strokeStyle=q.color;ctx.lineWidth=q.w*ctx.globalAlpha;
+      ctx.strokeStyle=q.color;ctx.lineWidth=q.w*k;
       ctx.beginPath();ctx.moveTo(q.x1,q.y1);ctx.lineTo(q.x2,q.y2);ctx.stroke();
-      ctx.lineWidth=2;ctx.strokeStyle='#ffffff';
+      ctx.lineWidth=Math.max(2,q.w*0.25*k);ctx.strokeStyle='#ffffff';
       ctx.beginPath();ctx.moveTo(q.x1,q.y1);ctx.lineTo(q.x2,q.y2);ctx.stroke();
+      drawGlow(q.x1,q.y1,26,q.color,k); /* muzzle bloom at the mount */
+    } else if(q.type==='beamtrail'){
+      /* ionized lane left behind by the railgun lance */
+      ctx.strokeStyle=q.color;ctx.lineWidth=Math.max(1,q.w*k);
+      ctx.globalAlpha=k*0.55;
+      ctx.beginPath();ctx.moveTo(q.x1,q.y1);ctx.lineTo(q.x2,q.y2);ctx.stroke();
+    } else if(q.type==='muzzle'){
+      ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.a);
+      ctx.fillStyle='#ffffff';
+      ctx.beginPath();ctx.moveTo(2,0);ctx.lineTo(13*k,4.5*k);ctx.lineTo(9*k,0);ctx.lineTo(13*k,-4.5*k);ctx.closePath();ctx.fill();
+      ctx.restore();
+      drawGlow(q.x,q.y,12,q.color,k);
+    } else if(q.type==='impact'){
+      drawGlow(q.x,q.y,30*(1-k)+10,q.color,k);
+    } else if(q.type==='boomring'){
+      const r=(1-k)*q.maxR+8;
+      ctx.strokeStyle=q.color;ctx.lineWidth=3.5*k+0.5;
+      ctx.beginPath();ctx.arc(q.x,q.y,r,0,Math.PI*2);ctx.stroke();
+      drawGlow(q.x,q.y,r*0.7,'#ffffff',k*0.7);
+      drawGlow(q.x,q.y,r,q.color,k*0.5);
+    } else if(q.type==='flash'){
+      /* one-frame area illumination when the railgun discharges */
+      ctx.fillStyle='rgba('+q.color+','+(k*0.16)+')';
+      const cc2=camCenter();
+      ctx.fillRect(cc2.x-W,cc2.y-H,W*2,H*2);
+    }
+    ctx.globalAlpha=1;
+  }
+  /* railgun charge-up: glow swells on the mount, reticle compresses on target */
+  for(const pl of run.players)for(const w of pl.weapons){
+    if(w.id!=='rail'||!(w.charge>0)||!w.chargeTgt||w.chargeTgt.dead)continue;
+    const cv2=railChargeVfx(w.charge/VFX_RAIL_CHARGE);
+    drawGlow(pl.x,pl.y,14+26*cv2.glow,WEAPONS.rail.color,0.35+0.6*cv2.glow);
+    drawGlow(pl.x,pl.y,7,'#ffffff',cv2.glow);
+    const t2=w.chargeTgt,rr=(t2.r+26)*cv2.reticle+6;
+    ctx.strokeStyle=WEAPONS.rail.color;ctx.lineWidth=1.6;
+    ctx.globalAlpha=0.5+0.5*cv2.glow;
+    const rot=run.t*3;
+    for(let i=0;i<4;i++){
+      const a0=rot+i*Math.PI/2;
+      ctx.beginPath();ctx.arc(t2.x,t2.y,rr,a0,a0+0.5);ctx.stroke();
     }
     ctx.globalAlpha=1;
   }
@@ -4489,9 +4655,15 @@ function updateHUD(){
       ';box-shadow:0 0 8px currentColor;color:'+(e.elite||e.boss?'#ffe14d':'#ff3b6b')+'"></i>';
   }
   $('runRadarDots').innerHTML=dots;
+  const seekersInFlight=run.bullets.reduce((n,b)=>n+(b.seeker?1:0),0);
   $('weaponRack').innerHTML=p.weapons.map(w=>{
     const def=WEAPONS[w.id];
-    return '<span class="wchip" title="'+def.name+'" style="color:'+def.color+'">'+def.icon+' '+w.lvl+'</span>';
+    const st=weaponHudStatus(w,w.id==='seeker'?seekersInFlight:0);
+    const firing=st.label==='READY'&&(w.id==='blaster'||w.id==='orbit');
+    return '<span class="wchip armed" title="'+def.name+'" style="color:'+def.color+'">'+
+      '<span>'+def.icon+' '+def.name.split(' ')[0].toUpperCase()+' <b>L'+w.lvl+'</b></span>'+
+      '<span class="wstat">'+(firing?'FIRING':st.label)+'</span>'+
+      '<i class="wcd" style="width:'+Math.round(st.frac*100)+'%"></i></span>';
   }).join('');
   let worst=1;
   for(const pl of run.players)if(!pl.down)worst=Math.min(worst,pl.hp/pl.maxhp);
@@ -7301,12 +7473,23 @@ function ckRenderMissionWorld(vpx,vpy){
     }
     else {
       const b=it.o,p=ckProjPt(vpx,vpy,b.x,b.y,b.z);
-      const r2=(1-b.t/0.5)*90*p.sc+10;
+      const grow=1-b.t/0.5,r2=grow*90*p.sc+10;
       ctx.globalCompositeOperation='lighter';
       drawGlow(p.px,p.py,r2,'#ff9b3d',b.t*1.6);
       drawGlow(p.px,p.py,r2*0.5,'#ffffff',b.t*1.4);
       ctx.strokeStyle='#ffd98a';ctx.globalAlpha=clamp(b.t*2,0,1);
       ctx.beginPath();ctx.arc(p.px,p.py,r2,0,Math.PI*2);ctx.stroke();
+      /* debris fragments thrown outward from the blast */
+      ctx.lineWidth=1.6;
+      for(let i=0;i<7;i++){
+        const a=i*0.897+(b.x+b.y)*0.37; /* stable per-boom spread */
+        const fr=r2*(0.7+(i%3)*0.25),fl=6+grow*14;
+        ctx.strokeStyle=i%2?'#ffb13d':'#9aa6b2';
+        ctx.beginPath();
+        ctx.moveTo(p.px+Math.cos(a)*fr,p.py+Math.sin(a)*fr);
+        ctx.lineTo(p.px+Math.cos(a)*(fr+fl),p.py+Math.sin(a)*(fr+fl));
+        ctx.stroke();
+      }
       ctx.globalAlpha=1;
       ctx.globalCompositeOperation='source-over';
     }
@@ -7318,14 +7501,39 @@ function ckRenderMissionWorld(vpx,vpy){
     const end=ckProjPt(vpx,vpy,t2.x,t2.y,Math.max(60,t2.z));
     const ox=s.side===0?W/2:W*(0.5+s.side*0.14),oy=H*0.745;
     const cx2=lerp(ox,end.px,s.p),cy2=lerp(oy,end.py,s.p);
-    ctx.strokeStyle=s.missile?'#ff9b3d':th.accent;
-    ctx.lineWidth=s.missile?3:1.6;
-    ctx.globalAlpha=0.85;
-    ctx.beginPath();
-    ctx.moveTo(lerp(ox,end.px,Math.max(0,s.p-0.12)),lerp(oy,end.py,Math.max(0,s.p-0.12)));
-    ctx.lineTo(cx2,cy2);
-    ctx.stroke();
-    drawGlow(cx2,cy2,s.missile?12:6,s.missile?'#ff9b3d':th.accent,0.9);
+    if(s.missile){
+      /* smoke trail: fading segments back along the launch arc */
+      for(let i=1;i<=6;i++){
+        const p0=Math.max(0,s.p-i*0.07),p1=Math.max(0,s.p-(i-1)*0.07);
+        ctx.strokeStyle=i<3?'#ffb86b':'#8a93a6';
+        ctx.globalAlpha=Math.max(0,0.7-i*0.11);
+        ctx.lineWidth=Math.max(1,4-i*0.5);
+        ctx.beginPath();
+        ctx.moveTo(lerp(ox,end.px,p0),lerp(oy,end.py,p0));
+        ctx.lineTo(lerp(ox,end.px,p1),lerp(oy,end.py,p1));
+        ctx.stroke();
+      }
+      ctx.globalAlpha=1;
+      drawGlow(cx2,cy2,13,'#ff9b3d',0.95);
+      drawGlow(cx2,cy2,5,'#ffffff',0.9);
+    } else {
+      /* plasma bolt: colored streak + white-hot core */
+      ctx.globalAlpha=0.9;
+      ctx.lineCap='round';
+      ctx.strokeStyle=th.accent;ctx.lineWidth=3.2;
+      ctx.beginPath();
+      ctx.moveTo(lerp(ox,end.px,Math.max(0,s.p-0.12)),lerp(oy,end.py,Math.max(0,s.p-0.12)));
+      ctx.lineTo(cx2,cy2);
+      ctx.stroke();
+      ctx.strokeStyle='#ffffff';ctx.lineWidth=1.2;
+      ctx.beginPath();
+      ctx.moveTo(lerp(ox,end.px,Math.max(0,s.p-0.07)),lerp(oy,end.py,Math.max(0,s.p-0.07)));
+      ctx.lineTo(cx2,cy2);
+      ctx.stroke();
+      ctx.lineCap='butt';
+      drawGlow(cx2,cy2,6,th.accent,0.9);
+      if(s.p<0.22)drawGlow(ox,oy,16*(1-s.p/0.22)+4,th.accent,0.9*(1-s.p/0.22)); /* muzzle flash */
+    }
   }
   ctx.globalAlpha=1;
   /* debris streaking past the canopy */
@@ -7381,16 +7589,18 @@ function ckRenderMissionWorld(vpx,vpy){
 }
 function ckRenderInstruments(vpx,vpy){
   const c=cockpit,th=cockpitTheme();
-  /* central targeting reticle */
-  ctx.strokeStyle=th.hud;ctx.globalAlpha=0.75;ctx.lineWidth=1.5;
-  ctx.beginPath();ctx.arc(vpx,vpy,15,0,Math.PI*2);ctx.stroke();
+  /* central targeting reticle — compresses inward as lock acquires */
+  const lockK=clamp(c.lockT/0.35,0,1);
+  const rr0=15-5*lockK,rr1=23-7*lockK;
+  ctx.strokeStyle=lockK>=1?'#ff3b6b':th.hud;ctx.globalAlpha=0.75;ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.arc(vpx,vpy,rr0,0,Math.PI*2);ctx.stroke();
   for(const a of [0,Math.PI/2,Math.PI,Math.PI*1.5]){
     ctx.beginPath();
-    ctx.moveTo(vpx+Math.cos(a)*15,vpy+Math.sin(a)*15);
-    ctx.lineTo(vpx+Math.cos(a)*23,vpy+Math.sin(a)*23);
+    ctx.moveTo(vpx+Math.cos(a)*rr0,vpy+Math.sin(a)*rr0);
+    ctx.lineTo(vpx+Math.cos(a)*rr1,vpy+Math.sin(a)*rr1);
     ctx.stroke();
   }
-  ctx.fillStyle=th.hud;ctx.fillRect(vpx-1,vpy-1,2,2);
+  ctx.fillStyle=lockK>=1?'#ff3b6b':th.hud;ctx.fillRect(vpx-1,vpy-1,2,2);
   /* horizon ladder / pitch lines */
   ctx.globalAlpha=0.4;
   for(let k=-2;k<=2;k++){
@@ -7426,6 +7636,25 @@ function ckRenderInstruments(vpx,vpy){
   ctx.fillStyle='rgba(0,0,0,0.5)';ctx.fillRect(px2,py2+32,100,11);
   ctx.fillStyle=heatHot?'#ff3b6b':'#ffb13d';
   ctx.fillRect(px2,py2+32,100*c.heat/100,11);
+  /* weapon rack: per-weapon status with an animated missile cooldown ring */
+  const wrx=px2+130,wry=py2+2;
+  const cannonSt=c.overheat?'OVERHEAT':(c.target&&c.lockT>0.35)?'FIRING':'SEARCH';
+  const mslReady=c.missileCd<=0;
+  const mslSt=mslReady?((c.target&&c.lockT>1)?'LOCKED':'READY'):'ARMING '+Math.max(0,c.missileCd).toFixed(1)+'s';
+  ctx.font='10px monospace';ctx.textAlign='left';
+  ctx.fillStyle=c.overheat?'#ff3b6b':th.accent;
+  ctx.fillText('CANNON',wrx,wry);
+  ctx.fillStyle=c.overheat?'#ff3b6b':(cannonSt==='FIRING'?'#7dff8a':th.hud);
+  ctx.fillText(cannonSt,wrx+62,wry);
+  ctx.fillStyle='#ff9b3d';
+  ctx.fillText('MISSILE',wrx,wry+16);
+  ctx.fillStyle=mslReady?(mslSt==='LOCKED'?'#ff3b6b':'#7dff8a'):th.hud;
+  ctx.fillText(mslSt,wrx+62,wry+16);
+  const ringK=clamp(1-c.missileCd/3.5,0,1);
+  ctx.strokeStyle='rgba(0,0,0,0.55)';ctx.lineWidth=3;
+  ctx.beginPath();ctx.arc(wrx+148,wry+8,8,0,Math.PI*2);ctx.stroke();
+  ctx.strokeStyle=mslReady?'#7dff8a':'#ff9b3d';
+  ctx.beginPath();ctx.arc(wrx+148,wry+8,8,-Math.PI/2,-Math.PI/2+ringK*Math.PI*2);ctx.stroke();
   /* status labels strip */
   const lock=c.target&&c.lockT>0.35;
   ctx.font='9px monospace';ctx.textAlign='center';
@@ -9058,6 +9287,20 @@ if(HASH==='#ship'){
   });
   setInterval(()=>{for(let i=0;i<4&&state==='run';i++)update(1/60);},16);
 }
+if(HASH==='#vfx'){
+  /* combat VFX showcase: all four spectacle weapons on a tanky pilot */
+  SAVE.settings.sound=false;SAVE.settings.party=1;
+  startRun();
+  const pl=run.p;
+  pl.maxhp=pl.hp=99999;
+  pl.weapons=[
+    {id:'blaster',lvl:4,cd:0,phase:0},
+    {id:'bolt',lvl:4,cd:0,phase:0},
+    {id:'rail',lvl:3,cd:0,phase:0},
+    {id:'seeker',lvl:4,cd:0,phase:0},
+  ];
+  setInterval(()=>{for(let i=0;i<2&&state==='run';i++)update(1/60);},16);
+}
 if(HASH==='#build'){
   SAVE.settings.sound=false;
   for(const id of ['rift_parasite','lazarus_thread','blackout_core']){SAVE.cyberOwned.push(id);SAVE.cyberEquipped.push(id);}
@@ -9164,6 +9407,7 @@ window.__TEST={
   poiList,POI_COLORS,driveStep,DRIVE3D,getDrive3d:()=>drive3d,
   AIRSHIP_CLASSES,AIRSHIP_CLASS_IDS,TRAFFIC_MIX,airTrafficCount,genAirTraffic,airShipPos,AIR_PAD,
   cityAirTraffic,stepAirConvoy,getAirConvoy:()=>airConvoy,renderAirTraffic2D,
+  VFX_RAIL_CHARGE,railChargeVfx,weaponHudStatus,boltChainPath,
   stepBoostEnergy,boostSpeedMul,sanitizeVisualMode,damageVisualTier,chassisDamageAccent,
   BOOST_MAX,BOOST_DRAIN,BOOST_RECHARGE,BOOST_SPEED_MUL,
 };

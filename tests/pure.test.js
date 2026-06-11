@@ -27,6 +27,7 @@ new Function(`${m[1]}
     AIRSHIP_CLASSES, AIRSHIP_CLASS_IDS, TRAFFIC_MIX, airTrafficCount, genAirTraffic, airShipPos, AIR_PAD,
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     driveStep, DRIVE3D,
+    VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -52,6 +53,7 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   AIRSHIP_CLASSES, AIRSHIP_CLASS_IDS, TRAFFIC_MIX, airTrafficCount, genAirTraffic, airShipPos, AIR_PAD,
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   driveStep, DRIVE3D,
+  VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
   businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -775,6 +777,48 @@ t('driveStep inverts steering in reverse and wraps the heading', () => {
   assert(rev.aim < 0, 'reverse steering not inverted');
   const wrapped = driveStep({ spd: 100, aim: Math.PI - 0.001 }, { throttle: 0, steer: 1 }, 0.5);
   assert(wrapped.aim <= Math.PI && wrapped.aim >= -Math.PI, 'heading did not wrap');
+});
+
+/* ---------- combat VFX state math ---------- */
+
+t('railChargeVfx builds glow, compresses the reticle, and flags fire at 100%', () => {
+  const a = railChargeVfx(0), b = railChargeVfx(0.5), c = railChargeVfx(1);
+  assert(a.glow === 0 && a.reticle === 1 && !a.fire, 'idle state wrong');
+  assert(b.glow > a.glow && b.glow < c.glow, 'glow must build monotonically');
+  assert(b.reticle < a.reticle && b.reticle > c.reticle, 'reticle must compress inward');
+  assert(c.fire && !b.fire, 'fire flag must trip exactly at full charge');
+  const over = railChargeVfx(3.7);
+  assert(over.glow === 1 && over.reticle === c.reticle, 'inputs past 1 must clamp');
+});
+
+t('weaponHudStatus reports CHARGING, CYCLING, READY, IN FLIGHT and ACTIVE', () => {
+  assert(weaponHudStatus({ id: 'rail', charge: VFX_RAIL_CHARGE / 2 }).label === 'CHARGING');
+  const ch = weaponHudStatus({ id: 'rail', charge: VFX_RAIL_CHARGE / 2 });
+  assert(Math.abs(ch.frac - 0.5) < 1e-9, 'charge fraction wrong: ' + ch.frac);
+  const cy = weaponHudStatus({ id: 'blaster', cd: 0.3, cdMax: 0.6 });
+  assert(cy.label === 'CYCLING' && Math.abs(cy.frac - 0.5) < 1e-9, 'cooldown fraction wrong');
+  assert(weaponHudStatus({ id: 'blaster', cd: 0, cdMax: 0.6 }).label === 'READY');
+  assert(weaponHudStatus({ id: 'seeker', cd: 1, cdMax: 2 }, 3).label === '3 IN FLIGHT');
+  assert(weaponHudStatus({ id: 'orbit' }).label === 'ACTIVE');
+  assert(weaponHudStatus({ id: 'rail', cd: 0 }).label === 'READY', 'rail at rest must be READY');
+});
+
+t('boltChainPath is deterministic per seed and spans every chain hop', () => {
+  const pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 90 }];
+  const a = boltChainPath(pts, mulberry32(7)), b = boltChainPath(pts, mulberry32(7));
+  assert(JSON.stringify(a) === JSON.stringify(b), 'same seed must give identical geometry');
+  const c = boltChainPath(pts, mulberry32(8));
+  assert(JSON.stringify(a) !== JSON.stringify(c), 'different seeds must differ');
+  assert(a.segs.length === pts.length - 1, 'one jagged segment per chain hop');
+  for (let i = 0; i < a.segs.length; i++) {
+    const seg = a.segs[i], first = seg[0], last = seg[seg.length - 1];
+    assert(first.x === pts[i].x && first.y === pts[i].y, 'segment must start at hop ' + i);
+    assert(last.x === pts[i + 1].x && last.y === pts[i + 1].y, 'segment must end at hop ' + (i + 1));
+    for (const p of seg) {
+      assert(Math.abs(p.x) <= 120 && Math.abs(p.y) <= 110, 'jitter escaped the corridor');
+    }
+  }
+  for (const br of c.branches) assert(br.length === 3, 'branches are 3-point forks');
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);
