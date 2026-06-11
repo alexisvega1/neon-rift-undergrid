@@ -15,14 +15,20 @@ new Function(`${m[1]}
     SAVE_VERSION, MIGRATIONS, migrateSave, genDistricts, districtNeighbors, DISTRICT_COUNT,
     DISTRICT_COLS, DISTRICT_ROWS, LEGACY_DISTRICT_IDS, DISTRICT_IDS, CHASSIS_IDS, TRAIL_IDS,
     sanitizeChassis, sanitizeGarage, sanitizeMaterials, sanitizeConsumables, inventoryCapacity,
-    itemScore, applyAutosell, salvageYield, upgradeCost, upgradeItem});
+    itemScore, applyAutosell, salvageYield, upgradeCost, upgradeItem,
+    defaultWorkshop, sanitizeWorkshop, defaultCityStats, sanitizeCityStats,
+    rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
+    activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
   repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
   SAVE_VERSION, MIGRATIONS, migrateSave, genDistricts, districtNeighbors, DISTRICT_COUNT,
   DISTRICT_COLS, DISTRICT_ROWS, LEGACY_DISTRICT_IDS, DISTRICT_IDS, CHASSIS_IDS, TRAIL_IDS,
   sanitizeChassis, sanitizeGarage, sanitizeMaterials, sanitizeConsumables, inventoryCapacity,
-  itemScore, applyAutosell, salvageYield, upgradeCost, upgradeItem } = exported;
+  itemScore, applyAutosell, salvageYield, upgradeCost, upgradeItem,
+  defaultWorkshop, sanitizeWorkshop, defaultCityStats, sanitizeCityStats,
+  rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
+  activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS } = exported;
 
 let passed = 0, failed = 0;
 function t(name, fn) {
@@ -169,6 +175,38 @@ t('migrateSave v5 adds v6 economy fields without losing progress', () => {
   const out = mergeSave(migrateSave({ v: 5, cores: 88, inventory: [{ name: 'Old Chip', slot: 'chip', rarity: 'common', mods: { dmg: 5 } }] }));
   assert(out.v === SAVE_VERSION && out.cores === 88 && out.inventory.length === 1, 'progress lost');
   assert(out.garage.chassis === 'skiff' && out.materials.scrap === 0 && out.consumables.eliteBait === 0, 'v6 defaults missing');
+});
+t('mergeSave v7: workshop, cityStats, and permits sanitize safely', () => {
+  const out = mergeSave(migrateSave({ v: 6, cores: 200, workshop: { tier: 9 }, cityStats: { race: 3, hack: -1 },
+    meta: { permits: 12 } }));
+  assert(out.v === SAVE_VERSION && out.workshop.tier === 5, 'workshop tier not clamped');
+  assert(out.cityStats.race === 3 && out.cityStats.hack === 0, 'cityStats bad');
+  assert(out.meta.permits === 12, 'permits not preserved');
+});
+t('rerollAffix changes one mod and workshop costs scale', () => {
+  const it = { name: 'Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10, xp: 5 }, price: 120, lvl: 2 };
+  const before = JSON.stringify(it.mods);
+  const next = rerollAffix(it, () => 0.99, 2);
+  assert(next && JSON.stringify(next.mods) !== before, 'reroll did not change mods');
+  assert(rerollAffixCost(it, 2).cores > rerollAffixCost(it, 0).cores, 'tier cost bad');
+  assert(workshopTierCost(1).cores > workshopTierCost(0).cores, 'workshop tier cost bad');
+});
+t('city activity helpers are seeded and stepActivity completes races', () => {
+  assert(ACTIVITY_IDS.length === 6, 'activity catalog bad');
+  const act = createActivity('race', 42, 2);
+  assert(act.rings.length === 5 && act.type === 'race', 'race not created');
+  act.idx = 0;
+  for (let i = 0; i < act.rings.length; i++) {
+    const ring = act.rings[i];
+    stepActivity(act, 0.1, { x: ring.x, y: ring.y, vx: 200, vy: 0 });
+  }
+  assert(act.done, 'race did not complete after all rings');
+  const rw = activityReward('courier', 42, 2);
+  assert(rw.cores > 0 && rw.rep > 0, 'courier reward bad');
+  for (const lvl of [100, 500, 1420]) {
+    const cs = simulateDraftChoices(lvl, () => 0.5);
+    assert(cs.length === 3 && cs.every(c => c && c.kind), 'draft fallback bad at ' + lvl);
+  }
 });
 t('migrateSave treats a missing version as v1', () => {
   const out = migrateSave({ cores: 9 });

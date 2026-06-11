@@ -86,9 +86,25 @@ of dead choices.
 The Garage offers five procedural chassis: Rift Skiff, Neon Wedge, Deluxe-88 Hover
 Coupe, Outer Rim Interceptor, and Lightcycle Blade. Each has a distinct Canvas
 silhouette, engine trail identity, glow palette, and mild passive bonus. Trail
-cosmetics are separate credit sinks. The city and dive HUDs expose live grid,
-discovery, event, district modifier, squad, weapon, and radar information without
-adding assets or a build step.
+cosmetics are separate credit sinks. The Workshop lets you reroll one affix or
+upgrade equipped gear using salvage materials (scrap, circuits, prisms).
+
+### City life
+Between dives the grid stays alive with seeded street activities — checkpoint
+races, courier runs, faction drops, black-market fencing, back-alley chases, and
+terminal hacks. Rig-Doc Mendel opens the Garage and Workshop; the Armory sells
+travel permits, faction influence, capacity upgrades, and late-game consumables.
+
+### Controls
+City: **WASD** move · **E** interact (dives, NPCs, street activities) · **I** inventory · **J** journal · **1-4** dialogue ·
+**Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
+**1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
+The title screen opens the Garage directly; Rig-Doc Mendel opens the Garage and Workshop from the city.
+
+Touch devices auto-enable a mobile HUD: left thumb virtual joystick for movement,
+large action buttons for interact, inventory, journal, build, and pause, plus
+large draft/reroll buttons during level-up. The layout respects phone safe areas
+for notches and rounded corners.
 
 ### Co-op (1–4 pilots)
 Pick a squad size on the title screen — the whole squad jacks in at rift gates.
@@ -99,21 +115,9 @@ bosses +50%). A downed pilot drops a revive ring — a teammate standing in it f
 2.5s brings them back at 40% HP. The run ends only on a full squad wipe.
 Solo play is completely unchanged.
 
-### Controls
-City: **WASD** move · **E** interact · **I** inventory · **J** journal · **1-4** dialogue ·
-**Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
-**1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
-The title screen opens the Garage directly; Rig-Doc Mendel can open the Garage from
-the city.
-
-Touch devices auto-enable a mobile HUD: left thumb virtual joystick for movement,
-large action buttons for interact, inventory, journal, build, and pause, plus
-large draft/reroll buttons during level-up. The layout respects phone safe areas
-for notches and rounded corners.
-
 ### Saves
-Everything — cores, armory, Garage chassis/trails, materials, consumables,
-inventory, equipment, reputation, quest state, bounty counts, world state,
+Everything — cores, armory, Garage chassis/trails, Workshop tier, materials, consumables,
+inventory, equipment, reputation, quest state, bounty counts, world state, city activity stats,
 discovered districts, city seed — persists in `localStorage`, and saves are
 **forward-compatible by contract**:
 
@@ -132,8 +136,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 43 tests: curves, sanitizing, migrations, city data, economy math, item validation, ending composer
-node tests/smoke.test.js   # 83 tests: combat, RPG loop, garage, loot economy, touch controls, full city grid, co-op, living city, save stability, cyberware
+node tests/pure.test.js    # 46 tests: curves, sanitizing, migrations, city data, economy, workshop, city activities
+node tests/smoke.test.js   # 85 tests: combat, RPG loop, garage, workshop, city activities, loot economy, co-op, living city
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -142,8 +146,10 @@ equips gear, verifies district modifiers, and checks persistence.
 
 QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#demo2` auto-plays a two-pilot squad dive, `#city` wanders the grid,
-`#citydlg` opens a quest dialogue, `#ship` showcases chassis variants, `#garage`
-opens the Garage, and `#touchcity` shows the mobile touch HUD over the city.
+`#citydlg` opens a quest dialogue, `#ship` showcases chassis variants in a dive,
+`#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
+`#race` auto-starts a street race, `#highlevel` opens a level-1420 draft screen,
+and `#touchcity` shows the mobile touch HUD over the city.
 
 ## Tech notes
 

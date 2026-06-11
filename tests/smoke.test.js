@@ -522,6 +522,34 @@ t('salvage gives materials and equipped gear upgrade raises stats', () => {
   assert(save.equip.chip.lvl === 2 && save.equip.chip.mods.dmg > before, 'upgrade did not improve item');
 });
 
+t('workshop reroll and tier upgrade persist', () => {
+  const save = T.getSave();
+  save.cores = 9999;
+  save.materials = { scrap: 999, circuit: 999, prism: 99 };
+  save.equip.chip = { uid: 9201, name: 'Rare Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10, xp: 5 }, price: 120, lvl: 2 };
+  const xp0 = save.equip.chip.mods.xp;
+  assert(T.rerollEquipped('chip'), 'reroll failed');
+  assert(save.equip.chip.mods.xp !== xp0, 'affix unchanged');
+  const tier0 = save.workshop.tier;
+  assert(T.upgradeWorkshopTier(), 'workshop tier failed');
+  assert(save.workshop.tier === tier0 + 1, 'tier not incremented');
+  const raw = JSON.parse(store.get('neonrift_save_v1'));
+  assert(raw.workshop.tier === save.workshop.tier, 'workshop not persisted');
+});
+
+t('city activity completes and persists stats', () => {
+  T.enterCity(2);
+  const save = T.getSave();
+  save.inventory = [{ uid: 9301, name: 'Junk', slot: 'chip', rarity: 'common', mods: { dmg: 2 }, price: 10, lvl: 1 }];
+  const stats0 = save.cityStats.market;
+  T.startCityActivity({ d: 2, type: 'market' });
+  assert(T.getCityAct() === null, 'instant activity should finish');
+  assert(save.cityStats.market === stats0 + 1, 'market stat not incremented');
+  const act = T.createActivity('race', 77, 2);
+  for (const ring of act.rings) T.stepActivity(act, 0.05, { x: ring.x, y: ring.y, vx: 0, vy: 0 });
+  assert(act.done, 'race simulation failed');
+});
+
 t('high-level drafts remain valid at level 200, 500, and 1420', () => {
   T.startRun();
   const r = T.getRun(), p = r.p;

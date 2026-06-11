@@ -4646,7 +4646,42 @@ if(HASH==='#city'||HASH==='#citydlg'||HASH==='#touchcity'){
   },200);
 }
 if(HASH==='#data'){SAVE.settings.sound=false;openDataPanel();}
-if(HASH==='#garage'){SAVE.settings.sound=false;renderGarage();show('garage');}
+if(HASH==='#garage'||HASH==='#shipdemo'){
+  SAVE.settings.sound=false;SAVE.cores=Math.max(SAVE.cores,9999);
+  renderGarage();show('garage');
+}
+if(HASH==='#workshop'){
+  SAVE.settings.sound=false;enterCity(2);
+  SAVE.materials={scrap:999,circuit:999,prism:99};
+  SAVE.equip.chip={uid:8801,name:'Test Chip',slot:'chip',rarity:'rare',mods:{dmg:12,xp:6},price:120,lvl:2};
+  openWorkshop();
+}
+if(HASH==='#race'){
+  SAVE.settings.sound=false;enterCity(2);
+  const rspot=(city.activities||[]).find(a=>a.type==='race')||city.activities[0];
+  if(rspot){
+    const rp=activitySpotPos(city.seed,rspot.d);
+    cityPos.x=rp.x;cityPos.y=rp.y;cityPos.d=rspot.d;
+    startCityActivity(rspot);
+  }
+  setInterval(()=>{
+    menuT+=1/60;
+    if(state==='city'&&cityAct){
+      keys['d']=true;keys['a']=Math.sin(menuT*0.7)<-0.3;
+      keys['w']=Math.sin(menuT*1.1)>0.2;keys['s']=Math.sin(menuT*1.1)<-0.2;
+      cityUpdate(1/60);
+    }
+  },16);
+}
+if(HASH==='#highlevel'){
+  SAVE.settings.sound=false;startRun();
+  run.lvl=1420;run.xp=0;run.xpNext=xpForLevel(1420);run.pending=1;
+  const pl=run.p;
+  pl.weapons=Object.keys(WEAPONS).filter(id=>!WEAPONS[id].unlock||SAVE.meta[WEAPONS[id].unlock]>0)
+    .map(id=>({id,lvl:WEAPONS[id].max,cd:0,phase:0}));
+  for(const id in PASSIVES)pl.passives[id]=PASSIVES[id].max;
+  openLevelUp();
+}
 if(HASH==='#cyber'){SAVE.settings.sound=false;startRun();openCyberOffer();}
 if(HASH==='#touchrun'){SAVE.settings.sound=false;startRun();refreshTouchHUD(true);}
 if(HASH==='#ship'){
@@ -4719,6 +4754,10 @@ window.__TEST={
 	  vendorStock,openVendor,buyVendor,vendPrice,
 	  FACTIONS,DISTRICT_DEFS,NPC_DEFS,QUEST_DEFS,CHAINS,RARITIES,CHASSIS_DEFS,TRAIL_DEFS,
 	  renderGarage,buyChassis,selectChassis,buyTrail,selectTrail,buyMaterialPack,buyConsumable,
+	  openWorkshop,renderWorkshop,rerollEquipped,upgradeWorkshopTier,buyPermit,buyInfluence,
+	  startCityActivity,finishCityActivity,getCityAct:()=>cityAct,
+	  createActivity,stepActivity,activityReward,activitySpotPos,activityTypeForDistrict,
+	  rerollAffix,rerollAffixCost,workshopTierCost,simulateDraftChoices,
   npc:id=>city?city.npcs.find(n=>n.id===id):null,
   /* co-op */
   hurtPlayer,nearestPlayer,camCenter,playerInput,PLAYER_KEYS,PLAYER_COLORS,
