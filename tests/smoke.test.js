@@ -404,7 +404,7 @@ t('journal and inventory panels render without crashing', () => {
 
 t('RPG state persists through localStorage round-trip', () => {
   const raw = JSON.parse(store.get('neonrift_save_v1'));
-  assert(raw.v === 2, 'save not v2');
+  assert(raw.v === T.SAVE_VERSION, 'save not at current version');
   assert(raw.rep.kessler === 20, 'rep not persisted');
   assert(raw.quests.done.includes('k1'), 'quest completion not persisted');
   assert(typeof raw.citySeed === 'number' && raw.citySeed > 0, 'citySeed missing');
@@ -663,6 +663,61 @@ t('the living city survives a reload', () => {
   assert(raw.world.npcs.cantor.status === 'dead', 'NPC fate not persisted');
   assert(raw.world.ending && raw.world.ending.title === T.world().ending.title, 'ending not persisted');
   assert(raw.world.log.length > 0, 'chronicle not persisted');
+});
+
+/* ================= save stability ================= */
+
+t('export produces a faithful, parseable snapshot', () => {
+  const exp = JSON.parse(T.exportSaveData());
+  const save = T.getSave();
+  assert(exp.v === T.SAVE_VERSION, 'export missing version');
+  assert(exp.cores === save.cores && exp.stats.runs === save.stats.runs, 'export drifted from live save');
+  assert(exp.world.ending.title === save.world.ending.title, 'world missing from export');
+});
+
+t('import rejects garbage without touching the live save', () => {
+  const cores0 = T.getSave().cores;
+  for (const bad of ['not json at all', '"a string"', '[1,2,3]', '{"random":"object"}', '42']) {
+    const res = T.importSaveData(bad);
+    assert(!res.ok, 'accepted garbage: ' + bad);
+  }
+  assert(T.getSave().cores === cores0, 'failed import mutated the save');
+});
+
+t('importing a save applies it, resets session state, and backs up the old one', () => {
+  const preImportCores = T.getSave().cores;
+  const exp = JSON.parse(T.exportSaveData());
+  exp.cores = 777777;
+  const res = T.importSaveData(JSON.stringify(exp));
+  assert(res.ok, 'import failed: ' + res.err);
+  assert(T.getSave().cores === 777777, 'imported cores not applied');
+  assert(T.getSave().world.ending.title === exp.world.ending.title, 'imported world lost');
+  assert(T.state === 'menu' && T.getRun() === null && T.getCity() === null, 'session state not reset');
+  const backup = JSON.parse(store.get(T.BACKUP_KEY));
+  assert(backup.save.cores === preImportCores, 'pre-import save not backed up');
+  assert(JSON.parse(store.get('neonrift_save_v1')).cores === 777777, 'import not persisted');
+});
+
+t('importing an ancient v1 save migrates it forward', () => {
+  const res = T.importSaveData(JSON.stringify(
+    { v: 1, cores: 4242, meta: { vit: 3 }, stats: { best: 200, kills: 9, runs: 2, wins: 0 } }));
+  assert(res.ok, 'v1 import failed');
+  const s = T.getSave();
+  assert(s.v === T.SAVE_VERSION && s.cores === 4242 && s.meta.vit === 3, 'v1 data not migrated');
+  assert(s.world && s.world.stability === 60 && s.quests.done.length === 0, 'new systems not defaulted');
+});
+
+t('rollback restores the backup, and rolling back again undoes it', () => {
+  const nowCores = T.getSave().cores; // 4242 from the v1 import
+  const backupCores = JSON.parse(store.get(T.BACKUP_KEY)).save.cores; // 777777
+  assert(T.rollbackSave(), 'rollback failed');
+  assert(T.getSave().cores === backupCores, 'rollback did not restore backup');
+  assert(T.rollbackSave(), 'second rollback failed');
+  assert(T.getSave().cores === nowCores, 'rollback swap not undoable');
+});
+
+t('the data panel renders without crashing', () => {
+  T.refreshDataInfo();
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);

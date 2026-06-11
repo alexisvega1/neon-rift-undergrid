@@ -11,10 +11,12 @@ const exported = {};
 // eslint-disable-next-line no-new-func
 new Function(`${m[1]}
   Object.assign(arguments[0], {clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
-    repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding});
+    repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
+    SAVE_VERSION, MIGRATIONS, migrateSave});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
-  repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding } = exported;
+  repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
+  SAVE_VERSION, MIGRATIONS, migrateSave } = exported;
 
 let passed = 0, failed = 0;
 function t(name, fn) {
@@ -129,9 +131,33 @@ t('mergeSave clamps squad size to 1-4 and defaults to solo', () => {
 t('mergeSave migrates a v1 save, preserving cores/meta/stats', () => {
   const v1 = { v: 1, cores: 321, meta: { vit: 2 }, stats: { best: 100, kills: 50, runs: 3, wins: 1 },
     settings: { sound: false } };
-  const r = mergeSave(v1);
-  assert(r.v === 2 && r.cores === 321 && r.meta.vit === 2 && r.stats.best === 100);
+  const r = mergeSave(migrateSave(v1));
+  assert(r.v === SAVE_VERSION && r.cores === 321 && r.meta.vit === 2 && r.stats.best === 100);
   assert(r.inventory.length === 0 && r.quests.done.length === 0 && r.rep.kessler === 0);
+});
+t('migration chain is contiguous from v1 to current', () => {
+  for (let v = 1; v < SAVE_VERSION; v++)
+    assert(typeof MIGRATIONS[v] === 'function', 'missing migration step for v' + v);
+  assert(!MIGRATIONS[SAVE_VERSION], 'migration step registered beyond current version');
+});
+t('migrateSave walks every step and stamps the current version', () => {
+  const out = migrateSave({ v: 1, cores: 50 });
+  assert(out.v === SAVE_VERSION && out.cores === 50, 'chain did not complete: v' + out.v);
+});
+t('migrateSave treats a missing version as v1', () => {
+  const out = migrateSave({ cores: 9 });
+  assert(out.v === SAVE_VERSION && out.cores === 9);
+});
+t('a future-version save loads without data loss on known fields', () => {
+  const future = defaultSave();
+  future.v = 99; future.cores = 1234; future.someFutureField = { huge: true };
+  const r = mergeSave(migrateSave(JSON.parse(JSON.stringify(future))));
+  assert(r.cores === 1234 && r.v === SAVE_VERSION, 'future save mangled known fields');
+});
+t('migrateSave passes garbage through for mergeSave to default', () => {
+  assert(migrateSave(null) === null);
+  const r = mergeSave(migrateSave(null));
+  assert(r.v === SAVE_VERSION && r.cores === 0);
 });
 
 t('defaultWorld has sane initial state', () => {

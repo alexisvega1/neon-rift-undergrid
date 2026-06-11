@@ -77,14 +77,26 @@ City: **WASD** move · **E** interact · **I** inventory · **J** journal · **1
 
 ### Saves
 Everything — cores, armory, inventory, equipment, reputation, quest state, bounty
-counts, city seed — persists in `localStorage` (schema v2; v1 saves migrate, corrupt
-saves are sanitized field-by-field).
+counts, world state, city seed — persists in `localStorage`, and saves are
+**forward-compatible by contract**:
+
+- Explicit `saveVersion` with a chained migration framework (`migrateSave`:
+  v1 → v2 → v3 → …). Every future feature that touches the schema ships with a
+  migration step; old saves keep working indefinitely. Fields are never removed
+  or renamed without migration.
+- Field-by-field sanitization on load — corrupt or hand-edited saves degrade
+  gracefully instead of crashing.
+- An **automatic backup snapshot** is taken at every launch (pre-migration) and
+  before every import.
+- **Save Data** panel (title screen or journal): export your save as a JSON
+  file, import one back (v1-era files migrate forward), and rollback to the
+  backup — rollback swaps current ↔ backup, so it's undoable.
 
 ## Development
 
 ```sh
-node tests/pure.test.js    # 23 tests: curves, save/world sanitizing, item validation, ending composer
-node tests/smoke.test.js   # 50 tests: headless playthrough of combat, RPG loop, co-op, living city
+node tests/pure.test.js    # 28 tests: curves, sanitizing, migrations, item validation, ending composer
+node tests/smoke.test.js   # 56 tests: combat, RPG loop, co-op, living city, save stability
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,

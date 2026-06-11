@@ -213,6 +213,7 @@
     <button id="btnParty">Squad · Solo</button>
     <button id="btnShop">⬡ Armory · <span class="cores" id="coreCount">0</span></button>
     <button id="btnMute">Sound · On</button>
+    <button id="btnData">Save Data</button>
   </div>
   <p id="menuStats" class="dim"></p>
   <p class="dim">Walk the strip · take faction work · gear up · dive the rift gates · seal the rift</p>
@@ -282,7 +283,21 @@
   <p id="journalDone" class="dim"></p>
   <button id="btnEpilogue" style="display:none">Read the Epilogue</button>
   <button id="btnJournalClose">Close [J]</button>
+  <button id="btnJournalData">Save Data</button>
   <button id="btnExitTitle">Exit to Title</button>
+</div>
+
+<div id="datapanel" class="citypanel">
+  <h2>SAVE DATA</h2>
+  <p class="dim" id="dataInfo"></p>
+  <button id="btnExport">⇩ Export save (JSON file)</button>
+  <button id="btnImport">⇧ Import save</button>
+  <button id="btnRollback">⟲ Rollback to backup</button>
+  <p class="dim" style="max-width:480px">A backup snapshot is taken automatically at every launch and before every
+  import. Rollback swaps current ↔ backup, so a rollback can itself be undone. Old saves migrate forward
+  automatically and keep working forever.</p>
+  <button id="btnDataClose">Close</button>
+  <input type="file" id="importFile" accept=".json,application/json" style="display:none">
 </div>
 
 <div id="epilogue" class="citypanel">
@@ -331,7 +346,36 @@ function sanitizeItem(raw){
   const uid=(typeof raw.uid==='number'&&isFinite(raw.uid))?Math.floor(raw.uid):0;
   return {uid,name:raw.name,slot:raw.slot,rarity:raw.rarity,mods,price};
 }
-function defaultSave(){return {v:2,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0},settings:{sound:true,party:1},
+/* ---- save versioning & migration ----
+   The contract: never break an old save. migrateSave() upgrades any older
+   save step-by-step to the current version; mergeSave() then sanitizes
+   field-by-field, filling anything missing with defaults. New features add
+   fields and a migration step — they never remove or rename old fields. */
+const SAVE_VERSION=3;
+const MIGRATIONS={
+  /* v1 (arena era) -> v2 (city era): cores/meta/stats/settings carry over;
+     the RPG fields (inventory, rep, quests, world…) are new and filled with
+     defaults by sanitization, so the step only stamps the version. */
+  1:s=>{s.v=2;return s;},
+  /* v2 (city era) -> v3 (save-stability era): no structural change. */
+  2:s=>{s.v=3;return s;},
+};
+function migrateSave(raw){
+  if(!raw||typeof raw!=='object')return raw;
+  let v=(typeof raw.v==='number'&&isFinite(raw.v))?Math.floor(raw.v):1;
+  if(v<1)v=1;
+  let guard=0;
+  while(v<SAVE_VERSION&&guard++<100){
+    const step=MIGRATIONS[v];
+    if(!step)break;
+    raw=step(raw)||raw;
+    const nv=(typeof raw.v==='number'&&isFinite(raw.v))?Math.floor(raw.v):v+1;
+    if(nv<=v)break;
+    v=nv;
+  }
+  return raw;
+}
+function defaultSave(){return {v:SAVE_VERSION,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0},settings:{sound:true,party:1},
   citySeed:0,uidc:1,rep:{kessler:0,aurora:0,forge:0},
   inventory:[],equip:{augment:null,shell:null,chip:null},
   quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}},
@@ -498,10 +542,67 @@ function segDist(px,py,x1,y1,x2,y2){
 
 /* ---------- save ---------- */
 const SAVE_KEY='neonrift_save_v1';
-function loadSave(){let raw=null;try{raw=JSON.parse(localStorage.getItem(SAVE_KEY));}catch(e){}return mergeSave(raw);}
+const BACKUP_KEY='neonrift_backup_v1';
+function writeBackup(){
+  /* snapshot the raw on-disk save (pre-migration, pre-anything) so any
+     load bug, bad import, or future-version downgrade is recoverable */
+  try{
+    const raw=localStorage.getItem(SAVE_KEY);
+    if(raw)localStorage.setItem(BACKUP_KEY,JSON.stringify({at:Date.now(),save:JSON.parse(raw)}));
+  }catch(e){}
+}
+function loadSave(){let raw=null;try{raw=JSON.parse(localStorage.getItem(SAVE_KEY));}catch(e){}return mergeSave(migrateSave(raw));}
+writeBackup();
 let SAVE=loadSave();
 function persist(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(SAVE));}catch(e){}}
 if(!SAVE.citySeed){SAVE.citySeed=1+Math.floor(Math.random()*2147483000);persist();}
+function exportSaveData(){return JSON.stringify(SAVE,null,2);}
+function exportSave(){
+  try{
+    const blob=new Blob([exportSaveData()],{type:'application/json'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='neon-rift-save-'+new Date().toISOString().slice(0,10)+'.json';
+    document.body.appendChild(a);a.click();document.body.removeChild(a);
+    setTimeout(()=>{try{URL.revokeObjectURL(a.href);}catch(e){}},2000);
+    notify('Save exported');
+    return true;
+  }catch(e){notify('Export failed — '+e.message);return false;}
+}
+function importSaveData(text){
+  let raw=null;
+  try{raw=JSON.parse(text);}catch(e){return {ok:false,err:'not valid JSON'};}
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return {ok:false,err:'not a NEON RIFT save'};
+  if(raw.save&&typeof raw.save==='object'&&raw.at)raw=raw.save; // accept backup wrappers too
+  if(raw.v==null&&raw.cores==null&&raw.stats==null)return {ok:false,err:'not a NEON RIFT save'};
+  writeBackup(); // the import is always reversible via rollback
+  SAVE=mergeSave(migrateSave(raw));
+  persist();
+  reloadWorldState();
+  return {ok:true};
+}
+function rollbackSave(){
+  let b=null;
+  try{b=JSON.parse(localStorage.getItem(BACKUP_KEY)||'null');}catch(e){}
+  if(!b||!b.save)return false;
+  /* swap current <-> backup so a rollback can itself be rolled back */
+  let cur=null;
+  try{cur=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');}catch(e){}
+  try{localStorage.setItem(BACKUP_KEY,JSON.stringify({at:Date.now(),save:cur}));}catch(e){}
+  SAVE=mergeSave(migrateSave(b.save));
+  persist();
+  reloadWorldState();
+  return true;
+}
+function reloadWorldState(){
+  if(!SAVE.citySeed){SAVE.citySeed=1+Math.floor(Math.random()*2147483000);persist();}
+  run=null;city=null;lastDistrict=null;vendorSold={};
+  closePanel();
+  state='menu';
+  $('cityhud').classList.remove('on');
+  $('hud').classList.remove('on');
+  show('menu');
+}
 
 /* ---------- audio (synthesized, no assets) ---------- */
 let AC=null;
@@ -2804,6 +2905,44 @@ $('btnVendClose').addEventListener('click',closePanel);
 $('btnExitTitle').addEventListener('click',exitToTitle);
 $('btnEpilogue').addEventListener('click',openEpilogue);
 $('btnEndClose').addEventListener('click',closePanel);
+function refreshDataInfo(){
+  let btime='none yet';
+  try{
+    const b=JSON.parse(localStorage.getItem(BACKUP_KEY)||'null');
+    if(b&&b.at)btime=new Date(b.at).toLocaleString();
+  }catch(e){}
+  $('dataInfo').textContent='Save v'+SAVE.v+' · ⬡ '+SAVE.cores+' · '+SAVE.stats.runs+' runs · '
+    +SAVE.quests.done.length+' quests · backup: '+btime;
+}
+function openDataPanel(){
+  closePanel();
+  cityPanel='datapanel';
+  refreshDataInfo();
+  $('datapanel').classList.add('on');
+  SFX.click();
+}
+$('btnData').addEventListener('click',openDataPanel);
+$('btnJournalData').addEventListener('click',openDataPanel);
+$('btnDataClose').addEventListener('click',closePanel);
+$('btnExport').addEventListener('click',exportSave);
+$('btnRollback').addEventListener('click',()=>{
+  if(rollbackSave())notify('Rolled back to backup — rollback again to undo');
+  else notify('No backup available yet');
+});
+$('btnImport').addEventListener('click',()=>{try{$('importFile').click();}catch(e){}});
+$('importFile').addEventListener('change',e=>{
+  try{
+    const f=e.target&&e.target.files&&e.target.files[0];
+    if(!f)return;
+    const fr=new FileReader();
+    fr.onload=()=>{
+      const res=importSaveData(String(fr.result));
+      notify(res.ok?'Save imported':'Import failed — '+res.err);
+    };
+    fr.readAsText(f);
+    e.target.value='';
+  }catch(err){notify('Import failed');}
+});
 $('dlgOpts').addEventListener('click',e=>{
   let n=e.target;
   while(n&&n!==$('dlgOpts')&&(!n.dataset||n.dataset.o==null))n=n.parentNode;
@@ -2857,6 +2996,7 @@ if(HASH==='#city'||HASH==='#citydlg'){
     keys['s']=Math.sin(menuT*0.9)<-0.4;
   },200);
 }
+if(HASH==='#data'){SAVE.settings.sound=false;openDataPanel();}
 const DEMO=HASH==='#demo'||HASH==='#demo2';
 if(DEMO){
   SAVE.settings.sound=false;
@@ -2911,6 +3051,9 @@ window.__TEST={
   eventIn,safetyLabel,npcState,npcStatus,npcGreeting,betrayTarget,resolveEventQuest,
   getDiveMod,sellValue,syncCity,endingSnapshot,chooseSpoils,openEpilogue,
   composeEnding,defaultWorld,sanitizeWorld,EVENTS,
+  /* save stability */
+  SAVE_VERSION,MIGRATIONS,migrateSave,exportSaveData,importSaveData,
+  rollbackSave,writeBackup,reloadWorldState,refreshDataInfo,BACKUP_KEY,
 };
 </script>
 </body>
