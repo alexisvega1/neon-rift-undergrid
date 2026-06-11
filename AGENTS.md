@@ -4,12 +4,19 @@ These invariants apply to all future agent work in this repository.
 
 ## Project Shape
 
-- `index.html` is the whole game.
-- Keep the game single-file unless the user explicitly changes that constraint.
-- Zero dependencies.
-- No external assets.
-- No network access.
+- `index.html` contains all game logic, state, and the classic 2D renderer.
+- Runtime must remain static-site compatible on GitHub Pages.
 - No build step.
+- No CDN or network-loaded libraries; no runtime network access.
+- Three.js is allowed **only** as a vendored local dependency
+  (`lib/three.module.min.js`, pinned r165). No other dependencies.
+- No external assets — all geometry, textures, and audio are procedural.
+- The classic 2D Canvas renderer remains supported as the default fallback.
+- 3D must be additive: game state, saves, tests, and gameplay remain
+  canonical in the existing systems. The 3D layer is a view, never the
+  source of truth.
+- New 3D work ships behind `visualMode:'3d'` and the `#3dcity` QA hash
+  until reviewed; do not make 3D the default.
 - Do not rewrite the game.
 - Do not remove existing systems.
 

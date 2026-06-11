@@ -1796,5 +1796,67 @@ t('the top-down dive is untouched by cockpit combat', () => {
   assert(T.state === 'over', 'dive failed to end');
 });
 
+/* ---- 3D view layer (vendored Three.js) ---- */
+
+t('3D QA hashes are registered', () => {
+  for (const h of ['#3d', '#3dcity', '#3dcockpit', '#3dapartment'])
+    assert(T.isQAHash(h), h + ' missing from QA_HASHES');
+});
+
+t('3d visualMode without WebGL falls back to the classic renderer', () => {
+  const save = T.getSave();
+  const prev = save.settings.visualMode;
+  save.settings.visualMode = '3d';
+  T.enterCity(2);
+  assert(T.getR3D().ready === false, 'R3D must stay unbooted in Node');
+  assert(T.use3D() === false, 'use3D must be false without THREE');
+  T.cityRender(); // must not throw on the classic path
+  save.settings.visualMode = prev;
+});
+
+t('toggle3DCamera is a safe no-op when 3D is unavailable', () => {
+  const before = T.getR3D().cam;
+  T.toggle3DCamera();
+  assert(T.getR3D().cam === before, 'camera mode changed without an active 3D renderer');
+});
+
+t('vehicleParams builds deterministic modular bodies for every chassis', () => {
+  const kinds = new Set();
+  for (const id of ['skiff', 'hypercar', 'retro88', 'interceptor', 'lightcycle']) {
+    const a = T.vehicleParams(id), b = T.vehicleParams(id);
+    assert(a.kind === b.kind && a.bodyL === b.bodyL, 'vehicleParams not deterministic for ' + id);
+    assert(['sport', 'racer', 'luxury', 'cargo'].includes(a.kind), 'unknown body kind ' + a.kind);
+    assert(a.bodyW > 0 && a.bodyH > 0 && a.bodyL > 0 && a.noseL > 0, 'degenerate body dims for ' + id);
+    kinds.add(a.kind);
+  }
+  assert(kinds.size >= 2, 'chassis variety should map to multiple body kinds');
+});
+
+t('drawPortrait renders every archetype bust without throwing', () => {
+  for (const arch in T.ARCHETYPE_LOOKS) {
+    const c = T.genCitizen(4242 + arch.length, { id: 'stacks' });
+    c.archetype = arch;
+    c.look = T.archetypeLook(arch);
+    T.drawPortrait(anything(), c, 0, 0, 108);
+  }
+});
+
+t('npcPortraitCitizen is deterministic per NPC', () => {
+  T.enterCity(0);
+  const npc = T.getCity().npcs[0];
+  const a = T.npcPortraitCitizen(npc), b = T.npcPortraitCitizen(npc);
+  assert(a && b, 'no portrait citizen generated');
+  assert(a.archetype === b.archetype && a.hair.color === b.hair.color
+    && a.fashion.primary === b.fashion.primary, 'portrait identity not stable');
+});
+
+t('opening an NPC dialog draws a portrait and keeps options working', () => {
+  T.enterCity(0);
+  const vex = T.getCity().npcs.find(n => n.id === 'vex') || T.getCity().npcs[0];
+  T.openDialog(vex);
+  assert(T.getCityPanel() === 'dialog', 'dialog did not open');
+  T.dlgChoose(0);
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

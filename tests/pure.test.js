@@ -474,6 +474,11 @@ t('invalid visualMode sanitizes to classic', () => {
   const r = mergeSave(JSON.parse(JSON.stringify({ ...defaultSave(), settings: { visualMode: 'hack', sound: true, party: 1 } })));
   assert(r.settings.visualMode === 'classic');
 });
+t('3d visualMode is a legal persisted setting', () => {
+  assert(sanitizeVisualMode('3d') === '3d', '3d should survive sanitize');
+  const r = mergeSave(JSON.parse(JSON.stringify({ ...defaultSave(), settings: { visualMode: '3d', sound: true, party: 1 } })));
+  assert(r.settings.visualMode === '3d', '3d should round-trip through mergeSave');
+});
 t('damageVisualTier tracks hull thresholds', () => {
   assert(damageVisualTier(1) === 0);
   assert(damageVisualTier(0.55) === 2);

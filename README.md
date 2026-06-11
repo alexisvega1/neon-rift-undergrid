@@ -93,6 +93,38 @@ silhouette, engine trail identity, glow palette, and mild passive bonus. Trail
 cosmetics are separate credit sinks. The Workshop lets you reroll one affix or
 upgrade equipped gear using salvage materials (scrap, circuits, prisms).
 
+### 3D city mode (experimental)
+The city can render as a **stylized 3D cyberpunk world** via a vendored
+**Three.js** view layer (`lib/three.module.min.js`, r165 — no CDN, no build step).
+Set `visualMode:'3d'` (or open the `#3dcity` QA hash) and the top-down grid becomes
+a night boulevard: lit towers with procedural window textures, district-colored
+storefront strips, neon roof trim, building signs, rift-gate rings, holographic
+district name plates, a distant skyline ring, exponential fog, and falling rain.
+
+- **Citizens** are low-poly humanoids assembled from the same subculture schema as
+  the 2D sprites — jacket silhouettes, hair meshes (mohawk, twin-tail, long), visors,
+  chrome arms, glowing shoes, and underglow sprites. Same crowds, same seeds.
+- **Your ship** is a modular 3D vehicle (hull, nose wedge, canopy, light strips,
+  spoiler, engine glows, underglow) generated per chassis as a sport, racer, luxury,
+  or cargo body, painted in your chassis and trail colors.
+- **Cameras:** a third-person chase cam follows you by default. Press **C** to drop
+  into the **cockpit camera**, which adds a yellow cockpit HUD (speed, boost bar,
+  mission feed, account). Press **C** again to pull back out.
+- **Penthouse:** entering your apartment in 3D mode renders a furnished interior —
+  glass wall with mullions, animated skyline traffic behind it, sunken leather
+  lounge, holo table, pendant lights, trophy wall, workstation, and a rotating ship
+  on a garage display pad, with your visitors posed around the room.
+- **Fallback:** the 3D layer is purely additive. If WebGL or the vendored module is
+  unavailable (older browser, `file://`, headless tests), the game silently stays on
+  the classic 2D renderer. Game state, saves, and all systems are unchanged either way.
+
+### NPC portraits
+Every dialogue now opens with a **procedural portrait** — a head-and-shoulders bust
+generated from the citizen schema (hair style and color, visor or optic glint, jacket
+and collar, chrome shoulder, scanline sheen). City NPCs get a deterministic portrait
+identity per NPC id; apartment visitors reuse their own citizen look in the dialogue
+box's portrait frame.
+
 ### City life
 Between dives the grid stays alive with seeded street activities — checkpoint
 races, courier runs, faction drops, black-market fencing, back-alley chases, and
@@ -157,7 +189,7 @@ patrol aggression, metro travel cost, business permits, and mission access.
 
 ### Controls
 City: **WASD** move · **Shift** boost (hold while moving) · **E** interact (dives, NPCs, street activities) · **M** metro map · **I** inventory · **J** journal · **1-4** dialogue ·
-**Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
+**C** chase ↔ cockpit camera (3D mode) · **Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
 **Shift** / gamepad RT or **A** to boost · **1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
 The title screen opens the Garage directly; Rig-Doc Mendel opens the Garage and Workshop from the city.
 
@@ -201,8 +233,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 68 tests: migrations, citizen generation, property placement, metro nodes, boost math, cockpit combat math
-node tests/smoke.test.js   # 135 tests: cyberpunk sprites, penthouse interior, district crowds, apartment visitors, metro map, full RPG loop
+node tests/pure.test.js    # 69 tests: migrations, citizen generation, property placement, metro nodes, boost math, cockpit combat math
+node tests/smoke.test.js   # 142 tests: cyberpunk sprites, 3D fallback, portraits, penthouse interior, district crowds, metro map, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -225,6 +257,8 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#courier` auto-starts a courier run and navigates toward the drop,
 `#highlevel` opens a level-1420 draft screen,
 `#cockpit` / `#cockpitdamage` open the isolated **cockpit POV prototype** (see below),
+`#3d` / `#3dcity` auto-drive the **3D city** with the chase camera, `#3dcockpit` does the
+same in the cockpit camera with the cockpit HUD, `#3dapartment` opens the **3D penthouse**,
 and `#touchcity` shows the mobile touch HUD over the city.
 
 **QA sandbox:** every QA hash boots a storage-isolated session — demos can mutate
@@ -262,6 +296,11 @@ Garage launches persist rewards; the QA hash is sandboxed. Details in
 ## Tech notes
 
 - Canvas 2D, additive compositing, cached glow sprites — no images anywhere.
+- The 3D city is a **vendored Three.js r165** view layer (`lib/three.module.min.js`,
+  MIT, the repo's only dependency — no CDN, no npm, no build). It reads game state
+  (city, crowds, ship, apartment) and never owns it; every mesh and texture is
+  generated procedurally (canvas textures for windows, signs, holograms). If the
+  module can't load, the classic 2D renderer takes over automatically.
 - City generation is a seeded `mulberry32` PRNG: same save, same 20-district data roster, forever.
 - Quests hook the combat engine's existing events (kill / elite / boss / gems /
   level / survive / win) — the arena core needed no rewrite to support them.
