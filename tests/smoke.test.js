@@ -1207,5 +1207,33 @@ t('#2p5d demo renders without console errors', () => {
   global.window.location.hash = '';
 });
 
+/* ================= QA sandbox save isolation ================= */
+
+t('every demo hash literal in the source is registered as a QA hash', () => {
+  const used = new Set((html.match(/HASH===('#[a-z0-9]+')/g) || [])
+    .map(s => s.match(/'(#[a-z0-9]+)'/)[1]));
+  assert(used.size > 5, 'hash extraction broke');
+  for (const h of used)
+    assert(T.isQAHash(h), h + ' is used in the source but missing from QA_HASHES — it could mutate real saves');
+});
+
+t('QA mode blocks persist and backup writes completely', () => {
+  assert(!T.getQAMode(), 'QA mode unexpectedly on during tests');
+  const before = store.get('neonrift_save_v1');
+  const backupBefore = store.get('neonrift_backup_v1');
+  T.setQAMode(true);
+  const save = T.getSave();
+  const cores0 = save.cores;
+  save.cores = 9876543;
+  T.persist();
+  T.writeBackup();
+  assert(store.get('neonrift_save_v1') === before, 'persist wrote to storage in QA mode');
+  assert(store.get('neonrift_backup_v1') === backupBefore, 'backup overwritten in QA mode');
+  save.cores = cores0;
+  T.setQAMode(false);
+  T.persist();
+  assert(JSON.parse(store.get('neonrift_save_v1')).cores === cores0, 'persist broken after QA mode off');
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

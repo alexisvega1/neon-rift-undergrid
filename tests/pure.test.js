@@ -24,7 +24,8 @@ new Function(`${m[1]}
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
     propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
-    propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost});
+    propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost,
+    QA_HASHES, isQAHash});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
   repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
@@ -469,6 +470,16 @@ t('damageVisualTier tracks hull thresholds', () => {
   assert(damageVisualTier(0.55) === 2);
   assert(damageVisualTier(0.3) === 3);
   assert(damageVisualTier(0.15) === 4);
+});
+
+t('isQAHash recognizes all QA hashes and rejects everything else', () => {
+  const m2 = html.match(/const QA_HASHES=\[([\s\S]*?)\];/);
+  assert(m2, 'QA_HASHES list not found');
+  const list = m2[1].match(/'#[a-z0-9]+'/g).map(s => s.slice(1, -1));
+  assert(list.length >= 20, 'QA hash list suspiciously short');
+  for (const h of list) assert(exported.isQAHash(h), h + ' not recognized');
+  for (const bad of ['', '#', '#notahash', 'demo', null, 7])
+    assert(!exported.isQAHash(bad), 'accepted: ' + bad);
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);
