@@ -1965,6 +1965,16 @@ t('3d street driving is vehicle-relative: W follows the nose, A/D steer', () => 
   d3.force = false; d3.spd = 0;
 });
 
+t('3d cockpit toggle is safe without WebGL and keeps classic cockpit intact', () => {
+  T.enterCity(2);
+  T.toggle3DCamera(); /* must no-op cleanly when the 3D layer is unavailable */
+  assert(T.getR3D().cam !== 'cockpit' || T.use3D(), 'cockpit camera engaged without 3D');
+  /* classic 2D cockpit demo still boots */
+  const c = T.startCockpit(false);
+  assert(c && c.hull > 0, 'classic cockpit failed to boot');
+  T.exitCockpit();
+});
+
 /* ---- ambient air traffic ---- */
 
 t('air traffic QA hashes are registered', () => {

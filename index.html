@@ -8018,6 +8018,100 @@ function r3dBuildVehicle(){
   R3D.vehicle=g;R3D.vehChassis=SAVE.garage.chassis;R3D.vehTrail=SAVE.garage.trail;
   R3D.scene.add(g);
   r3dBuildTrailFX();
+  r3dBuildCockpit();
+}
+/* ---------- procedural cockpit interior ----------
+   Parented to the camera so the frame, dash, and HUD glass can never clip
+   through world geometry. Themed with the active chassis + trail colors. */
+function r3dCockpitScreenTex(hue){
+  R3D.texCache=R3D.texCache||{};
+  const key='ck'+hue;
+  if(R3D.texCache[key])return R3D.texCache[key];
+  const c=document.createElement('canvas');
+  c.width=64;c.height=40;
+  const x=c.getContext('2d');
+  x.fillStyle='#05070c';x.fillRect(0,0,64,40);
+  x.strokeStyle=hue;x.lineWidth=1;
+  x.globalAlpha=0.35;
+  for(let gy=6;gy<40;gy+=8){x.beginPath();x.moveTo(3,gy);x.lineTo(61,gy);x.stroke();}
+  x.globalAlpha=1;
+  x.fillStyle=hue;
+  /* fake instrument bars + trace */
+  for(let i=0;i<6;i++)x.fillRect(5+i*9,32-(i*7)%22,5,(i*7)%22+3);
+  x.beginPath();x.moveTo(3,14);
+  for(let px=3;px<62;px+=4)x.lineTo(px,14+Math.sin(px*0.7)*6);
+  x.stroke();
+  const tex=new R3D.T.CanvasTexture(c);
+  R3D.texCache[key]=tex;
+  return tex;
+}
+function r3dBuildCockpit(){
+  const T=R3D.T;
+  if(R3D.cockpitGroup)R3D.camera.remove(R3D.cockpitGroup);
+  R3D.scene.add(R3D.camera); /* camera needs to be in-scene to render children */
+  const col=parseInt(selectedChassis().color.slice(1),16);
+  const trail=parseInt(selectedTrail().color.slice(1),16);
+  const g=new T.Group();
+  const hullDark=0x10141d,panel=0x1a2130;
+  /* lower dashboard, tilted toward the pilot */
+  const dash=r3dBox(g,1.9,0.34,0.55,hullDark,false,0,-0.6,-1.1);
+  dash.rotation.x=0.42;
+  r3dBox(g,1.9,0.035,0.06,col,true,0,-0.42,-0.88); /* chassis-trim lip */
+  /* side consoles angled inward */
+  const lc=r3dBox(g,0.5,0.26,1.1,panel,false,-0.86,-0.52,-0.55);lc.rotation.z=0.34;lc.rotation.y=0.18;
+  const rc=r3dBox(g,0.5,0.26,1.1,panel,false,0.86,-0.52,-0.55);rc.rotation.z=-0.34;rc.rotation.y=-0.18;
+  r3dBox(g,0.4,0.02,0.9,trail,true,-0.84,-0.38,-0.55).rotation.z=0.34;
+  r3dBox(g,0.4,0.02,0.9,trail,true,0.84,-0.38,-0.55).rotation.z=-0.34;
+  /* instrument screens: cyan nav, orange systems, blue comms */
+  const mkScreen=(hue,w,h,x,y,z,ry)=>{
+    const m=new T.Mesh(new T.PlaneGeometry(w,h),
+      new T.MeshBasicMaterial({map:r3dCockpitScreenTex(hue),transparent:true,opacity:0.92}));
+    m.position.set(x,y,z);m.rotation.x=-0.35;if(ry)m.rotation.y=ry;
+    g.add(m);return m;
+  };
+  R3D.ckScreens=[
+    mkScreen('#3df2ff',0.5,0.3,0,-0.44,-1.04),
+    mkScreen('#ffb347',0.34,0.22,-0.62,-0.47,-0.98,0.3),
+    mkScreen('#4d7dff',0.34,0.22,0.62,-0.47,-0.98,-0.3),
+  ];
+  /* throttle + yoke silhouettes */
+  r3dBox(g,0.05,0.16,0.05,0x0a0c12,false,-0.46,-0.5,-0.78).rotation.x=-0.5; /* throttle lever */
+  r3dBox(g,0.08,0.04,0.04,trail,true,-0.46,-0.42,-0.82);
+  const yokeL=r3dBox(g,0.05,0.22,0.05,0x0a0c12,false,-0.12,-0.52,-0.8);yokeL.rotation.z=0.5;
+  const yokeR=r3dBox(g,0.05,0.22,0.05,0x0a0c12,false,0.12,-0.52,-0.8);yokeR.rotation.z=-0.5;
+  r3dBox(g,0.3,0.045,0.045,0x232a38,false,0,-0.46,-0.8); /* yoke crossbar */
+  /* canopy arch: top bar + angled side rails + front struts */
+  r3dBox(g,1.5,0.07,0.1,hullDark,false,0,0.72,-1.15); /* top arch bar */
+  const railL=r3dBox(g,0.07,0.95,0.1,hullDark,false,-0.84,0.16,-1.12);railL.rotation.z=0.22;
+  const railR=r3dBox(g,0.07,0.95,0.1,hullDark,false,0.84,0.16,-1.12);railR.rotation.z=-0.22;
+  const strutL=r3dBox(g,0.045,0.85,0.05,0x232a38,false,-0.45,0.12,-1.2);strutL.rotation.z=0.34;
+  const strutR=r3dBox(g,0.045,0.85,0.05,0x232a38,false,0.45,0.12,-1.2);strutR.rotation.z=-0.34;
+  /* overhead frame with switch row */
+  r3dBox(g,0.9,0.1,0.3,hullDark,false,0,0.82,-0.7);
+  for(let i=0;i<4;i++)r3dBox(g,0.05,0.03,0.05,i%2?trail:col,true,-0.3+i*0.2,0.76,-0.66);
+  /* transparent HUD glass + reticle + horizon line */
+  const glass=new T.Mesh(new T.PlaneGeometry(1.1,0.7),
+    new T.MeshBasicMaterial({color:0x3df2ff,transparent:true,opacity:0.045,depthWrite:false}));
+  glass.position.set(0,0.05,-1.0);
+  g.add(glass);
+  const ret=0x3df2ff;
+  r3dBox(g,0.1,0.012,0.01,ret,true,-0.14,0.05,-0.99);  /* reticle ticks */
+  r3dBox(g,0.1,0.012,0.01,ret,true,0.14,0.05,-0.99);
+  r3dBox(g,0.012,0.06,0.01,ret,true,0,0.12,-0.99);
+  r3dBox(g,0.025,0.025,0.01,0xffffff,true,0,0.05,-0.99); /* center pip */
+  R3D.ckHorizon=r3dBox(g,0.75,0.01,0.01,ret,true,0,-0.04,-0.995); /* horizon line */
+  R3D.ckHorizon.material=new T.MeshBasicMaterial({color:ret,transparent:true,opacity:0.5});
+  /* warning lights on the dash */
+  R3D.ckWarn=[];
+  const warnCols=[0xff3b3b,0xffb347,0x39ff6a];
+  for(let i=0;i<3;i++){
+    const w=r3dBox(g,0.045,0.045,0.02,warnCols[i],true,0.36+i*0.09,-0.43,-0.92);
+    w.material=new T.MeshBasicMaterial({color:warnCols[i],transparent:true,opacity:0.4});
+    R3D.ckWarn.push(w);
+  }
+  g.visible=false;
+  R3D.cockpitGroup=g;
+  R3D.camera.add(g);
 }
 /* ---------- ambient air traffic (3D) ---------- */
 function r3dBuildAirShip(cls){
@@ -8433,6 +8527,7 @@ function r3dMinimap(){
 /* ---------- per-frame ---------- */
 function r3dFrame(dt){
   const T=R3D.T;
+  if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false; /* street cockpit branch re-shows */
   if(cityMode==='apartment'){
     const tier=apartmentTier();
     if(R3D.aptKeyBuilt!==tier+'|'+(SAVE.citySeed||0))r3dBuildApartment(tier);
@@ -8545,14 +8640,28 @@ function r3dFrame(dt){
     R3D.camera.updateProjectionMatrix();
   }
   if(R3D.cam==='cockpit'){
-    const sway=Math.sin(menuT*1.7)*0.05;
-    R3D.camera.position.set(px+dx*1.2-dz*R3D.bank*0.8,2.3+sway,pz+dz*1.2+dx*R3D.bank*0.8);
+    const sway=Math.sin(menuT*1.7)*0.04;
+    /* seated just behind the nose, inside the canopy line */
+    R3D.camera.position.set(px+dx*0.9-dz*R3D.bank*0.6,2.05+sway,pz+dz*0.9+dx*R3D.bank*0.6);
     /* look ahead into the turn so corners are readable */
     const lead=turnRate*0.12;
     const lx=Math.cos(aim+lead),lz=Math.sin(aim+lead);
     R3D.camera.lookAt(px+lx*50,1.6,pz+lz*50);
     R3D.camera.rotation.z=R3D.bank*0.45;
+    if(R3D.cockpitGroup){
+      R3D.cockpitGroup.visible=true;
+      /* micro-shake scales with speed; the whole frame banks with the ship */
+      const shk=clamp(Math.abs(R3D.spd)/700,0,1)*0.012+(boostState.active?0.008:0);
+      R3D.cockpitGroup.position.set(Math.sin(menuT*23)*shk,Math.sin(menuT*31)*shk,0);
+      R3D.cockpitGroup.rotation.z=R3D.bank*0.12;
+      if(R3D.ckHorizon)R3D.ckHorizon.rotation.z=-R3D.bank*0.6; /* artificial horizon */
+      for(let i=0;i<(R3D.ckWarn||[]).length;i++)
+        R3D.ckWarn[i].material.opacity=0.25+0.6*Math.max(0,Math.sin(menuT*(2.2+i*1.7)+i*2));
+      for(let i=0;i<(R3D.ckScreens||[]).length;i++)
+        R3D.ckScreens[i].material.opacity=0.85+0.1*Math.sin(menuT*9+i*2.6);
+    }
   }else{
+    if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
     const back=16+boostK*4.5;
     const want=new T.Vector3(px-dx*back-dz*R3D.bank*5,13+boostK*1.5,pz-dz*back+dx*R3D.bank*5);
     R3D.camVel=R3D.camVel||new T.Vector3();
