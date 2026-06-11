@@ -169,7 +169,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 
 ```sh
 node tests/pure.test.js    # 60 tests: migrations, property placement, metro nodes, boost math, cockpit combat math
-node tests/smoke.test.js   # 124 tests: transit metro map, apartment interior, activity movement, full RPG loop
+node tests/smoke.test.js   # 125 tests: transit metro map, apartment interior, activity movement, full RPG loop
+bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,

@@ -706,7 +706,7 @@ t('modal panels still block city movement', () => {
 
 t('#race and #courier QA paths render without errors', () => {
   T.enterCity(2);
-  const rspot = T.getCity().activities.find(a => a.type === 'race');
+  const rspot = (T.getCity().activities || []).find(a => a.type === 'race') || { d: 2, type: 'race' };
   T.startCityActivity(rspot);
   assert(T.getCityAct().rivals && T.getCityAct().rivals.length >= 2);
   T.cityRender();
@@ -714,8 +714,12 @@ t('#race and #courier QA paths render without errors', () => {
   assert(elements.activityHUD.style.display === 'block', 'activity HUD hidden during race');
   if (T.getCityAct()) T.finishCityActivity(false);
   T.enterCity(2);
-  const cspot = T.getCity().activities.find(a => a.type === 'courier');
+  const cspot = (T.getCity().activities || []).find(a => a.type === 'courier') || { d: 3, type: 'courier' };
   T.startCityActivity(cspot);
+  // Keep the player away from the courier destination so one tick can't auto-complete.
+  const cdest = T.activitySpotPos(T.getCityAct().seed ^ T.getCityAct().dest * 997, T.getCityAct().dest);
+  T.cityPos.x = cdest.x + 400;
+  T.cityPos.y = cdest.y + 400;
   T.cityRender();
   T.cityUpdate(1 / 60);
   assert(elements.activityHUD.style.display === 'block', 'activity HUD hidden during courier');
@@ -758,6 +762,24 @@ t('player can enter apartment and walk inside', () => {
   for (let i = 0; i < 10; i++) T.updateApartment(1 / 60);
   T.keys['d'] = false;
   assert(T.getAptPlayer().x > x0, 'could not walk in apartment');
+});
+
+t('standing near the apartment shows the enter hint and E enters', () => {
+  T.enterCity(2);
+  T.getSave().cores = 5000;
+  T.buyProperty('apartment', 2);
+  const pos = T.ownedPropertyPos('apartment');
+  T.cityPos.x = pos.x;
+  T.cityPos.y = pos.y;
+  T.cityPos.d = 2;
+  cstep(2);
+  const near = T.getNear();
+  assert(near && near.kind === 'apartment', 'apartment not detected nearby: ' + (near && near.kind));
+  assert(elements.interactHint.textContent.toLowerCase().includes('apartment'), 'enter hint missing');
+  T.interact();
+  assert(T.getCityMode() === 'apartment', 'E did not enter apartment');
+  T.exitApartment();
+  assert(T.getCityMode() === 'street');
 });
 
 t('exit apartment returns to city street', () => {

@@ -783,9 +783,10 @@ function activitySpotPos(citySeed,dIdx){
   return {x:cx+Math.cos(ang)*rad,y:cy+Math.sin(ang)*rad};
 }
 function propertyWorldPos(citySeed,propId,dIdx){
+  const roster=genDistricts(citySeed||1);
+  const d=roster[clamp(Math.floor(dIdx)||0,0,roster.length-1)];
   const rng=mulberry32(((citySeed^hashStr('prop'+propId))>>>0)+dIdx*131);
-  const col=dIdx%DISTRICT_COLS,row=Math.floor(dIdx/DISTRICT_COLS);
-  const cx=col*980+490,cy=(row-LEGACY_DISTRICT_ROW)*1150+40;
+  const cx=d.col*980+490,cy=(d.row-LEGACY_DISTRICT_ROW)*1150+40;
   const ang=rng()*Math.PI*2,rad=130+rng()*70;
   return {x:Math.round(cx+Math.cos(ang)*rad),y:Math.round(cy+Math.sin(ang)*rad)};
 }

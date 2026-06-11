@@ -529,12 +529,18 @@ t('isQAHash recognizes all QA hashes and rejects everything else', () => {
   for (const bad of ['', '#', '#notahash', 'demo', null, 7])
     assert(!exported.isQAHash(bad), 'accepted: ' + bad);
 });
-t('propertyWorldPos is deterministic from city seed', () => {
+t('propertyWorldPos is deterministic and inside the district bounds', () => {
   const a = propertyWorldPos(42, 'apartment', 2);
   const b = propertyWorldPos(42, 'apartment', 2);
   const c = propertyWorldPos(43, 'apartment', 2);
   assert(a.x === b.x && a.y === b.y, 'not deterministic');
   assert(a.x !== c.x || a.y !== c.y, 'seed had no effect');
+  const roster = genDistricts(42);
+  for (let i = 0; i < DISTRICT_COUNT; i++) {
+    const p = propertyWorldPos(42, 'apartment', i), d = roster[i];
+    const cx = d.col * 980 + 490;
+    assert(Math.abs(p.x - cx) < 490, 'x outside district ' + i);
+  }
 });
 t('metroNodeAt maps canvas clicks to district indices', () => {
   const n = metroNodeAt(metroNodePos(2, 1).x, metroNodePos(2, 1).y);
