@@ -248,7 +248,9 @@ function cstep(n) { for (let i = 0; i < n; i++) { T.cityUpdate(1 / 60); T.cityRe
 
 t('city generates deterministically from the seed', () => {
   const a = T.genCity(42), b = T.genCity(42), c = T.genCity(43);
-  assert(a.districts.length === 5 && a.gates.length === 5, 'expected 5 districts/gates');
+  assert(a.districts.length === 20 && a.gates.length === 5, 'expected 20 data districts and 5 visible gates');
+  assert(a.districts.slice(0, 5).map(d => d.id).join(',') === 'market,stacks,downtown,forgeworks,undergrid',
+    'legacy districts moved');
   assert(a.buildings.length > 30, 'too few buildings: ' + a.buildings.length);
   assert(a.npcs.length === T.NPC_DEFS.length, 'NPCs missing');
   assert(JSON.stringify(a.buildings) === JSON.stringify(b.buildings), 'same seed differs');

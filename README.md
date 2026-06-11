@@ -20,11 +20,12 @@ draft upgrades, fight bosses → **return** with cores and salvage → turn in q
 build reputation, buy and equip gear → dive deeper.
 
 ### The city
-Five procedurally generated districts (seeded per save, persistent) strung along a
-rain-soaked strip: Neon Market, The Stacks, Downtown Core, Forgeworks, The Undergrid.
-Each has its own buildings, neon signage, NPCs — and a rift gate whose dives carry
-**district modifiers** (Undergrid: enemies +25% HP but +40% cores & salvage;
-Forgeworks: armored tanks but +50% drops; …).
+The save/data layer now models a seeded 20-district, 5×4 city grid. The playable
+view is still the original five-district strip for now: Neon Market, The Stacks,
+Downtown Core, Forgeworks, The Undergrid. Each visible district has its own
+buildings, neon signage, NPCs — and a rift gate whose dives carry **district
+modifiers** (Undergrid: enemies +25% HP but +40% cores & salvage; Forgeworks:
+armored tanks but +50% drops; …).
 
 ### The living city
 The city simulates itself one "night" per dive (it wakes once you complete your
@@ -89,7 +90,7 @@ City: **WASD** move · **E** interact · **I** inventory · **J** journal · **1
 
 ### Saves
 Everything — cores, armory, inventory, equipment, reputation, quest state, bounty
-counts, world state, city seed — persists in `localStorage`, and saves are
+counts, world state, discovered districts, city seed — persists in `localStorage`, and saves are
 **forward-compatible by contract**:
 
 - Explicit `saveVersion` with a chained migration framework (`migrateSave`:
@@ -107,7 +108,7 @@ counts, world state, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 30 tests: curves, sanitizing, migrations, item validation, ending composer
+node tests/pure.test.js    # 38 tests: curves, sanitizing, migrations, city data, item validation, ending composer
 node tests/smoke.test.js   # 71 tests: combat, RPG loop, co-op, living city, save stability, cyberware
 ```
 
@@ -122,7 +123,7 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 ## Tech notes
 
 - Canvas 2D, additive compositing, cached glow sprites — no images anywhere.
-- City generation is a seeded `mulberry32` PRNG: same save, same city, forever.
+- City generation is a seeded `mulberry32` PRNG: same save, same 20-district data roster, forever.
 - Quests hook the combat engine's existing events (kill / elite / boss / gems /
   level / survive / win) — the arena core needed no rewrite to support them.
 - Pure game math lives between `PURE BEGIN/END` markers and is tested directly.

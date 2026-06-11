@@ -357,6 +357,79 @@ const SLOT_NAMES=['augment','shell','chip'];
 const RARITY_NAMES=['common','rare','epic'];
 const REP_TIERS=[{at:0,name:'Outsider'},{at:60,name:'Associate'},{at:150,name:'Trusted'},{at:320,name:'Inner Circle'}];
 const FACTION_IDS=['kessler','aurora','forge'];
+const LEGACY_DISTRICT_IDS=['market','stacks','downtown','forgeworks','undergrid'];
+const DISTRICT_COLS=5,DISTRICT_ROWS=4,DISTRICT_COUNT=DISTRICT_COLS*DISTRICT_ROWS,LEGACY_DISTRICT_COUNT=5,LEGACY_DISTRICT_ROW=1;
+const AUTHORED_DISTRICTS=[
+  {id:'market',name:'NEON MARKET',faction:'kessler',
+    mod:{label:'Syndicate Turf',desc:'+25% cores · darter packs',cores:1.25,bias:'darter'}},
+  {id:'stacks',name:'THE STACKS',faction:'aurora',
+    mod:{label:'Datafall',desc:'+20% XP · more shooters',xp:1.2,bias:'shooter'}},
+  {id:'downtown',name:'DOWNTOWN CORE',faction:null,
+    mod:{label:'Open Breach',desc:'standard rift conditions'}},
+  {id:'forgeworks',name:'FORGEWORKS',faction:'forge',
+    mod:{label:'Heavy Industry',desc:'+50% salvage drops · armored tanks',drop:1.5,bias:'tank'}},
+  {id:'undergrid',name:'THE UNDERGRID',faction:null,
+    mod:{label:'Deep Rift',desc:'+40% cores & salvage · enemies +25% HP',cores:1.4,drop:1.4,hp:1.25,bias:'splitter'}},
+];
+const DISTRICT_MOD_ARCHETYPES=[
+  {label:'Datafall',desc:'+20% XP',xp:1.2},
+  {label:'Blackout Grid',desc:'-25% vision radius · +30% cores',vision:0.75,cores:1.3},
+  {label:'Armored Patrols',desc:'tank patrols · +50% drops',drop:1.5,bias:'tank'},
+  {label:'Overclock Surge',desc:'+15% enemy speed · +40% salvage chance',enemySpeed:1.15,drop:1.4},
+  {label:'Mag-Storm',desc:'-30% magnet · +25% cores',magnet:0.7,cores:1.25},
+  {label:'Quiet Zone',desc:'-15% spawns · -20% drops',spawns:0.85,drop:0.8},
+];
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function hashStr(s){let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h>>>0;}
+function cloneDistrict(d){return Object.assign({},d,{mod:Object.assign({},d.mod)});}
+function genDistrictIds(){
+  const ids=LEGACY_DISTRICT_IDS.slice();
+  for(let row=0;row<DISTRICT_ROWS;row++)if(row!==LEGACY_DISTRICT_ROW)
+    for(let col=0;col<DISTRICT_COLS;col++)ids.push('d_'+row+'_'+col);
+  return ids;
+}
+const DISTRICT_IDS=genDistrictIds();
+function genDistricts(seed){
+  const rng=mulberry32(seed||1);
+  const prefixes=['Sodium','Kanro','Glass','Chrome','Helix','Vanta','Null','Static','Signal','Vector','Mercury','Velvet','Cipher','Ion','Ghost'];
+  const suffixes=['Row','Heights','Glasswork','Sprawl','Yard','Arcade','Loop','Quay','Ward','Exchange','Garden','Terminal','Ridge','Foundry','Canal'];
+  const flavors=[
+    'rain-slick towers trading rumors in blue light',
+    'old transit decks packed with illegal signal taps',
+    'a corporate ghost block running on stolen backup power',
+    'dense hab-stacks threaded with shrine cable',
+    'a refinery quarter where neon leaks through steam',
+    'abandoned arcades repurposed as black-market clinics',
+  ];
+  const districts=[],usedNames={};
+  for(let col=0;col<DISTRICT_COLS;col++){
+    const d=cloneDistrict(AUTHORED_DISTRICTS[col]);
+    d.i=districts.length;d.row=LEGACY_DISTRICT_ROW;d.col=col;d.hue=[342,276,188,52,196][col];d.danger=[2,3,2,4,5][col];d.vendorTier=[1,1,1,2,2][col];
+    d.flavor=d.flavor||'an authored rift district with long-running faction gravity';
+    usedNames[d.name]=true;
+    districts.push(d);
+  }
+  for(let row=0;row<DISTRICT_ROWS;row++)if(row!==LEGACY_DISTRICT_ROW)for(let col=0;col<DISTRICT_COLS;col++){
+    const idx=districts.length;
+    const id='d_'+row+'_'+col;
+    let name=(prefixes[(Math.floor(rng()*prefixes.length)+idx)%prefixes.length]+' '+
+      suffixes[(Math.floor(rng()*suffixes.length)+row*DISTRICT_COLS+col)%suffixes.length]).toUpperCase();
+    if(usedNames[name])name=(name+' '+(row+1)+String.fromCharCode(65+col)).toUpperCase();
+    usedNames[name]=true;
+    const arch=DISTRICT_MOD_ARCHETYPES[Math.floor(rng()*DISTRICT_MOD_ARCHETYPES.length)];
+    districts.push({id,name,faction:null,i:idx,row,col,
+      hue:Math.floor(rng()*360),danger:1+Math.floor(rng()*5),vendorTier:Math.floor(rng()*3),
+      flavor:flavors[Math.floor(rng()*flavors.length)],
+      mod:Object.assign({},arch)});
+  }
+  return districts;
+}
+function districtNeighbors(d,districts){
+  const roster=districts||genDistricts(1);
+  const cur=typeof d==='string'?roster.find(x=>x.id===d):d;
+  if(!cur)return [];
+  return roster.filter(x=>Math.abs(x.row-cur.row)+Math.abs(x.col-cur.col)===1);
+}
 function repTier(v){let t=0;for(let i=0;i<REP_TIERS.length;i++)if(v>=REP_TIERS[i].at)t=i;return t;}
 function sanitizeItem(raw){
   if(!raw||typeof raw!=='object')return null;
@@ -379,7 +452,7 @@ function sanitizeItem(raw){
    save step-by-step to the current version; mergeSave() then sanitizes
    field-by-field, filling anything missing with defaults. New features add
    fields and a migration step — they never remove or rename old fields. */
-const SAVE_VERSION=4;
+const SAVE_VERSION=5;
 const MIGRATIONS={
   /* v1 (arena era) -> v2 (city era): cores/meta/stats/settings carry over;
      the RPG fields (inventory, rep, quests, world…) are new and filled with
@@ -390,6 +463,19 @@ const MIGRATIONS={
   /* v3 -> v4 (cursed cyberware): adds cyberOwned/cyberEquipped collections;
      defaults are filled by sanitization. */
   3:s=>{s.v=4;return s;},
+  /* v4 -> v5 (expanded city data): adds full city control keys and
+     discovery state without changing the visible five-district strip. */
+  4:s=>{
+    s.v=5;
+    if(!Array.isArray(s.discovered))s.discovered=LEGACY_DISTRICT_IDS.slice();
+    if(s.world&&typeof s.world==='object'){
+      const old=(s.world.control&&typeof s.world.control==='object')?s.world.control:{};
+      const next={};
+      for(const id of DISTRICT_IDS)next[id]=old[id]===undefined?null:old[id];
+      s.world.control=next;
+    }
+    return s;
+  },
 };
 const CYBER_IDS=['rift_parasite','glass_array','quantum_echo','ghost_protocol','blackout_core',
   'berserker_loop','vampiric_shunt','overclock','tractor_worm','chrono_stutter',
@@ -415,6 +501,7 @@ function defaultSave(){return {v:SAVE_VERSION,cores:0,meta:{},stats:{best:0,kill
   inventory:[],equip:{augment:null,shell:null,chip:null},
   quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}},
   cyberOwned:[],cyberEquipped:[],
+  discovered:['downtown'],
   world:defaultWorld()};}
 function mergeSave(raw){
   const s=defaultSave();
@@ -450,6 +537,12 @@ function mergeSave(raw){
     if(CYBER_IDS.indexOf(id)>=0&&s.cyberOwned.indexOf(id)<0)s.cyberOwned.push(id);
   if(Array.isArray(raw.cyberEquipped))for(const id of raw.cyberEquipped.slice(0,10))
     if(s.cyberEquipped.length<3&&s.cyberOwned.indexOf(id)>=0&&s.cyberEquipped.indexOf(id)<0)s.cyberEquipped.push(id);
+  if(Array.isArray(raw.discovered)){
+    s.discovered=[];
+    for(const id of raw.discovered.slice(0,DISTRICT_COUNT))
+      if(DISTRICT_IDS.indexOf(id)>=0&&s.discovered.indexOf(id)<0)s.discovered.push(id);
+    if(!s.discovered.length)s.discovered.push('downtown');
+  }
   s.world=sanitizeWorld(raw.world);
   if(raw.quests&&typeof raw.quests==='object'){
     if(raw.quests.active&&typeof raw.quests.active==='object')for(const k in raw.quests.active){
@@ -472,10 +565,9 @@ function fmtTime(t){
 /* ---- living-city world state ---- */
 const EVENT_IDS=['gangwar','raid','blackout','convoy','assassination','crash'];
 const NPC_STATUSES=['active','relocated','hiding','wounded','dead'];
-const DISTRICT_IDS=['market','stacks','downtown','forgeworks','undergrid'];
 function defaultWorld(){return {tick:0,stability:60,eventN:0,
   power:{kessler:50,aurora:50,forge:50},
-  control:{market:'kessler',stacks:'aurora',downtown:null,forgeworks:'forge',undergrid:null},
+  control:DISTRICT_IDS.reduce((m,id)=>{m[id]=id==='market'?'kessler':id==='stacks'?'aurora':id==='forgeworks'?'forge':null;return m;},{}),
   npcs:{},events:[],log:[],choices:{},ending:null};}
 function sanitizeWorld(raw){
   const w=defaultWorld();
@@ -495,7 +587,7 @@ function sanitizeWorld(raw){
     const r=raw.npcs[k];if(!r||typeof r!=='object')continue;
     const st={status:'active',d:null,met:0,quests:0,refused:0,flags:{}};
     if(NPC_STATUSES.indexOf(r.status)>=0)st.status=r.status;
-    if(typeof r.d==='number'&&isFinite(r.d))st.d=clamp(Math.floor(r.d),0,4);
+    if(typeof r.d==='number'&&isFinite(r.d))st.d=clamp(Math.floor(r.d),0,DISTRICT_COUNT-1);
     st.met=num(r.met,0,1e6,0);st.quests=num(r.quests,0,1e6,0);st.refused=num(r.refused,0,1e6,0);
     if(r.flags&&typeof r.flags==='object')for(const fk of['saved','betrayed'])
       if(r.flags[fk]===true)st.flags[fk]=true;
@@ -504,7 +596,7 @@ function sanitizeWorld(raw){
   if(Array.isArray(raw.events))for(const e of raw.events.slice(0,3)){
     if(!e||typeof e!=='object')continue;
     if(EVENT_IDS.indexOf(e.id)<0)continue;
-    const ev={id:e.id,d:num(e.d,0,4,0),ttl:num(e.ttl,1,5,1),n:num(e.n,0,1e6,0)};
+    const ev={id:e.id,d:num(e.d,0,DISTRICT_COUNT-1,0),ttl:num(e.ttl,1,5,1),n:num(e.n,0,1e6,0)};
     if(typeof e.target==='string'&&e.target.length<20)ev.target=e.target;
     if(typeof e.qid==='string'&&e.qid.length<40)ev.qid=e.qid;
     w.events.push(ev);
@@ -785,9 +877,6 @@ const META_ITEMS=[
   {id:'missiles',icon:'➶',name:'Unlock · Seeker Swarm',desc:'Adds homing missiles to the upgrade pool',max:1,base:150},
 ];
 /* ---------- RPG layer: factions, districts, NPCs, quests, items ---------- */
-function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
-function hashStr(s){let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return h>>>0;}
-
 const FACTIONS={
   kessler:{name:'Kessler Syndicate',color:'#ff3b6b',icon:'♦',rival:'aurora',
     blurb:'Smugglers and fixers. They keep the lanes open and take their cut.'},
@@ -796,18 +885,7 @@ const FACTIONS={
   forge:{name:'Forge Union',color:'#ffe14d',icon:'⚒',rival:'kessler',
     blurb:'Heavy industry holdouts. They melt rift salvage into honest steel.'},
 };
-const DISTRICT_DEFS=[
-  {id:'market',name:'NEON MARKET',faction:'kessler',
-    mod:{label:'Syndicate Turf',desc:'+25% cores · darter packs',cores:1.25,bias:'darter'}},
-  {id:'stacks',name:'THE STACKS',faction:'aurora',
-    mod:{label:'Datafall',desc:'+20% XP · more shooters',xp:1.2,bias:'shooter'}},
-  {id:'downtown',name:'DOWNTOWN CORE',faction:null,
-    mod:{label:'Open Breach',desc:'standard rift conditions'}},
-  {id:'forgeworks',name:'FORGEWORKS',faction:'forge',
-    mod:{label:'Heavy Industry',desc:'+50% salvage drops · armored tanks',drop:1.5,bias:'tank'}},
-  {id:'undergrid',name:'THE UNDERGRID',faction:null,
-    mod:{label:'Deep Rift',desc:'+40% cores & salvage · enemies +25% HP',cores:1.4,drop:1.4,hp:1.25,bias:'splitter'}},
-];
+const DISTRICT_DEFS=AUTHORED_DISTRICTS.map(cloneDistrict);
 const NPC_DEFS=[
   {id:'vex',name:'Vex',role:'giver',faction:'kessler',d:0,ox:-170,oy:-70,icon:'♦',
     lines:['The rift eats the careless. I pay the careful.']},
@@ -2657,12 +2735,14 @@ const cityPos={x:0,y:40,aim:0,d:2};
 let dlg=null,vendorSold={};
 function genCity(seed){
   const rng=mulberry32(seed||1);
+  const roster=genDistricts(seed||1);
+  const visible=roster.slice(0,LEGACY_DISTRICT_COUNT);
   const c={seed:seed||1,districts:[],buildings:[],npcs:[],gates:[],
-    bounds:{x0:0,x1:DISTRICT_DEFS.length*DW,y0:-DH/2,y1:DH/2}};
-  DISTRICT_DEFS.forEach((def,i)=>{
+    bounds:{x0:0,x1:LEGACY_DISTRICT_COUNT*DW,y0:-DH/2,y1:DH/2}};
+  c.districts=roster.map(cloneDistrict);
+  visible.forEach((def,i)=>{
     const x0=i*DW;
-    const d=Object.assign({i,x0,x1:x0+DW,cx:x0+DW/2,cy:40},def);
-    c.districts.push(d);
+    const d=Object.assign(c.districts[i],{x0,x1:x0+DW,cx:x0+DW/2,cy:40,visible:true});
     const col=d.faction?FACTIONS[d.faction].color:'#3df2ff';
     const alts=['#ff7ad9','#7dff8a','#ff9b3d','#3df2ff'];
     const nb=9+Math.floor(rng()*5);
@@ -2684,6 +2764,7 @@ function genCity(seed){
   }
   return c;
 }
+function visibleDistricts(){return city?city.districts.slice(0,LEGACY_DISTRICT_COUNT):[];}
 function hitsBuilding(x,y){
   for(const b of city.buildings)
     if(x>b.x-14&&x<b.x+b.w+14&&y>b.y-14&&y<b.y+b.h+14)return true;
@@ -2691,7 +2772,7 @@ function hitsBuilding(x,y){
 }
 function enterCity(dIdx){
   if(!city){city=genCity(SAVE.citySeed);syncCity();}
-  const d=city.districts[clamp(dIdx==null?2:dIdx,0,city.districts.length-1)];
+  const d=city.districts[clamp(dIdx==null?2:dIdx,0,LEGACY_DISTRICT_COUNT-1)];
   cityPos.x=d.cx;cityPos.y=110;cityPos.d=d.i;
   run=null;state='city';cityPanel=null;shopFromCity=false;
   show(null);
@@ -2735,7 +2816,7 @@ function cityUpdate(dt){
     cityPos.x=clamp(cityPos.x,city.bounds.x0+24,city.bounds.x1-24);
     cityPos.y=clamp(cityPos.y,city.bounds.y0+24,city.bounds.y1-24);
   }
-  const dIdx=clamp(Math.floor(cityPos.x/DW),0,city.districts.length-1);
+  const dIdx=clamp(Math.floor(cityPos.x/DW),0,LEGACY_DISTRICT_COUNT-1);
   if(dIdx!==cityPos.d){cityPos.d=dIdx;refreshCityHUD();}
   nearThing=null;
   let bd=85*85;
@@ -2793,7 +2874,7 @@ function cityRender(){
   ctx.save();
   ctx.translate(-camx,-camy);
   /* district grounds + plaza rings */
-  for(const d of city.districts){
+  for(const d of visibleDistricts()){
     if(d.x1<camx-60||d.x0>camx+W+60)continue;
     const ownerF=districtOwner(d.id);
     const col=ownerF?FACTIONS[ownerF].color:'#3df2ff';
@@ -2910,8 +2991,9 @@ function cityRender(){
   ctx.fillRect(mx0-4,my0-4,mw+8,mh+8);
   ctx.strokeStyle='rgba(61,242,255,0.3)';ctx.lineWidth=1;
   ctx.strokeRect(mx0-4,my0-4,mw+8,mh+8);
-  const bw=mw/city.districts.length;
-  city.districts.forEach((d,i)=>{
+  const shown=visibleDistricts();
+  const bw=mw/shown.length;
+  shown.forEach((d,i)=>{
     const ownerF=districtOwner(d.id);
     const col=ownerF?FACTIONS[ownerF].color:'#3df2ff';
     ctx.fillStyle=col+(i===cityPos.d?'66':'22');
@@ -3546,6 +3628,7 @@ window.__TEST={
   composeEnding,defaultWorld,sanitizeWorld,EVENTS,
   /* save stability */
   SAVE_VERSION,MIGRATIONS,migrateSave,exportSaveData,importSaveData,
+  genDistricts,districtNeighbors,DISTRICT_COUNT,DISTRICT_COLS,DISTRICT_ROWS,DISTRICT_IDS,
   rollbackSave,writeBackup,reloadWorldState,refreshDataInfo,BACKUP_KEY,
   /* cursed cyberware */
   CYBERWARE,CYBER_IDS,cwHas,cwEquip,cwUnequip,cwOwn,cwHeal,cwContactMul,

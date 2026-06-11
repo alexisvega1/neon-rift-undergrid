@@ -12,11 +12,13 @@ const exported = {};
 new Function(`${m[1]}
   Object.assign(arguments[0], {clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
     repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
-    SAVE_VERSION, MIGRATIONS, migrateSave});
+    SAVE_VERSION, MIGRATIONS, migrateSave, genDistricts, districtNeighbors, DISTRICT_COUNT,
+    DISTRICT_COLS, DISTRICT_ROWS, LEGACY_DISTRICT_IDS, DISTRICT_IDS});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
   repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
-  SAVE_VERSION, MIGRATIONS, migrateSave } = exported;
+  SAVE_VERSION, MIGRATIONS, migrateSave, genDistricts, districtNeighbors, DISTRICT_COUNT,
+  DISTRICT_COLS, DISTRICT_ROWS, LEGACY_DISTRICT_IDS, DISTRICT_IDS } = exported;
 
 let passed = 0, failed = 0;
 function t(name, fn) {
@@ -160,10 +162,85 @@ t('migrateSave passes garbage through for mergeSave to default', () => {
   assert(r.v === SAVE_VERSION && r.cores === 0);
 });
 
+t('genDistricts is deterministic for a seed', () => {
+  const a = genDistricts(42), b = genDistricts(42);
+  assert(a.length === DISTRICT_COUNT && DISTRICT_COUNT === 20, 'wrong district count');
+  assert(JSON.stringify(a) === JSON.stringify(b), 'same seed differs');
+});
+
+t('genDistricts changes procedural districts across seeds', () => {
+  const a = genDistricts(42), b = genDistricts(43);
+  assert(JSON.stringify(a.slice(5)) !== JSON.stringify(b.slice(5)), 'different seeds identical');
+});
+
+t('genDistricts keeps ids, names, and grid coords unique', () => {
+  const ds = genDistricts(77);
+  assert(new Set(ds.map(d => d.id)).size === DISTRICT_COUNT, 'duplicate ids');
+  assert(new Set(ds.map(d => d.name)).size === DISTRICT_COUNT, 'duplicate names');
+  assert(new Set(ds.map(d => d.row + ',' + d.col)).size === DISTRICT_COUNT, 'duplicate grid coords');
+  for (const d of ds)
+    assert(d.row >= 0 && d.row < DISTRICT_ROWS && d.col >= 0 && d.col < DISTRICT_COLS,
+      'coord out of bounds: ' + d.id);
+});
+
+t('genDistricts keeps authored districts stable at indices 0-4', () => {
+  const ds = genDistricts(123);
+  for (let i = 0; i < LEGACY_DISTRICT_IDS.length; i++) {
+    assert(ds[i].id === LEGACY_DISTRICT_IDS[i], 'legacy id moved at ' + i + ': ' + ds[i].id);
+    assert(ds[i].i === i && ds[i].row === 1 && ds[i].col === i, 'legacy grid/index drifted');
+  }
+  assert(ds[4].mod.hp === 1.25 && ds[4].mod.cores === 1.4, 'undergrid modifier changed');
+});
+
+t('districtNeighbors connects the full grid', () => {
+  const ds = genDistricts(5);
+  const seen = new Set([ds[0].id]);
+  const q = [ds[0]];
+  while (q.length) {
+    for (const n of districtNeighbors(q.shift(), ds)) {
+      if (!seen.has(n.id)) { seen.add(n.id); q.push(n); }
+    }
+  }
+  assert(seen.size === DISTRICT_COUNT, 'BFS reached ' + seen.size + ' districts');
+});
+
+t('district modifiers stay within sane data bounds', () => {
+  for (const d of genDistricts(999)) {
+    assert(Number.isInteger(d.hue) && d.hue >= 0 && d.hue < 360, 'bad hue: ' + d.id);
+    assert(Number.isInteger(d.danger) && d.danger >= 1 && d.danger <= 5, 'bad danger: ' + d.id);
+    assert(Number.isInteger(d.vendorTier) && d.vendorTier >= 0 && d.vendorTier <= 2, 'bad vendor tier: ' + d.id);
+    assert(typeof d.flavor === 'string' && d.flavor.length > 10, 'bad flavor: ' + d.id);
+    assert(d.mod && typeof d.mod.label === 'string' && typeof d.mod.desc === 'string', 'bad mod text: ' + d.id);
+    for (const k in d.mod) if (typeof d.mod[k] === 'number')
+      assert(d.mod[k] > 0 && d.mod[k] <= 2, 'bad mod value ' + k + '=' + d.mod[k] + ' in ' + d.id);
+  }
+});
+
+t('defaultSave starts with only downtown discovered', () => {
+  const s = defaultSave();
+  assert(s.discovered.length === 1 && s.discovered[0] === 'downtown', 'default discovery wrong');
+});
+
+t('mergeSave v5: migrates expanded city data without losing progress', () => {
+  const v4 = { v: 4, cores: 88, rep: { kessler: 70, aurora: 5, forge: 0 },
+    quests: { active: { k2: { p: 4 } }, done: ['k1'], bounties: { kessler: 1 } },
+    world: { control: { market: 'forge', stacks: 'aurora', downtown: null, forgeworks: 'forge', undergrid: null },
+      npcs: { vex: { status: 'active', d: 4 } }, events: [{ id: 'blackout', d: 4, ttl: 2 }] } };
+  const r = mergeSave(migrateSave(JSON.parse(JSON.stringify(v4))));
+  assert(r.v === SAVE_VERSION && r.cores === 88 && r.rep.kessler === 70, 'top-level progress lost');
+  assert(r.quests.active.k2.p === 4 && r.quests.done[0] === 'k1' && r.quests.bounties.kessler === 1,
+    'quest progress lost');
+  assert(r.world.control.market === 'forge' && r.world.control.stacks === 'aurora', 'legacy control not copied');
+  assert(Object.keys(r.world.control).length === DISTRICT_COUNT && r.world.control.d_0_0 === null,
+    'expanded control not seeded');
+  assert(LEGACY_DISTRICT_IDS.every(id => r.discovered.includes(id)), 'legacy discovery not seeded');
+});
+
 t('defaultWorld has sane initial state', () => {
   const w = defaultWorld();
   assert(w.tick === 0 && w.stability === 60, 'bad initial tick/stability');
   assert(w.power.kessler === 50 && w.control.market === 'kessler' && w.control.downtown === null);
+  assert(Object.keys(w.control).length === DISTRICT_COUNT && w.control.d_0_0 === null, 'expanded control defaults missing');
   assert(Array.isArray(w.events) && Array.isArray(w.log) && w.ending === null);
 });
 t('sanitizeWorld rejects garbage field-by-field', () => {
@@ -181,10 +258,10 @@ t('sanitizeWorld rejects garbage field-by-field', () => {
   assert(w.tick === 0 && w.stability === 100, 'numeric clamps failed');
   assert(w.power.kessler === 50 && w.power.aurora === 100 && w.power.forge === 0, 'power sanitize failed');
   assert(w.control.market === 'kessler' && w.control.stacks === 'forge' && !('fake' in w.control), 'control sanitize failed');
-  assert(w.npcs.vex.status === 'active' && w.npcs.vex.d === 4 && w.npcs.vex.met === 0, 'npc sanitize failed');
+  assert(w.npcs.vex.status === 'active' && w.npcs.vex.d === DISTRICT_COUNT - 1 && w.npcs.vex.met === 0, 'npc sanitize failed');
   assert(w.npcs.vex.flags.saved === undefined, 'non-boolean flag leaked');
   assert(w.npcs.mama === undefined && Object.keys(w.npcs).length === 1, 'junk npc entries leaked');
-  assert(w.events.length === 1 && w.events[0].id === 'crash' && w.events[0].d === 4 && w.events[0].ttl === 5, 'event sanitize failed');
+  assert(w.events.length === 1 && w.events[0].id === 'crash' && w.events[0].d === DISTRICT_COUNT - 1 && w.events[0].ttl === 5, 'event sanitize failed');
   assert(w.log.length === 1 && w.log[0].msg === 'ok entry', 'log sanitize failed');
   assert(!w.choices.spoils && w.ending === null, 'choices/ending leaked');
 });
