@@ -75,6 +75,13 @@ Unchanged at its core: WASD to steer, six auto-firing weapons, passive modules,
 level-up drafts, elites, three scheduled bosses, permanent Armory upgrades, win at
 10:00. District modifiers and equipped gear now feed into it.
 
+### Visual layer
+The player craft is a procedural modular interceptor drawn in Canvas: layered hull,
+neon edge lighting, flux-core glow, three engine trails, damage sparks, squad color
+variants, and weapon modules that appear on the hull as the build changes. The city
+and dive HUDs expose live grid, discovery, event, district modifier, squad, weapon,
+and radar information without adding assets or a build step.
+
 ### Co-op (1–4 pilots)
 Pick a squad size on the title screen — the whole squad jacks in at rift gates.
 Shared screen, shared XP, **separate builds**: level-up drafts rotate through the
@@ -124,8 +131,8 @@ equips gear, verifies district modifiers, and checks persistence.
 
 QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#demo2` auto-plays a two-pilot squad dive, `#city` wanders the grid,
-`#citydlg` opens a quest dialogue, and `#touchcity` shows the mobile touch HUD
-over the city.
+`#citydlg` opens a quest dialogue, `#ship` showcases four interceptor variants,
+and `#touchcity` shows the mobile touch HUD over the city.
 
 ## Tech notes
 
