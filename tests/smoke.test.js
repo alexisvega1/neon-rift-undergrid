@@ -527,9 +527,9 @@ t('workshop reroll and tier upgrade persist', () => {
   save.cores = 9999;
   save.materials = { scrap: 999, circuit: 999, prism: 99 };
   save.equip.chip = { uid: 9201, name: 'Rare Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10, xp: 5 }, price: 120, lvl: 2 };
-  const xp0 = save.equip.chip.mods.xp;
+  const mods0 = JSON.stringify(save.equip.chip.mods);
   assert(T.rerollEquipped('chip'), 'reroll failed');
-  assert(save.equip.chip.mods.xp !== xp0, 'affix unchanged');
+  assert(JSON.stringify(save.equip.chip.mods) !== mods0, 'affix unchanged');
   const tier0 = save.workshop.tier;
   assert(T.upgradeWorkshopTier(), 'workshop tier failed');
   assert(save.workshop.tier === tier0 + 1, 'tier not incremented');

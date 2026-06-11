@@ -9,6 +9,10 @@ core: roam the grid, take faction work, gear up, then dive the rift gates.
 
 ## Play
 
+**Online:** [https://alexisvega1.github.io/neon-rift-undergrid/](https://alexisvega1.github.io/neon-rift-undergrid/)
+
+**Local:**
+
 ```sh
 open index.html        # macOS — or just double-click it
 ```
