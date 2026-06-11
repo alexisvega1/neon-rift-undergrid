@@ -24,6 +24,7 @@ new Function(`${m[1]}
     genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
     ARCHETYPE_LOOKS, CITIZEN_KIT_IDS, archetypeLook,
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
+    driveStep, DRIVE3D,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -46,6 +47,7 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
   ARCHETYPE_LOOKS, CITIZEN_KIT_IDS, archetypeLook,
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
+  driveStep, DRIVE3D,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
   businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -630,6 +632,56 @@ t('apartment visitors scale with tier and come from real subcultures', () => {
     assert(CITIZEN_STYLE_IDS.includes(v.citizen.styleId), 'bad visitor style');
     assert(VISITOR_LINES[v.citizen.archetype], 'visitor archetype has no flavor line: ' + v.citizen.archetype);
   }
+});
+
+/* ---- 3D vehicle-relative driving model ---- */
+
+t('driveStep accelerates forward along the heading and respects the cap', () => {
+  let st = { spd: 0, aim: 1.2 };
+  for (let i = 0; i < 600; i++) st = driveStep(st, { throttle: 1, steer: 0 }, 1 / 60);
+  assert(st.spd > DRIVE3D.maxFwd * 0.9 && st.spd <= DRIVE3D.maxFwd + 1, 'cruise speed off: ' + st.spd);
+  assert(Math.abs(st.aim - 1.2) < 1e-9, 'heading drifted with no steering');
+});
+
+t('driveStep boost raises the cap and bleeds off after release', () => {
+  let st = { spd: 0, aim: 0 };
+  for (let i = 0; i < 600; i++) st = driveStep(st, { throttle: 1, steer: 0, boost: true }, 1 / 60);
+  assert(st.spd > DRIVE3D.maxFwd + 50, 'boost did not exceed cruise cap: ' + st.spd);
+  const peak = st.spd;
+  st = driveStep(st, { throttle: 1, steer: 0, boost: false }, 1 / 60);
+  assert(st.spd < peak && st.spd >= DRIVE3D.maxFwd, 'over-cap speed must bleed off gradually');
+});
+
+t('driveStep brakes to a stop, then reverses while S is held', () => {
+  let st = { spd: 300, aim: 0 };
+  for (let i = 0; i < 240; i++) st = driveStep(st, { throttle: -1, steer: 0 }, 1 / 60);
+  assert(st.spd < 0, 'holding S never reversed: ' + st.spd);
+  assert(st.spd >= -DRIVE3D.maxRev - 1, 'reverse exceeded cap');
+});
+
+t('driveStep coasts to a stop with no input', () => {
+  let st = { spd: 250, aim: 0.4 };
+  for (let i = 0; i < 600; i++) st = driveStep(st, { throttle: 0, steer: 0 }, 1 / 60);
+  assert(st.spd === 0, 'vehicle never coasted to a stop: ' + st.spd);
+});
+
+t('driveStep steering scales with speed and does nothing at standstill', () => {
+  const still = driveStep({ spd: 0, aim: 0 }, { throttle: 0, steer: 1 }, 1 / 60);
+  assert(still.aim === 0, 'steered while parked');
+  let slow = { spd: 80, aim: 0 }, fast = { spd: 420, aim: 0 };
+  for (let i = 0; i < 60; i++) {
+    slow = driveStep({ spd: 80, aim: slow.aim }, { throttle: 0, steer: 1 }, 1 / 60);
+    fast = driveStep({ spd: 420, aim: fast.aim }, { throttle: 0, steer: 1 }, 1 / 60);
+  }
+  assert(slow.aim > fast.aim, 'steering must be tighter at low speed');
+  assert(fast.aim > 0, 'no steering authority at speed');
+});
+
+t('driveStep inverts steering in reverse and wraps the heading', () => {
+  const rev = driveStep({ spd: -60, aim: 0 }, { throttle: 0, steer: 1 }, 1 / 60);
+  assert(rev.aim < 0, 'reverse steering not inverted');
+  const wrapped = driveStep({ spd: 100, aim: Math.PI - 0.001 }, { throttle: 0, steer: 1 }, 0.5);
+  assert(wrapped.aim <= Math.PI && wrapped.aim >= -Math.PI, 'heading did not wrap');
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);

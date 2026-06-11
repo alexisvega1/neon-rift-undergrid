@@ -1076,6 +1076,48 @@ function stepBoostEnergy(energy,active,dt){
 function boostSpeedMul(active,energy){
   return active&&energy>0?BOOST_SPEED_MUL:1;
 }
+/* ---- 3D vehicle-relative driving model (pure) ----
+   W accelerates along the nose, S brakes then reverses, A/D steer with a
+   speed-scaled turn rate. Classic 2D keeps world-relative movement. */
+const DRIVE3D={
+  accel:460,        /* forward thrust (units/s^2) */
+  boostAccel:880,   /* thrust while boosting */
+  brake:900,        /* braking decel while moving forward */
+  revAccel:300,     /* reverse thrust once stopped */
+  maxFwd:430,       /* cruise top speed */
+  maxBoost:780,     /* boost top speed */
+  maxRev:140,       /* reverse top speed */
+  coastDrag:1.5,    /* exponential drag while coasting */
+  thrustDrag:0.28,  /* mild drag while under power */
+  overCapDecel:700, /* bleed-off rate when above the current cap */
+  steerMax:3.0,     /* turn rate (rad/s) at low speed */
+  steerMin:1.15,    /* turn rate at/above steerFade speed */
+  steerFade:430,    /* speed where steering is fully damped */
+  steerRamp:55,     /* speed where steering reaches full authority */
+  stopEps:3,        /* snap-to-zero threshold */
+};
+function driveStep(st,input,dt,C){
+  C=C||DRIVE3D;
+  let spd=st.spd||0,aim=st.aim||0;
+  const thr=clamp(input.throttle||0,-1,1);
+  const steer=clamp(input.steer||0,-1,1);
+  const boost=!!input.boost&&thr>0;
+  if(thr>0)spd+=(boost?C.boostAccel:C.accel)*thr*dt;
+  else if(thr<0)spd+=(spd>C.stopEps?C.brake:C.revAccel)*thr*dt;
+  spd*=Math.exp(-(thr!==0?C.thrustDrag:C.coastDrag)*dt);
+  if(!thr&&Math.abs(spd)<C.stopEps)spd=0;
+  const cap=boost?C.maxBoost:C.maxFwd;
+  if(spd>cap)spd=Math.max(cap,spd-C.overCapDecel*dt); /* bleed off, don't snap */
+  if(spd<-C.maxRev)spd=-C.maxRev;
+  /* steering: no authority at standstill, full by steerRamp, damped at speed */
+  const a=Math.abs(spd);
+  const authority=Math.min(a/C.steerRamp,1)
+    *(C.steerMax-(C.steerMax-C.steerMin)*Math.min(a/C.steerFade,1));
+  aim+=steer*authority*(spd<0?-1:1)*dt; /* reversing flips steer like a car */
+  while(aim>Math.PI)aim-=2*Math.PI;
+  while(aim<-Math.PI)aim+=2*Math.PI;
+  return {spd,aim};
+}
 function sanitizeVisualMode(v){return v==='2.5d-demo'||v==='3d'?v:'classic';}
 function damageVisualTier(hpRatio){
   const r=clamp(hpRatio,0,1);
@@ -2328,6 +2370,7 @@ function metroTravel(dIdx){
   SAVE.cores-=cost;
   const d=city.districts[dIdx],st=d.station||{x:d.cx,y:d.cy+70};
   cityPos.x=st.x;cityPos.y=st.y;cityPos.d=dIdx;
+  drive3d.spd=0; /* arrive parked, don't carry momentum through a teleport */
   discoverDistrict(d);persist();refreshCityHUD();
   if(cityPanel==='metro')renderMetro();
   notify('Metro — '+d.name+(cost?' · ⬡ '+cost:''));
@@ -4360,6 +4403,7 @@ const DW=980,DH=1150;
 const SIGN_GLYPHS='ネオリフ電脳市場鋼雨光霊';
 let city=null,cityPanel=null,nearThing=null,lastDistrict=null,shopFromCity=false,cityAct=null,cityActVel={vx:0,vy:0};
 const cityPos={x:0,y:40,aim:0,d:2};
+const drive3d={spd:0}; /* vehicle-relative driving state (3D street mode only) */
 let metroSelectIdx=2,cityMode='street',aptPlayer={x:400,y:480},aptReturn=null,aptNear=null,
   aptTalk=null,aptRestBuff=false;
 let dlg=null,vendorSold={};
@@ -4457,6 +4501,7 @@ function enterCity(dIdx){
   const st=d.station||{x:d.cx,y:d.cy+70};
   cityPos.x=st.x;cityPos.y=st.y;cityPos.d=d.i;
   run=null;state='city';cityPanel=null;shopFromCity=false;cityMode='street';aptReturn=null;
+  drive3d.spd=0;
   resetBoost();
   show(null);
   $('cityhud').classList.add('on');
@@ -4534,12 +4579,27 @@ function cityUpdate(dt){
   if(keys['d']||keys['arrowright'])mx+=1;
   if(touchInput.enabled){mx+=touchInput.mx;my+=touchInput.my;}
   const pads=(typeof navigator!=='undefined'&&navigator.getGamepads)?(navigator.getGamepads()||[]):[];
-  const moving=!!(mx||my);
+  /* drive3d.force lets headless tests exercise this path without WebGL */
+  const drive=(use3D()||drive3d.force)&&cityMode==='street'&&!touchInput.enabled;
+  const moving=drive?(my!==0||Math.abs(drive3d.spd)>10):!!(mx||my);
   const boosting=wantBoost({i:0},pads,moving)&&boostState.energy>0;
   tickBoost(boosting,dt);
   const bMul=boostSpeedMul(boosting,boostState.energy);
   updateBoostHUD();
-  if(mx||my){
+  if(drive){
+    /* vehicle-relative driving: throttle along the nose, A/D steer */
+    const st=driveStep({spd:drive3d.spd,aim:cityPos.aim||0},
+      {throttle:-my,steer:mx,boost:boosting},dt);
+    drive3d.spd=st.spd;cityPos.aim=st.aim;
+    if(st.spd!==0){
+      const nx=cityPos.x+Math.cos(st.aim)*st.spd*dt,ny=cityPos.y+Math.sin(st.aim)*st.spd*dt;
+      let movedX=false,movedY=false;
+      if(!hitsBuilding(nx,cityPos.y)){cityPos.x=nx;movedX=true;}
+      if(!hitsBuilding(cityPos.x,ny)){cityPos.y=ny;movedY=true;}
+      if(!movedX&&!movedY)drive3d.spd*=Math.exp(-7*dt); /* scrub speed against walls */
+      clampCityCamera();
+    }
+  } else if(mx||my){
     const l=Math.hypot(mx,my);
     mx/=l;my/=l;
     cityPos.aim=Math.atan2(my,mx);
@@ -7894,7 +7954,9 @@ function r3dPerfGuard(dt){
     const on=!!R3D.perfOverlay&&R3D.shown;
     el.style.display=on?'block':'none';
     if(on)el.textContent=Math.round(1/Math.max(R3D.frameAvg,0.001))+' FPS · TIER '+(R3D.perfTier||0)
-      +' · '+(R3D.crowdAgents?R3D.crowdAgents.length:0)+' CITIZENS';
+      +' · '+(R3D.crowdAgents?R3D.crowdAgents.length:0)+' CITIZENS'
+      +' · '+Math.round(drive3d.spd)+'u/s '+bearingLabel(cityPos.aim)
+      +(drive3d.spd<-1?' REV':boostState.active?' BOOST':' DRIVE');
   }
 }
 /* ---------- 3D minimap (DOM canvas, mirrors the classic one) ---------- */
@@ -8519,7 +8581,7 @@ window.__TEST={
   /* boost / visuals */
   getBoostState:()=>boostState,resetBoost,tickBoost,wantBoost,use2p5dDemo,
   use3D,getR3D:()=>R3D,vehicleParams,toggle3DCamera,drawPortrait,npcPortraitCitizen,
-  poiList,POI_COLORS,
+  poiList,POI_COLORS,driveStep,DRIVE3D,getDrive3d:()=>drive3d,
   stepBoostEnergy,boostSpeedMul,sanitizeVisualMode,damageVisualTier,chassisDamageAccent,
   BOOST_MAX,BOOST_DRAIN,BOOST_RECHARGE,BOOST_SPEED_MUL,
 };

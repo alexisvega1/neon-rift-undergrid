@@ -1942,6 +1942,29 @@ t('metro opens and travels from a 3d city', () => {
   save.settings.visualMode = prev;
 });
 
+t('3d street driving is vehicle-relative: W follows the nose, A/D steer', () => {
+  T.setTouchEnabled(false); /* touch sticks keep world-relative movement */
+  T.enterCity(2);
+  const d3 = T.getDrive3d();
+  d3.force = true;
+  d3.spd = 0;
+  T.cityPos.aim = Math.PI / 2; /* nose pointing south (world +y) */
+  const x0 = T.cityPos.x, y0 = T.cityPos.y;
+  T.keys['w'] = true;
+  cstep(30);
+  assert(d3.spd > 50, 'throttle did not build speed: ' + d3.spd);
+  assert(Math.abs(T.cityPos.y - y0) > Math.abs(T.cityPos.x - x0), 'W did not move along the nose');
+  const aim0 = T.cityPos.aim;
+  T.keys['d'] = true;
+  cstep(20);
+  assert(T.cityPos.aim !== aim0, 'D did not steer the vehicle');
+  T.keys['w'] = false; T.keys['d'] = false;
+  const spdAfterRelease = d3.spd;
+  cstep(60);
+  assert(d3.spd < spdAfterRelease, 'vehicle did not coast down after release');
+  d3.force = false; d3.spd = 0;
+});
+
 t('rift entry from a 3d city starts a classic run', () => {
   const save = T.getSave();
   const prev = save.settings.visualMode;
