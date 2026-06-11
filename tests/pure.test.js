@@ -11,10 +11,10 @@ const exported = {};
 // eslint-disable-next-line no-new-func
 new Function(`${m[1]}
   Object.assign(arguments[0], {clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
-    repTier, sanitizeItem, REP_TIERS, SLOT_NAMES});
+    repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
-  repTier, sanitizeItem, REP_TIERS, SLOT_NAMES } = exported;
+  repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding } = exported;
 
 let passed = 0, failed = 0;
 function t(name, fn) {
@@ -132,6 +132,86 @@ t('mergeSave migrates a v1 save, preserving cores/meta/stats', () => {
   const r = mergeSave(v1);
   assert(r.v === 2 && r.cores === 321 && r.meta.vit === 2 && r.stats.best === 100);
   assert(r.inventory.length === 0 && r.quests.done.length === 0 && r.rep.kessler === 0);
+});
+
+t('defaultWorld has sane initial state', () => {
+  const w = defaultWorld();
+  assert(w.tick === 0 && w.stability === 60, 'bad initial tick/stability');
+  assert(w.power.kessler === 50 && w.control.market === 'kessler' && w.control.downtown === null);
+  assert(Array.isArray(w.events) && Array.isArray(w.log) && w.ending === null);
+});
+t('sanitizeWorld rejects garbage field-by-field', () => {
+  const w = sanitizeWorld({
+    tick: 'never', stability: 999,
+    power: { kessler: 'lots', aurora: 150, forge: -7 },
+    control: { market: 'zaibatsu', stacks: 'forge', undergrid: null, fake: 'kessler' },
+    npcs: { vex: { status: 'ascended', d: 99, met: 'many', flags: { saved: 'yes', evil: true } },
+      ['x'.repeat(50)]: { status: 'dead' }, mama: 7 },
+    events: [{ id: 'alien_invasion', d: 0, ttl: 1 }, { id: 'crash', d: 99, ttl: 99 }, 'junk'],
+    log: ['plain string', { t: 1, msg: 'ok entry' }, { t: 2, msg: 'x'.repeat(500) }],
+    choices: { spoils: 'pirates' },
+    ending: { title: 'T', lines: 'not-an-array' },
+  });
+  assert(w.tick === 0 && w.stability === 100, 'numeric clamps failed');
+  assert(w.power.kessler === 50 && w.power.aurora === 100 && w.power.forge === 0, 'power sanitize failed');
+  assert(w.control.market === 'kessler' && w.control.stacks === 'forge' && !('fake' in w.control), 'control sanitize failed');
+  assert(w.npcs.vex.status === 'active' && w.npcs.vex.d === 4 && w.npcs.vex.met === 0, 'npc sanitize failed');
+  assert(w.npcs.vex.flags.saved === undefined, 'non-boolean flag leaked');
+  assert(w.npcs.mama === undefined && Object.keys(w.npcs).length === 1, 'junk npc entries leaked');
+  assert(w.events.length === 1 && w.events[0].id === 'crash' && w.events[0].d === 4 && w.events[0].ttl === 5, 'event sanitize failed');
+  assert(w.log.length === 1 && w.log[0].msg === 'ok entry', 'log sanitize failed');
+  assert(!w.choices.spoils && w.ending === null, 'choices/ending leaked');
+});
+t('world state round-trips through mergeSave', () => {
+  const s = defaultSave();
+  s.world.tick = 12; s.world.stability = 33;
+  s.world.power.forge = 88; s.world.control.stacks = 'forge';
+  s.world.npcs.echo = { status: 'relocated', d: 3, met: 5, quests: 2, refused: 1, flags: { saved: true } };
+  s.world.events.push({ id: 'gangwar', d: 1, ttl: 2, n: 3, qid: 'ev_war_1_3' });
+  s.world.log.push({ t: 11, msg: 'The Stacks fell.' });
+  s.world.choices.spoils = 'self';
+  s.world.ending = { title: 'THE LONG BURN', lines: ['line one', 'line two'] };
+  const r = mergeSave(JSON.parse(JSON.stringify(s)));
+  const w = r.world;
+  assert(w.tick === 12 && w.stability === 33 && w.power.forge === 88 && w.control.stacks === 'forge');
+  assert(w.npcs.echo.status === 'relocated' && w.npcs.echo.d === 3 && w.npcs.echo.flags.saved === true);
+  assert(w.events[0].qid === 'ev_war_1_3' && w.log[0].msg === 'The Stacks fell.');
+  assert(w.choices.spoils === 'self' && w.ending.title === 'THE LONG BURN' && w.ending.lines.length === 2);
+});
+t('composeEnding: dominant faction city, rich, claimed, deterministic', () => {
+  const s = { power: { kessler: 80, aurora: 30, forge: 40 },
+    control: { market: 'kessler', stacks: 'kessler', downtown: 'kessler', forgeworks: 'forge', undergrid: null },
+    stability: 75, cores: 2500, rep: { kessler: 400, aurora: 0, forge: 10 },
+    choices: { spoils: 'self' }, dead: ['Patch'], saved: ['Mama Static'],
+    log: ['You sealed the rift.'] };
+  const e = composeEnding(s);
+  assert(e.title === 'THE SYNDICATE CITY', 'title: ' + e.title);
+  const all = e.lines.join(' ');
+  assert(all.includes('sleeps without sirens'), 'stability line missing');
+  assert(all.includes('rift-rich'), 'wealth line missing');
+  assert(all.includes('names you one of their own'), 'rep line missing');
+  assert(all.includes('spoils never reached'), 'spoils line missing');
+  assert(all.includes('Patch') && all.includes('Mama Static'), 'dead/saved lines missing');
+  assert(JSON.stringify(e) === JSON.stringify(composeEnding(s)), 'not deterministic');
+});
+t('composeEnding: burning city, broke ghost', () => {
+  const e = composeEnding({ power: { kessler: 40, aurora: 38, forge: 30 },
+    control: { market: null, stacks: null, downtown: null, forgeworks: null, undergrid: null },
+    stability: 20, cores: 80, rep: { kessler: 0, aurora: 0, forge: 0 },
+    choices: {}, dead: [], saved: [], log: [] });
+  assert(e.title === 'THE LONG BURN', 'title: ' + e.title);
+  const all = e.lines.join(' ');
+  assert(all.includes('still burn'), 'burn line missing');
+  assert(all.includes('spent everything'), 'broke line missing');
+  assert(all.includes('No faction claims you'), 'ghost line missing');
+});
+t('composeEnding: uneasy peace middle path', () => {
+  const e = composeEnding({ power: { kessler: 55, aurora: 50, forge: 45 },
+    control: { market: 'kessler', stacks: 'aurora', downtown: null, forgeworks: 'forge', undergrid: null },
+    stability: 50, cores: 900, rep: { kessler: 70, aurora: 0, forge: 0 },
+    choices: { spoils: 'forge' }, dead: [], saved: [], log: [] });
+  assert(e.title === 'AN UNEASY PEACE', 'title: ' + e.title);
+  assert(e.lines.join(' ').includes('the Forge Union'), 'spoils recipient missing');
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);

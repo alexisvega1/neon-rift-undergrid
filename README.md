@@ -26,6 +26,21 @@ Each has its own buildings, neon signage, NPCs — and a rift gate whose dives c
 **district modifiers** (Undergrid: enemies +25% HP but +40% cores & salvage;
 Forgeworks: armored tanks but +50% drops; …).
 
+### The living city
+The city simulates itself one "night" per dive (it wakes once you complete your
+first quest). **Faction power** drifts, your quest work tips the scales, and
+overwhelming power **flips district ownership** — colors, prices, and NPC homes
+follow. Displaced loyalists relocate to friendly turf or go underground; bystanders
+can die in the crossfire. **Procedural events** — gang wars, corporate raids,
+blackouts, smuggler convoys, assassination contracts, market crashes — hit
+districts with real economic effects, urgent contracts, and consequences if
+ignored. Named NPCs **remember** you: meetings, jobs done, refusals, whether you
+stood the line for them or sold them out. Everything lands in a **chronicle**
+(journal → City Status), and when you finally seal the rift, The Broker asks one
+last question — who gets the spoils? — and the game composes a **unique epilogue**
+from faction power, territory, wealth, reputation, stability, the dead, and the
+saved.
+
 ### Factions & quests
 - **Kessler Syndicate** ♦ — smugglers. **Aurora Collective** ✦ — rift cultists.
   **Forge Union** ⚒ — heavy industry. Rep with one costs a little with its rival.
@@ -68,8 +83,8 @@ saves are sanitized field-by-field).
 ## Development
 
 ```sh
-node tests/pure.test.js    # 17 tests: XP/cost curves, save sanitizing, item validation, rep tiers
-node tests/smoke.test.js   # 40 tests: headless playthrough of combat, the RPG loop, and co-op
+node tests/pure.test.js    # 23 tests: curves, save/world sanitizing, item validation, ending composer
+node tests/smoke.test.js   # 50 tests: headless playthrough of combat, RPG loop, co-op, living city
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,

@@ -275,11 +275,20 @@
 
 <div id="journal" class="citypanel">
   <h2>JOURNAL</h2>
+  <div id="cityState" style="width:min(460px,86vw)"></div>
   <div id="repList" style="width:min(460px,86vw)"></div>
   <div id="questList"></div>
+  <div id="chronicle" class="dim" style="width:min(560px,88vw);text-align:left;font-size:11.5px;line-height:1.7;max-height:14vh;overflow-y:auto;"></div>
   <p id="journalDone" class="dim"></p>
+  <button id="btnEpilogue" style="display:none">Read the Epilogue</button>
   <button id="btnJournalClose">Close [J]</button>
   <button id="btnExitTitle">Exit to Title</button>
+</div>
+
+<div id="epilogue" class="citypanel">
+  <h2 id="endTitle"></h2>
+  <div id="endLines" class="statline" style="max-width:640px;text-align:left;"></div>
+  <button id="btnEndClose">Close</button>
 </div>
 
 <div id="vendor" class="citypanel">
@@ -325,7 +334,8 @@ function sanitizeItem(raw){
 function defaultSave(){return {v:2,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0},settings:{sound:true,party:1},
   citySeed:0,uidc:1,rep:{kessler:0,aurora:0,forge:0},
   inventory:[],equip:{augment:null,shell:null,chip:null},
-  quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}}};}
+  quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}},
+  world:defaultWorld()};}
 function mergeSave(raw){
   const s=defaultSave();
   if(!raw||typeof raw!=='object')return s;
@@ -356,6 +366,7 @@ function mergeSave(raw){
     const c=sanitizeItem(raw.equip[k]);
     if(c&&c.slot===k)s.equip[k]=c;
   }
+  s.world=sanitizeWorld(raw.world);
   if(raw.quests&&typeof raw.quests==='object'){
     if(raw.quests.active&&typeof raw.quests.active==='object')for(const k in raw.quests.active){
       const q=raw.quests.active[k];
@@ -373,6 +384,105 @@ function mergeSave(raw){
 function fmtTime(t){
   const m=Math.floor(t/60),s=Math.floor(t%60);
   return m+':'+(s<10?'0':'')+s;
+}
+/* ---- living-city world state ---- */
+const EVENT_IDS=['gangwar','raid','blackout','convoy','assassination','crash'];
+const NPC_STATUSES=['active','relocated','hiding','wounded','dead'];
+const DISTRICT_IDS=['market','stacks','downtown','forgeworks','undergrid'];
+function defaultWorld(){return {tick:0,stability:60,eventN:0,
+  power:{kessler:50,aurora:50,forge:50},
+  control:{market:'kessler',stacks:'aurora',downtown:null,forgeworks:'forge',undergrid:null},
+  npcs:{},events:[],log:[],choices:{},ending:null};}
+function sanitizeWorld(raw){
+  const w=defaultWorld();
+  if(!raw||typeof raw!=='object')return w;
+  const num=(v,lo,hi,d)=>(typeof v==='number'&&isFinite(v))?clamp(Math.floor(v),lo,hi):d;
+  w.tick=num(raw.tick,0,1e6,0);
+  w.stability=num(raw.stability,0,100,60);
+  w.eventN=num(raw.eventN,0,1e6,0);
+  if(raw.power&&typeof raw.power==='object')for(const f of FACTION_IDS)
+    w.power[f]=num(raw.power[f],0,100,50);
+  if(raw.control&&typeof raw.control==='object')for(const k of DISTRICT_IDS){
+    const v=raw.control[k];
+    if(v===null||FACTION_IDS.indexOf(v)>=0)w.control[k]=v;
+  }
+  if(raw.npcs&&typeof raw.npcs==='object')for(const k in raw.npcs){
+    if(typeof k!=='string'||k.length>20)continue;
+    const r=raw.npcs[k];if(!r||typeof r!=='object')continue;
+    const st={status:'active',d:null,met:0,quests:0,refused:0,flags:{}};
+    if(NPC_STATUSES.indexOf(r.status)>=0)st.status=r.status;
+    if(typeof r.d==='number'&&isFinite(r.d))st.d=clamp(Math.floor(r.d),0,4);
+    st.met=num(r.met,0,1e6,0);st.quests=num(r.quests,0,1e6,0);st.refused=num(r.refused,0,1e6,0);
+    if(r.flags&&typeof r.flags==='object')for(const fk of['saved','betrayed'])
+      if(r.flags[fk]===true)st.flags[fk]=true;
+    w.npcs[k]=st;
+  }
+  if(Array.isArray(raw.events))for(const e of raw.events.slice(0,3)){
+    if(!e||typeof e!=='object')continue;
+    if(EVENT_IDS.indexOf(e.id)<0)continue;
+    const ev={id:e.id,d:num(e.d,0,4,0),ttl:num(e.ttl,1,5,1),n:num(e.n,0,1e6,0)};
+    if(typeof e.target==='string'&&e.target.length<20)ev.target=e.target;
+    if(typeof e.qid==='string'&&e.qid.length<40)ev.qid=e.qid;
+    w.events.push(ev);
+  }
+  if(Array.isArray(raw.log))for(const l of raw.log.slice(-40)){
+    if(l&&typeof l==='object'&&typeof l.msg==='string'&&l.msg.length<160)
+      w.log.push({t:num(l.t,0,1e6,0),msg:l.msg});
+  }
+  if(raw.choices&&typeof raw.choices==='object'){
+    const sp=raw.choices.spoils;
+    if(FACTION_IDS.indexOf(sp)>=0||sp==='self')w.choices.spoils=sp;
+  }
+  if(raw.ending&&typeof raw.ending==='object'&&typeof raw.ending.title==='string'
+    &&raw.ending.title.length<80&&Array.isArray(raw.ending.lines)){
+    const lines=raw.ending.lines.filter(x=>typeof x==='string'&&x.length<300).slice(0,8);
+    if(lines.length)w.ending={title:raw.ending.title,lines};
+  }
+  return w;
+}
+function composeEnding(s){
+  const NAMES={kessler:'the Kessler Syndicate',aurora:'the Aurora Collective',forge:'the Forge Union'};
+  const SHORT={kessler:'SYNDICATE',aurora:'COLLECTIVE',forge:'UNION'};
+  let top=null,tp=-1;
+  for(const f in s.power)if(s.power[f]>tp){tp=s.power[f];top=f;}
+  const held=Object.keys(s.control).filter(k=>s.control[k]===top).length;
+  let title;
+  if(tp>=70&&held>=3)title='THE '+SHORT[top]+' CITY';
+  else if(s.stability<35)title='THE LONG BURN';
+  else title='AN UNEASY PEACE';
+  const lines=[];
+  lines.push('The rift is sealed. '+(s.stability>=70
+    ?'For the first time in years, the city sleeps without sirens.'
+    :s.stability>=40
+    ?'The city holds its breath, waiting to see what fills the silence.'
+    :'The rift is gone, but the fires it lit still burn block to block.'));
+  lines.push(NAMES[top].charAt(0).toUpperCase()+NAMES[top].slice(1)+' came out on top — '
+    +held+' of five districts, '+s.power[top]+' power'
+    +(tp>=70?'. The city answers to them now.':'. Nobody is calling it victory yet.'));
+  lines.push(s.cores>=2000
+    ?'You walk away rift-rich: '+s.cores+' cores deep, the most expensive ghost in the Undergrid.'
+    :s.cores>=500
+    ?'You banked '+s.cores+' cores — enough to disappear comfortably, if you wanted to.'
+    :'You spent everything getting here. Legends are poor company, but they last.');
+  let bestF=null,bestT=0;
+  for(const f in s.rep){const t=repTier(s.rep[f]);if(t>bestT){bestT=t;bestF=f;}}
+  lines.push(bestT>=2
+    ?NAMES[bestF].charAt(0).toUpperCase()+NAMES[bestF].slice(1)+' names you one of their own. Doors open in this city when you knock.'
+    :bestT>=1
+    ?'A few fixers still owe you favors. In the Undergrid, that\'s worth more than medals.'
+    :'No faction claims you. That was always the point.');
+  if(s.choices&&s.choices.spoils){
+    lines.push(s.choices.spoils==='self'
+      ?'The rift\'s spoils never reached a faction vault. The Broker says nothing — your account says enough.'
+      :'The rift\'s spoils went to '+NAMES[s.choices.spoils]+'. Every empire starts with a gift.');
+  }
+  if(s.dead&&s.dead.length)
+    lines.push('The city keeps a list of its dead: '+s.dead.join(', ')+'. Some of those names are on your ledger.');
+  if(s.saved&&s.saved.length)
+    lines.push(s.saved.join(', ')+' '+(s.saved.length>1?'are':'is')+' still breathing because you stood the line.');
+  if(s.log&&s.log.length)
+    lines.push('They still tell stories on the strip: '+s.log[s.log.length-1]);
+  return {title,lines};
 }
 /* ==== PURE END ==== */
 
@@ -636,6 +746,27 @@ function giverOf(f){return f==='kessler'?'vex':f==='aurora'?'echo':'brakka';}
 function bountyId(f){return 'bounty_'+f+'_'+SAVE.quests.bounties[f];}
 function getQuest(qid){
   if(QUEST_DEFS[qid])return Object.assign({id:qid},QUEST_DEFS[qid]);
+  const me=/^ev_(war|protect)_(\w+)_(\d+)$/.exec(qid);
+  if(me){
+    if(me[1]==='war'){
+      const dIdx=clamp(+me[2]||0,0,DISTRICT_DEFS.length-1);
+      const owner=districtOwner(DISTRICT_DEFS[dIdx].id);
+      return {id:qid,faction:owner,giver:owner?giverOf(owner):'broker',event:true,
+        name:'Break the Siege: '+DISTRICT_DEFS[dIdx].name,type:'kill',etype:'any',count:45,
+        reward:{cores:120,rep:owner?18:0},
+        offer:'The '+DISTRICT_DEFS[dIdx].name+' war is bleeding everyone. Cull forty-five riftspawn — thin the chaos and the shooters go home.',
+        active:'The siege holds. Keep cutting.',
+        done:'The streets went quiet. That was you.'};
+    }
+    const tid=me[2];
+    const npc=NPC_DEFS.find(n=>n.id===tid);
+    return {id:qid,faction:npc&&npc.faction,giver:tid,event:true,
+      name:'Stand the Line: '+(npc?npc.name:tid),type:'killElite',count:5,
+      reward:{cores:150,rep:npc&&npc.faction?25:0},
+      offer:'Someone bought a contract on me. The hitters ride with elite riftspawn escorts — break five of them and the contract dies with them.',
+      active:'The hitters are still out there. Five elites.',
+      done:'The contract\'s burned. I owe you a life — I pay those debts.'};
+  }
   const m=/^bounty_([a-z]+)_(\d+)$/.exec(qid);
   if(!m||!FACTIONS[m[1]])return null;
   const f=m[1],n=+m[2];
@@ -667,7 +798,7 @@ function questEvent(kind,value,amt){
     const a=SAVE.quests.active[qid];
     if(a.p>=q.count)continue;
     let inc=0;
-    if(q.type==='kill'&&kind==='kill'&&value===q.etype)inc=1;
+    if(q.type==='kill'&&kind==='kill'&&(value===q.etype||q.etype==='any'))inc=1;
     else if(q.type==='killElite'&&kind==='elite')inc=1;
     else if(q.type==='gems'&&kind==='gems')inc=amt||1;
     else if(q.type==='boss'&&kind==='boss'&&value===q.boss)inc=q.count;
@@ -688,7 +819,7 @@ function turnInQuest(qid){
   if(!q||!questComplete(qid))return false;
   delete SAVE.quests.active[qid];
   if(q.bounty)SAVE.quests.bounties[q.faction]++;
-  else if(SAVE.quests.done.indexOf(qid)<0)SAVE.quests.done.push(qid);
+  else if(!q.event&&SAVE.quests.done.indexOf(qid)<0)SAVE.quests.done.push(qid);
   SAVE.cores+=q.reward.cores;
   let msg='+'+q.reward.cores+' ⬡';
   if(q.faction&&q.reward.rep){
@@ -696,7 +827,14 @@ function turnInQuest(qid){
     const rv=FACTIONS[q.faction].rival;
     SAVE.rep[rv]=Math.max(0,SAVE.rep[rv]-Math.floor(q.reward.rep/3));
     msg+=' · +'+q.reward.rep+' '+FACTIONS[q.faction].name+' rep';
+    /* your work is a thumb on the scales of the faction war */
+    SAVE.world.power[q.faction]=clamp(SAVE.world.power[q.faction]+4,5,95);
+    SAVE.world.power[rv]=clamp(SAVE.world.power[rv]-2,5,95);
   }
+  SAVE.world.stability=clamp(SAVE.world.stability+1,0,100);
+  npcState(q.giver).quests++;
+  if(q.event)resolveEventQuest(qid);
+  if(qid==='seal')logWorld('You sealed the rift. Ten minutes, one dive, no encore.');
   if(q.reward.item){
     const it=genItem(q.reward.item);
     if(addItem(it))msg+=' · '+it.name;
@@ -780,7 +918,7 @@ function unequipItem(slot){
 function sellItem(i){
   const it=SAVE.inventory[i];if(!it)return false;
   SAVE.inventory.splice(i,1);
-  SAVE.cores+=Math.floor(it.price*0.4);
+  SAVE.cores+=sellValue(it);
   persist();return true;
 }
 
@@ -792,6 +930,254 @@ function notify(msg){
     $('toasts').appendChild(d);
     setTimeout(()=>{try{$('toasts').removeChild(d);}catch(e){}},4200);
   }catch(e){}
+}
+
+/* ---------- living city: world simulation ---------- */
+const EVENTS={
+  gangwar:{name:'Gang War',ttl:2,icon:'⚔',
+    desc:'Open fighting in the streets. Dives there pay +30% cores. Someone could end it.'},
+  raid:{name:'Corporate Raid',ttl:1,icon:'▼',
+    desc:'Off-grid corp muscle hits the district. The controlling faction bleeds power.'},
+  blackout:{name:'Blackout',ttl:1,icon:'◐',
+    desc:'The grid is down. Prices +30% in the dark; dives there pay +20% cores.'},
+  convoy:{name:'Smuggler Convoy',ttl:1,icon:'⇶',
+    desc:'Fresh cargo moves through. Vendor prices -25%, rare-heavy stock.'},
+  assassination:{name:'Assassination Contract',ttl:2,icon:'✕',
+    desc:'Someone paid to make a vendor disappear. You could stop it. Or not.'},
+  crash:{name:'Market Crash',ttl:2,icon:'▽',
+    desc:'The core exchange tanks. All prices +40%, salvage sells for half.'},
+};
+const DISTRICT_VENDORS={0:'mama',1:'cantor',3:'tully',4:'silas'};
+function W_(){return SAVE.world;}
+function simLive(){return SAVE.quests.done.length>0;}
+function logWorld(msg){
+  W_().log.push({t:W_().tick,msg});
+  if(W_().log.length>40)W_().log.shift();
+}
+function districtOwner(id){
+  const v=W_().control[id];
+  return v===undefined?(DISTRICT_DEFS.find(d=>d.id===id)||{}).faction||null:v;
+}
+function eventIn(dIdx,type){
+  return W_().events.find(e=>e.d===dIdx&&(!type||e.id===type))||null;
+}
+function safetyLabel(dIdx){
+  if(eventIn(dIdx,'gangwar')||eventIn(dIdx,'assassination'))return 'WARZONE';
+  if(eventIn(dIdx)||W_().stability<40)return 'TENSE';
+  return 'SECURE';
+}
+function npcState(id){
+  const w=W_();
+  if(!w.npcs[id])w.npcs[id]={status:'active',d:null,met:0,quests:0,refused:0,flags:{}};
+  return w.npcs[id];
+}
+function npcStatus(id){return (W_().npcs[id]||{}).status||'active';}
+function npcHome(id){
+  const st=W_().npcs[id];
+  if(st&&st.d!=null)return st.d;
+  return (NPC_DEFS.find(n=>n.id===id)||{}).d||0;
+}
+function flipDistrict(id,winner,loser){
+  const w=W_();
+  w.control[id]=winner;
+  w.stability=clamp(w.stability-6,0,100);
+  const dName=(DISTRICT_DEFS.find(d=>d.id===id)||{}).name||id;
+  const dIdx=DISTRICT_DEFS.findIndex(d=>d.id===id);
+  logWorld(FACTIONS[winner].name+' took '+dName+(loser?' from '+FACTIONS[loser].name:'')+'.');
+  notify('⚑ '+FACTIONS[winner].name+' now controls '+dName);
+  /* displaced loyalists relocate to friendly turf or go underground */
+  if(loser)for(const n of NPC_DEFS){
+    if(n.faction!==loser||npcHome(n.id)!==dIdx||npcStatus(n.id)==='dead')continue;
+    const haven=DISTRICT_DEFS.findIndex(d=>districtOwner(d.id)===loser);
+    const st=npcState(n.id);
+    if(haven>=0){st.d=haven;st.status='relocated';logWorld(n.name+' relocated to '+DISTRICT_DEFS[haven].name+'.');}
+    else {st.status='hiding';logWorld(n.name+' went underground.');}
+  }
+  if(city)syncCity();
+}
+function startEvent(forcedType,forcedD){
+  const w=W_();
+  if(w.events.length>=2)return null;
+  let type=forcedType||EVENT_IDS[Math.floor(Math.random()*EVENT_IDS.length)];
+  let dIdx=forcedD!=null?forcedD:Math.floor(Math.random()*DISTRICT_DEFS.length);
+  if(type==='assassination'){
+    const target=DISTRICT_VENDORS[dIdx];
+    if(!target||npcStatus(target)!=='active'){
+      if(forcedType)return null;
+      type='blackout';
+    }
+  }
+  if(eventIn(dIdx))return null;
+  w.eventN++;
+  const ev={id:type,d:dIdx,ttl:EVENTS[type].ttl,n:w.eventN};
+  if(type==='gangwar')ev.qid='ev_war_'+dIdx+'_'+ev.n;
+  if(type==='assassination'){ev.target=DISTRICT_VENDORS[dIdx];ev.qid='ev_protect_'+ev.target+'_'+ev.n;}
+  if(type==='raid'){
+    const owner=districtOwner(DISTRICT_DEFS[dIdx].id);
+    if(owner){w.power[owner]=clamp(w.power[owner]-8,0,100);logWorld('A corporate raid bled '+FACTIONS[owner].name+' in '+DISTRICT_DEFS[dIdx].name+'.');}
+  }
+  w.events.push(ev);
+  w.stability=clamp(w.stability-4,0,100);
+  logWorld(EVENTS[type].name+' in '+DISTRICT_DEFS[dIdx].name+'.');
+  notify(EVENTS[type].icon+' '+EVENTS[type].name+' — '+DISTRICT_DEFS[dIdx].name);
+  return ev;
+}
+function endEvent(ev,resolved){
+  const w=W_();
+  if(ev.qid&&SAVE.quests.active[ev.qid]&&!resolved){
+    delete SAVE.quests.active[ev.qid];
+    notify('Contract expired: '+EVENTS[ev.id].name);
+  }
+  if(resolved){
+    w.stability=clamp(w.stability+8,0,100);
+    logWorld('You ended the '+EVENTS[ev.id].name.toLowerCase()+' in '+DISTRICT_DEFS[ev.d].name+'.');
+  } else if(ev.id==='gangwar'){
+    const owner=districtOwner(DISTRICT_DEFS[ev.d].id);
+    if(owner)w.power[owner]=clamp(w.power[owner]-6,0,100);
+    /* flavor locals can get caught in the crossfire */
+    const local=NPC_DEFS.find(n=>n.role==='flavor'&&npcHome(n.id)===ev.d&&npcStatus(n.id)==='active');
+    if(local&&Math.random()<0.3){
+      npcState(local.id).status='dead';
+      logWorld(local.name+' was killed in the '+DISTRICT_DEFS[ev.d].name+' gang war.');
+      notify('☠ '+local.name+' didn\'t make it');
+      if(city)syncCity();
+    }
+  } else if(ev.id==='assassination'&&ev.target){
+    const st=npcState(ev.target);
+    if(st.status==='active'){
+      st.status='wounded';
+      logWorld((NPC_DEFS.find(n=>n.id===ev.target)||{}).name+' was hit. They survived. Barely.');
+    }
+  }
+  ev.ttl=0;
+  w.events=w.events.filter(e=>e!==ev);
+}
+function resolveEventQuest(qid){
+  const ev=W_().events.find(e=>e.qid===qid);
+  if(!ev)return;
+  if(ev.id==='assassination'&&ev.target){
+    const st=npcState(ev.target);
+    st.flags.saved=true;
+    logWorld('You stopped the hit on '+(NPC_DEFS.find(n=>n.id===ev.target)||{}).name+'.');
+  }
+  endEvent(ev,true);
+}
+function betrayTarget(ev){
+  const w=W_();
+  const npc=NPC_DEFS.find(n=>n.id===ev.target);
+  if(!npc)return false;
+  const owner=npc.faction,rival=owner?FACTIONS[owner].rival:null;
+  npcState(ev.target).status='dead';
+  npcState(ev.target).flags.betrayed=true;
+  if(owner){
+    SAVE.rep[owner]=Math.max(0,SAVE.rep[owner]-40);
+    w.power[owner]=clamp(w.power[owner]-6,0,100);
+  }
+  if(rival){
+    SAVE.rep[rival]+=40;
+    w.power[rival]=clamp(w.power[rival]+6,0,100);
+  }
+  w.stability=clamp(w.stability-8,0,100);
+  w.choices['hit_'+ev.target]=true;
+  logWorld('You finished the contract on '+npc.name+'. The strip remembers.');
+  notify('☠ '+npc.name+' is gone. '+(rival?FACTIONS[rival].name+' pays well.':''));
+  endEvent(ev,true);
+  if(city)syncCity();
+  persist();
+  return true;
+}
+function advanceWorld(){
+  const w=W_();
+  w.tick++;
+  if(!simLive()){persist();return;}
+  for(const f of FACTION_IDS)
+    w.power[f]=clamp(w.power[f]+Math.floor(rand(-3,4)),5,95);
+  w.stability=clamp(w.stability+(w.events.length?-3:2),0,100);
+  for(const ev of w.events.slice())
+    if(--ev.ttl<=0)endEvent(ev,false);
+  /* territory contests */
+  for(const d of DISTRICT_DEFS){
+    const owner=districtOwner(d.id);
+    let top=null,tp=0;
+    for(const f of FACTION_IDS)if(w.power[f]>tp){tp=w.power[f];top=f;}
+    if(!top||top===owner)continue;
+    const ownP=owner?w.power[owner]:35;
+    const diff=tp-ownP;
+    if(diff<15)continue;
+    const chance=diff>=50?1:(diff-15)/60;
+    if(Math.random()<chance)flipDistrict(d.id,top,owner);
+  }
+  if(w.events.length<2&&Math.random()<0.4)startEvent();
+  persist();
+  if(city){syncCity();refreshCityHUD();}
+}
+function syncCity(){
+  if(!city)return;
+  city.npcs=NPC_DEFS.filter(n=>npcStatus(n.id)!=='dead').map(n=>{
+    const dIdx=npcHome(n.id);
+    const dd=city.districts[dIdx];
+    return Object.assign({},n,{x:dd.cx+n.ox,y:n.oy,d:dIdx});
+  });
+}
+function getDiveMod(d){
+  const mod=Object.assign({},d.mod);
+  const tags=[];
+  for(const ev of W_().events){
+    if(ev.d!==d.i)continue;
+    if(ev.id==='gangwar'){mod.cores=(mod.cores||1)*1.3;tags.push('GANG WAR');}
+    if(ev.id==='blackout'){mod.cores=(mod.cores||1)*1.2;tags.push('BLACKOUT');}
+  }
+  if(tags.length)mod.label=mod.label+' ⚠ '+tags.join('+');
+  return mod;
+}
+function npcGreeting(npc){
+  const st=npcState(npc.id);
+  if(st.status==='hiding')return 'Keep your voice down. This district isn\'t ours anymore.';
+  if(st.status==='relocated')return 'New corner, same business. The old block got... complicated.';
+  if(st.status==='wounded')return 'Still breathing. No thanks to whoever bought that contract.';
+  if(st.flags.saved)return 'I don\'t forget who stood the line for me. Ever.';
+  if(st.met<=1)return npc.role==='vendor'?'New face. Coin\'s coin — browse.':'New face. Word travels slow about new faces. Make it travel fast.';
+  if(st.quests>=3)return 'My favorite problem-solver. The city\'s been loud since you started working.';
+  if(st.refused>=2)return 'Window-shopping for work again, or are you taking some this time?';
+  if(npc.faction&&repTier(SAVE.rep[npc.faction])>=2)return FACTIONS[npc.faction].name+' knows your name now. Act like it.';
+  return npc.lines[Math.floor(Math.random()*npc.lines.length)];
+}
+function endingSnapshot(){
+  const w=W_();
+  const name=id=>(NPC_DEFS.find(n=>n.id===id)||{name:id}).name;
+  return {power:Object.assign({},w.power),control:Object.assign({},w.control),
+    stability:w.stability,cores:SAVE.cores,rep:Object.assign({},SAVE.rep),
+    choices:Object.assign({},w.choices),
+    dead:Object.keys(w.npcs).filter(id=>w.npcs[id].status==='dead').map(name),
+    saved:Object.keys(w.npcs).filter(id=>w.npcs[id].flags&&w.npcs[id].flags.saved).map(name),
+    log:w.log.slice(-3).map(l=>l.msg)};
+}
+function chooseSpoils(opt){
+  const w=W_();
+  if(w.choices.spoils)return false;
+  if(opt==='self'){
+    SAVE.cores+=800;
+    for(const f of FACTION_IDS)SAVE.rep[f]=Math.max(0,SAVE.rep[f]-15);
+    logWorld('You kept the rift\'s spoils. All of them.');
+  } else if(FACTIONS[opt]){
+    w.power[opt]=clamp(w.power[opt]+18,0,100);
+    SAVE.rep[opt]+=60;
+    logWorld('You handed the rift\'s spoils to '+FACTIONS[opt].name+'.');
+  } else return false;
+  w.choices.spoils=opt;
+  w.ending=composeEnding(endingSnapshot());
+  persist();
+  openEpilogue();
+  return true;
+}
+function openEpilogue(){
+  const e=W_().ending;
+  if(!e)return;
+  closePanel();
+  cityPanel='epilogue';
+  $('endTitle').textContent=e.title;
+  $('endLines').innerHTML=e.lines.map(l=>'<p>'+l+'</p>').join('');
+  $('epilogue').classList.add('on');
 }
 
 const ENEMY_TYPES={
@@ -1448,7 +1834,7 @@ function doReroll(){
 /* ---------- run lifecycle ---------- */
 function startRun(district){
   run=newRun();
-  run.district=district||null;
+  run.district=district?Object.assign({},district,{mod:getDiveMod(district)}):null;
   if(district)lastDistrict=district;
   state='run';
   closePanel();
@@ -1468,6 +1854,7 @@ function endRun(won){
   SAVE.stats.kills+=run.kills;
   if(run.t>SAVE.stats.best)SAVE.stats.best=Math.floor(run.t);
   if(won)SAVE.stats.wins++;
+  advanceWorld();
   let salvageHtml='';
   for(const it of run.salvage){
     if(addItem(it))salvageHtml+='<span style="color:'+RARITIES[it.rarity].color+'">'+SLOT_INFO[it.slot].icon+' '+it.name+'</span> · ';
@@ -1865,7 +2252,7 @@ function hitsBuilding(x,y){
   return false;
 }
 function enterCity(dIdx){
-  if(!city)city=genCity(SAVE.citySeed);
+  if(!city){city=genCity(SAVE.citySeed);syncCity();}
   const d=city.districts[clamp(dIdx==null?2:dIdx,0,city.districts.length-1)];
   cityPos.x=d.cx;cityPos.y=110;cityPos.d=d.i;
   run=null;state='city';cityPanel=null;shopFromCity=false;
@@ -1883,10 +2270,13 @@ function exitToTitle(){
 function refreshCityHUD(){
   if(!city)return;
   const d=city.districts[cityPos.d];
-  const f=d.faction?FACTIONS[d.faction]:null;
+  const ownerF=districtOwner(d.id);
+  const f=ownerF?FACTIONS[ownerF]:null;
   $('dnName').textContent=d.name;
   $('dnName').style.color=f?f.color:'#3df2ff';
-  $('dnFaction').textContent=(f?f.name:'CONTESTED')+' · '+d.mod.label+' · '+d.mod.desc;
+  const ev=eventIn(d.i);
+  $('dnFaction').textContent=(f?f.name+' territory':'CONTESTED')+' · '+safetyLabel(d.i)+' · '+d.mod.label
+    +(ev?' · '+EVENTS[ev.id].icon+' '+EVENTS[ev.id].name.toUpperCase():'');
   $('cityCores').textContent='⬡ '+SAVE.cores;
 }
 /* ---------- city: update ---------- */
@@ -1967,7 +2357,8 @@ function cityRender(){
   /* district grounds + plaza rings */
   for(const d of city.districts){
     if(d.x1<camx-60||d.x0>camx+W+60)continue;
-    const col=d.faction?FACTIONS[d.faction].color:'#3df2ff';
+    const ownerF=districtOwner(d.id);
+    const col=ownerF?FACTIONS[ownerF].color:'#3df2ff';
     ctx.fillStyle='rgba(255,255,255,0.015)';
     ctx.fillRect(d.x0+8,city.bounds.y0,DW-16,DH);
     ctx.strokeStyle=col+'26';ctx.lineWidth=2;
@@ -1984,6 +2375,7 @@ function cityRender(){
   /* buildings */
   for(const b of city.buildings){
     if(b.x+b.w<camx-60||b.x>camx+W+60)continue;
+    const dark=!!eventIn(b.d,'blackout');
     ctx.fillStyle='#0a0d1d';
     ctx.fillRect(b.x,b.y,b.w,b.h);
     ctx.strokeStyle=b.color+'55';ctx.lineWidth=1.5;
@@ -1994,12 +2386,12 @@ function cityRender(){
     ctx.globalCompositeOperation='source-over';
     for(let wx=b.x+9;wx<b.x+b.w-12;wx+=23)for(let wy=b.y+11;wy<b.y+b.h-12;wy+=27){
       const hsh=hash(Math.floor(wx*0.7),Math.floor(wy*0.7),city.seed%97);
-      if(hsh>0.45){
+      if(hsh>(dark?0.92:0.45)){
         ctx.fillStyle=hsh>0.86?b.color+'bb':'rgba(255,238,170,0.15)';
         ctx.fillRect(wx,wy,6,9);
       }
     }
-    if(b.sign){
+    if(b.sign&&!dark){
       const sx=b.x+b.w/2;
       ctx.globalCompositeOperation='lighter';
       drawGlow(sx,b.y+26,26,b.color,0.45);
@@ -2082,7 +2474,8 @@ function cityRender(){
   ctx.strokeRect(mx0-4,my0-4,mw+8,mh+8);
   const bw=mw/city.districts.length;
   city.districts.forEach((d,i)=>{
-    const col=d.faction?FACTIONS[d.faction].color:'#3df2ff';
+    const ownerF=districtOwner(d.id);
+    const col=ownerF?FACTIONS[ownerF].color:'#3df2ff';
     ctx.fillStyle=col+(i===cityPos.d?'66':'22');
     ctx.fillRect(mx0+i*bw+1,my0,bw-2,mh);
   });
@@ -2101,6 +2494,7 @@ function fmtProgress(q,a){
 function openDialog(npc){
   closePanel();
   cityPanel='dialog';dlg={npc};
+  npcState(npc.id).met++;
   $('dialog').classList.add('on');
   renderDialog(rootNode(npc));
   SFX.click();
@@ -2129,21 +2523,44 @@ function flavorLine(npc){
 }
 function rootNode(npc){
   if(npc.role==='giver'||npc.role==='broker')return giverNode(npc);
-  if(npc.role==='vendor')return {
-    text:flavorLine(npc),
-    opts:[
-      {label:'Show me your stock',act:()=>openVendor(npc)},
-      {label:'Who are you?',go:()=>({text:vendorAbout(npc),opts:[{label:'Back',go:()=>rootNode(npc)},{label:'Leave',act:'close'}]})},
-      {label:'Leave',act:'close'},
-    ]};
+  if(npc.role==='vendor'){
+    const node={
+      text:npcGreeting(npc),
+      opts:[
+        {label:'Show me your stock',act:()=>openVendor(npc)},
+        {label:'Who are you?',go:()=>({text:vendorAbout(npc),opts:[{label:'Back',go:()=>rootNode(npc)},{label:'Leave',act:'close'}]})},
+        {label:'Leave',act:'close'},
+      ]};
+    /* a complete protection contract turns in here */
+    for(const qid in SAVE.quests.active){
+      const q=getQuest(qid);
+      if(q&&q.giver===npc.id&&questComplete(qid)){
+        node.text=q.done;
+        node.opts.unshift({label:'Collect reward',act:()=>{turnInQuest(qid);renderDialog(rootNode(npc));}});
+        return node;
+      }
+    }
+    /* someone bought a contract on this vendor */
+    const hit=W_().events.find(e=>e.id==='assassination'&&e.target===npc.id);
+    if(hit&&!SAVE.quests.active[hit.qid]){
+      node.text='Someone paid to make me disappear. The hitters are already moving. So — are you standing the line, or watching?';
+      node.opts.splice(node.opts.length-1,0,
+        {label:'Stand the line — break 5 elites before they get here',act:()=>{acceptQuest(hit.qid);closePanel();}});
+      const rival=npc.faction?FACTIONS[npc.faction].rival:null;
+      if(rival&&repTier(SAVE.rep[rival])>=2)
+        node.opts.splice(node.opts.length-1,0,
+          {label:'Finish the contract yourself ('+FACTIONS[rival].name+' pays)',act:()=>{betrayTarget(hit);closePanel();}});
+    }
+    return node;
+  }
   if(npc.role==='armory')return {
-    text:flavorLine(npc),
+    text:npcGreeting(npc),
     opts:[
       {label:'Open the Armory (permanent upgrades)',act:()=>{closePanel();shopFromCity=true;$('cityhud').classList.remove('on');refreshShop();show('shop');}},
       {label:'Leave',act:'close'},
     ]};
-  return {text:flavorLine(npc),opts:[
-    {label:'Anything else?',go:()=>rootNode(npc)},
+  return {text:npcGreeting(npc),opts:[
+    {label:'Anything else?',go:()=>({text:flavorLine(npc),opts:[{label:'Anything else?',go:()=>rootNode(npc)},{label:'Leave',act:'close'}]})},
     {label:'Leave',act:'close'},
   ]};
 }
@@ -2151,9 +2568,22 @@ function vendorAbout(npc){
   if(npc.faction)return FACTIONS[npc.faction].blurb+' Rep tier '+(repTier(SAVE.rep[npc.faction])+1)+' — '+REP_TIERS[repTier(SAVE.rep[npc.faction])].name+'. Better standing, better prices.';
   return 'Independent operator. No faction, no discounts, no paperwork.';
 }
+function eventOffersFor(npcId){
+  const out=[];
+  for(const ev of W_().events){
+    if(ev.id!=='gangwar'||!ev.qid||SAVE.quests.active[ev.qid])continue;
+    const q=getQuest(ev.qid);
+    if(q&&q.giver===npcId)
+      out.push({label:'[URGENT] '+q.name+' (+'+q.reward.cores+' ⬡)',act:()=>{acceptQuest(ev.qid);closePanel();}});
+  }
+  return out;
+}
+function declineOpt(npc,label){
+  return {label,act:()=>{npcState(npc.id).refused++;closePanel();}};
+}
 function giverNode(npc){
   /* active quest from this giver? */
-  let activeQ=null;
+  let node=null,activeQ=null;
   for(const qid in SAVE.quests.active){
     const q=getQuest(qid);
     if(q&&q.giver===npc.id){activeQ=q;break;}
@@ -2163,33 +2593,52 @@ function giverNode(npc){
     if(a.p>=activeQ.count)return {text:activeQ.done,opts:[
       {label:'Collect reward',act:()=>{turnInQuest(activeQ.id);renderDialog(giverNode(npc));}},
       {label:'Leave',act:'close'}]};
-    return {text:activeQ.active+'  ['+fmtProgress(activeQ,a)+']',opts:[{label:'On it.',act:'close'}]};
+    node={text:activeQ.active+'  ['+fmtProgress(activeQ,a)+']',opts:[{label:'On it.',act:'close'}]};
   }
-  if(npc.role==='broker'){
-    if(SAVE.quests.done.indexOf('seal')>=0)
-      return {text:'The rift is sealed and the city is dreaming again. Whatever you need, it\'s yours — I always settle my accounts.',
-        opts:[{label:'Leave',act:'close'}]};
+  else if(npc.role==='broker'){
+    if(SAVE.quests.done.indexOf('seal')>=0){
+      const w=W_();
+      if(!w.choices.spoils){
+        const opts=FACTION_IDS.map(f=>({
+          label:'Hand them to '+FACTIONS[f].name,
+          act:()=>{chooseSpoils(f);}}));
+        opts.push({label:'Keep everything (+800 ⬡, all factions -15 rep)',act:()=>{chooseSpoils('self');}});
+        return {text:'It\'s done. Which leaves one question — the rift\'s spoils. Cores, salvage rights, the whole ledger. Three factions are holding their breath. Who gets it?',opts};
+      }
+      return {text:'The rift is sealed, the spoils are settled, and the city is writing its own story now. Yours is already written — want to read it?',
+        opts:[{label:'Read the city\'s ledger (epilogue)',act:()=>openEpilogue()},
+              {label:'Leave',act:'close'}]};
+    }
     const allChains=CHAINS.kessler.concat(CHAINS.aurora,CHAINS.forge);
     const remaining=allChains.filter(id=>SAVE.quests.done.indexOf(id)<0).length;
-    if(remaining>0)return {
+    if(remaining>0)node={
       text:'I broker endings, and yours isn\'t writable yet. Finish what Vex, Echo and Brakka started — '+remaining+' job'+(remaining>1?'s':'')+' remain between you and my offer.',
-      opts:[{label:'I\'ll be back.',act:'close'}]};
-    const q=getQuest('seal');
-    return {text:q.offer,opts:[
-      {label:'Accept — '+q.name,act:()=>{acceptQuest('seal');closePanel();}},
-      {label:'Not yet',act:'close'}]};
+      opts:[declineOpt(npc,'I\'ll be back.')]};
+    else {
+      const q=getQuest('seal');
+      node={text:q.offer,opts:[
+        {label:'Accept — '+q.name,act:()=>{acceptQuest('seal');closePanel();}},
+        declineOpt(npc,'Not yet')]};
+    }
   }
-  const nextQ=CHAINS[npc.faction].find(id=>SAVE.quests.done.indexOf(id)<0);
-  if(nextQ){
-    const q=getQuest(nextQ);
-    return {text:q.offer,opts:[
-      {label:'Accept — '+q.name+' (+'+q.reward.cores+' ⬡, +'+q.reward.rep+' rep)',act:()=>{acceptQuest(nextQ);closePanel();}},
-      {label:'Not now',act:'close'}]};
+  else {
+    const nextQ=CHAINS[npc.faction].find(id=>SAVE.quests.done.indexOf(id)<0);
+    if(nextQ){
+      const q=getQuest(nextQ);
+      node={text:q.offer,opts:[
+        {label:'Accept — '+q.name+' (+'+q.reward.cores+' ⬡, +'+q.reward.rep+' rep)',act:()=>{acceptQuest(nextQ);closePanel();}},
+        declineOpt(npc,'Not now')]};
+    } else {
+      const bq=getQuest(bountyId(npc.faction));
+      node={text:'Our business is settled — but contracts never stop. '+bq.offer,opts:[
+        {label:'Take the bounty — '+bq.count+' '+bq.etype+' (+'+bq.reward.cores+' ⬡)',act:()=>{acceptQuest(bq.id);closePanel();}},
+        declineOpt(npc,'Leave')]};
+    }
   }
-  const bq=getQuest(bountyId(npc.faction));
-  return {text:'Our business is settled — but contracts never stop. '+bq.offer,opts:[
-    {label:'Take the bounty — '+bq.count+' '+bq.etype+' (+'+bq.reward.cores+' ⬡)',act:()=>{acceptQuest(bq.id);closePanel();}},
-    {label:'Leave',act:'close'}]};
+  /* memory colors the meeting; urgent contracts ride along after the main business */
+  if(!activeQ)node.text=npcGreeting(npc)+' '+node.text;
+  for(const o of eventOffersFor(npc.id))node.opts.splice(node.opts.length-1,0,o);
+  return node;
 }
 /* ---------- panels: inventory / journal / vendor ---------- */
 function togglePanel(p){
@@ -2222,10 +2671,32 @@ function renderInv(){
     '<div class="iname">'+SLOT_INFO[it.slot].icon+' '+it.name+'</div>'+
     '<div class="imods">'+modText(it.mods)+'</div>'+
     '<button class="sbuy" data-eq="'+i+'">Equip</button> '+
-    '<button class="sbuy" data-sell="'+i+'">Sell ⬡'+Math.floor(it.price*0.4)+'</button></div>'
+    '<button class="sbuy" data-sell="'+i+'">Sell ⬡'+sellValue(it)+'</button></div>'
   ).join('')||'<p class="dim">No gear yet — elites and bosses drop salvage in the rift.</p>';
 }
 function renderJournal(){
+  const w=W_();
+  let cs='<div style="font-size:11px;letter-spacing:.25em;color:#8fa6d9;margin-bottom:3px">CITY STABILITY · '+w.stability+'</div>'+
+    '<div class="repbar"><div class="repfill" style="width:'+w.stability+'%;background:'+
+    (w.stability<40?'#ff3b6b':w.stability<70?'#ffe14d':'#7dff8a')+'"></div></div>';
+  cs+='<div style="font-size:11px;letter-spacing:.25em;color:#8fa6d9;margin:8px 0 3px">FACTION POWER</div>';
+  for(const f of FACTION_IDS){
+    const fd=FACTIONS[f];
+    cs+='<div style="font-size:11px"><span style="color:'+fd.color+'">'+fd.icon+' '+fd.name+'</span> · '+w.power[f]+
+      ' · holds '+DISTRICT_DEFS.filter(d=>districtOwner(d.id)===f).length+' districts'+
+      '<div class="repbar" style="height:6px"><div class="repfill" style="width:'+w.power[f]+'%;background:'+fd.color+'"></div></div></div>';
+  }
+  if(w.events.length){
+    cs+='<div style="font-size:11px;letter-spacing:.25em;color:#ffe14d;margin:8px 0 3px">ACTIVE EVENTS</div>';
+    for(const ev of w.events)
+      cs+='<div style="font-size:11.5px;color:#ffe14d">'+EVENTS[ev.id].icon+' '+EVENTS[ev.id].name+' — '+
+        DISTRICT_DEFS[ev.d].name+' <span class="dim">('+ev.ttl+' night'+(ev.ttl>1?'s':'')+' left) · '+EVENTS[ev.id].desc+'</span></div>';
+  }
+  $('cityState').innerHTML=cs;
+  $('chronicle').innerHTML=w.log.length
+    ?'<b style="letter-spacing:.25em">CHRONICLE</b><br>'+w.log.slice(-8).reverse().map(l=>'night '+l.t+' — '+l.msg).join('<br>')
+    :'';
+  $('btnEpilogue').style.display=w.ending?'':'none';
   let rep='';
   for(const f of FACTION_IDS){
     const fd=FACTIONS[f],v=SAVE.rep[f],t=repTier(v);
@@ -2253,15 +2724,36 @@ function renderJournal(){
 }
 function vendPrice(npc,it){
   const tier=npc.faction?repTier(SAVE.rep[npc.faction]):0;
-  return Math.max(5,Math.round(it.price*(1-0.06*tier)));
+  let m=1;
+  const dIdx=npcHome(npc.id);
+  const owner=districtOwner(DISTRICT_DEFS[dIdx].id);
+  if(npc.faction&&owner===npc.faction)m*=0.92;          // home turf, friendly rates
+  else if(npc.faction&&owner&&owner!==npc.faction)m*=1.15; // paying protection to the new owners
+  if(npcStatus(npc.id)==='wounded')m*=1.1;
+  for(const ev of W_().events){
+    if(ev.id==='crash')m*=1.4;
+    if(ev.d===dIdx&&ev.id==='blackout')m*=1.3;
+    if(ev.d===dIdx&&ev.id==='convoy')m*=0.75;
+  }
+  return Math.max(5,Math.round(it.price*(1-0.06*tier)*m));
+}
+function sellValue(it){
+  let m=0.4;
+  if(W_().events.some(e=>e.id==='crash'))m=0.2;
+  return Math.floor(it.price*m);
 }
 function vendorStock(npc){
   const rng=mulberry32(((SAVE.citySeed^hashStr(npc.id))+SAVE.stats.runs*7919)>>>0||1);
   const tier=npc.faction?repTier(SAVE.rep[npc.faction]):0;
+  const dIdx=npcHome(npc.id);
+  const owner=districtOwner(DISTRICT_DEFS[dIdx].id);
+  let epicBias=0,rareBias=0;
+  if(npc.faction&&owner===npc.faction)epicBias+=0.06;   // controlled supply lines
+  if(eventIn(dIdx,'convoy')){rareBias+=0.3;epicBias+=0.08;}
   const stock=[];
   for(let i=0;i<3;i++){
     const roll=rng();
-    const rar=npc.epic?'epic':(roll<0.14+0.1*tier?'epic':roll<0.55?'rare':'common');
+    const rar=npc.epic?'epic':(roll<0.14+0.1*tier+epicBias?'epic':roll<0.55+rareBias?'rare':'common');
     stock.push(genItem(rar,rng));
   }
   return stock;
@@ -2310,6 +2802,8 @@ $('btnInvClose').addEventListener('click',closePanel);
 $('btnJournalClose').addEventListener('click',closePanel);
 $('btnVendClose').addEventListener('click',closePanel);
 $('btnExitTitle').addEventListener('click',exitToTitle);
+$('btnEpilogue').addEventListener('click',openEpilogue);
+$('btnEndClose').addEventListener('click',closePanel);
 $('dlgOpts').addEventListener('click',e=>{
   let n=e.target;
   while(n&&n!==$('dlgOpts')&&(!n.dataset||n.dataset.o==null))n=n.parentNode;
@@ -2412,6 +2906,11 @@ window.__TEST={
   npc:id=>city?city.npcs.find(n=>n.id===id):null,
   /* co-op */
   hurtPlayer,nearestPlayer,camCenter,playerInput,PLAYER_KEYS,PLAYER_COLORS,
+  /* living city */
+  world:()=>SAVE.world,advanceWorld,startEvent,endEvent,flipDistrict,districtOwner,
+  eventIn,safetyLabel,npcState,npcStatus,npcGreeting,betrayTarget,resolveEventQuest,
+  getDiveMod,sellValue,syncCity,endingSnapshot,chooseSpoils,openEpilogue,
+  composeEnding,defaultWorld,sanitizeWorld,EVENTS,
 };
 </script>
 </body>

@@ -164,6 +164,7 @@ t('killing the boss clears it and counts', () => {
 });
 
 t('pause toggles and shows build info', () => {
+  while (T.state === 'levelup') T.pickCard(0); // drain any level-up from stray gem pickups
   T.togglePause();
   assert(T.state === 'pause');
   T.togglePause();
@@ -172,9 +173,15 @@ t('pause toggles and shows build info', () => {
 
 t('death ends the run, banks cores, persists the save', () => {
   const r = T.getRun();
-  r.p.hp = 0.0001; r.p.inv = 0;
-  T.spawnEnemy('grunt', r.p.x, r.p.y);
-  step(10);
+  r.p.hp = 0.0001;
+  // keep respawning a grunt on top of the player; drafted novas can knock one away
+  let tries = 0;
+  while (T.state !== 'over' && tries++ < 10) {
+    while (T.state === 'levelup') T.pickCard(0);
+    r.p.hp = Math.min(r.p.hp, 0.0001); r.p.inv = 0;
+    T.spawnEnemy('grunt', r.p.x, r.p.y);
+    step(30);
+  }
   assert(T.state === 'over', 'run did not end on death');
   assert(T.getSave().cores > 0, 'no cores earned');
   assert(T.getSave().stats.runs === 1, 'run not counted');
@@ -457,10 +464,9 @@ t('a downed pilot leaves the run going and can be revived', () => {
   const r = T.getRun();
   const p2 = r.players[1];
   r.enemies = [];
-  p2.hp = 0.01; p2.inv = 0;
-  const killer = T.spawnEnemy('grunt', p2.x + 4, p2.y);
-  killer.hp = killer.maxhp = 999999;
-  step(10);
+  p2.inv = 0;
+  T.hurtPlayer(p2, 999999);
+  step(2);
   assert(p2.down, 'P2 not downed');
   assert(T.state === 'run', 'run ended with P1 still alive');
   r.enemies = [];
@@ -471,12 +477,8 @@ t('a downed pilot leaves the run going and can be revived', () => {
 
 t('full squad wipe ends the run', () => {
   const r = T.getRun();
-  for (const pl of r.players) {
-    pl.hp = 0.01; pl.inv = 0;
-    const e = T.spawnEnemy('grunt', pl.x + 4, pl.y);
-    e.hp = e.maxhp = 999999;
-  }
-  step(60);
+  for (const pl of r.players) if (!pl.down) T.hurtPlayer(pl, 999999);
+  step(5);
   assert(T.state === 'over', 'squad wipe did not end the run');
 });
 
@@ -504,6 +506,163 @@ t('solo runs are unchanged: one pilot, arrows still steer P1', () => {
   key('arrowright', true); step(30); key('arrowright', false);
   assert(r.p.x > x0 + 40, 'arrows stopped working for P1 in solo');
   T.endRun(false);
+});
+
+/* ================= living city ================= */
+
+t('the world ticks on every dive and quest work shifts faction power', () => {
+  const w = T.world();
+  const tick0 = w.tick;
+  T.startRun(); T.endRun(false);
+  assert(w.tick === tick0 + 1, 'world did not tick on dive');
+  const pk0 = w.power.kessler, pa0 = w.power.aurora;
+  const bid = T.bountyId('kessler');
+  const save = T.getSave();
+  save.quests.active = {};
+  assert(T.acceptQuest(bid), 'bounty accept failed');
+  save.quests.active[bid].p = T.getQuest(bid).count;
+  assert(T.turnInQuest(bid), 'bounty turn-in failed');
+  assert(w.power.kessler === Math.min(95, pk0 + 4), 'faction power did not rise on turn-in');
+  assert(w.power.aurora <= pa0, 'rival power did not fall');
+});
+
+t('overwhelming power flips territory and displaces loyal NPCs', () => {
+  const w = T.world();
+  w.power.kessler = 95; w.power.aurora = 5; w.power.forge = 5;
+  w.control.stacks = 'aurora';
+  T.enterCity(2);
+  T.advanceWorld();
+  assert(T.districtOwner('stacks') === 'kessler', 'stacks did not flip at 90 power diff');
+  const echoSt = T.npcStatus('echo');
+  assert(echoSt === 'relocated' || echoSt === 'hiding', 'Echo not displaced: ' + echoSt);
+  assert(w.log.some(l => l.msg.includes('took')), 'flip not chronicled');
+});
+
+t('market crash inflates prices and halves salvage value', () => {
+  const w = T.world();
+  w.events.length = 0;
+  const mama = T.npc('mama');
+  const it = { uid: 1, name: 'Test Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 5 }, price: 100 };
+  const before = T.vendPrice(mama, it);
+  assert(T.sellValue(it) === 40, 'baseline sell wrong');
+  const ev = T.startEvent('crash', 2);
+  assert(ev && ev.id === 'crash', 'crash did not start');
+  const during = T.vendPrice(mama, it);
+  assert(Math.abs(during / before - 1.4) < 0.03, `crash multiplier wrong: ${during}/${before}`);
+  assert(T.sellValue(it) === 20, 'crash did not halve salvage value');
+  T.endEvent(ev, false);
+  assert(T.vendPrice(mama, it) === before, 'prices did not recover');
+});
+
+t('blackout boosts dive payouts in the dark district', () => {
+  const w = T.world();
+  w.events.length = 0;
+  const d = T.getCity().districts[4];
+  const base = T.getDiveMod(d).cores || 1;
+  const ev = T.startEvent('blackout', 4);
+  const dark = T.getDiveMod(d).cores;
+  assert(Math.abs(dark / base - 1.2) < 0.01, 'blackout dive bonus wrong');
+  assert(T.getDiveMod(d).label.includes('BLACKOUT'), 'dive label missing event tag');
+  T.endEvent(ev, false);
+});
+
+t('a gang war spawns an urgent quest; finishing it ends the war', () => {
+  const w = T.world();
+  w.events.length = 0;
+  const save = T.getSave();
+  save.quests.active = {};
+  const ev = T.startEvent('gangwar', 0);
+  assert(ev && ev.qid, 'gangwar has no contract');
+  const q = T.getQuest(ev.qid);
+  assert(q && q.etype === 'any' && q.count === 45, 'war quest malformed');
+  assert(T.acceptQuest(ev.qid), 'war quest accept failed');
+  const st0 = w.stability;
+  save.quests.active[ev.qid].p = q.count;
+  assert(T.turnInQuest(ev.qid), 'war quest turn-in failed');
+  assert(!w.events.includes(ev), 'war did not end when resolved');
+  assert(w.stability > st0, 'resolving the war did not calm the city');
+  assert(!save.quests.done.includes(ev.qid), 'event quest polluted the done list');
+});
+
+t('standing the line saves an assassination target, who remembers', () => {
+  const w = T.world();
+  w.events.length = 0;
+  const save = T.getSave();
+  save.quests.active = {};
+  T.npcState('mama').status = 'active'; // random flips may have displaced her
+  const ev = T.startEvent('assassination', 0);
+  assert(ev && ev.target === 'mama', 'no contract on the market vendor');
+  T.openDialog(T.npc('mama'));
+  const labels = T.getDlg().opts.map(o => o.label).join('|');
+  assert(labels.includes('Stand the line'), 'protect option missing: ' + labels);
+  T.closePanel();
+  assert(T.acceptQuest(ev.qid), 'protect accept failed');
+  save.quests.active[ev.qid].p = 5;
+  assert(T.turnInQuest(ev.qid), 'protect turn-in failed');
+  assert(T.npcState('mama').flags.saved === true, 'saved flag not set');
+  assert(T.npcGreeting(T.npc('mama')).includes('forget'), 'gratitude greeting missing');
+});
+
+t('finishing the contract yourself kills the target and the city remembers', () => {
+  const w = T.world();
+  w.events.length = 0;
+  T.npcState('cantor').status = 'active'; // came out of hiding after the flip
+  T.getSave().rep.forge = 400; // cantor is Aurora; rival Forge must trust you
+  const ev = T.startEvent('assassination', 1);
+  assert(ev && ev.target === 'cantor', 'no contract on cantor');
+  T.openDialog(T.npc('cantor'));
+  const labels = T.getDlg().opts.map(o => o.label).join('|');
+  assert(labels.includes('Finish the contract'), 'betrayal option missing: ' + labels);
+  T.closePanel();
+  const repA0 = T.getSave().rep.aurora;
+  assert(T.betrayTarget(ev), 'betrayal failed');
+  assert(T.npcStatus('cantor') === 'dead', 'target survived a completed contract');
+  assert(T.npc('cantor') == null, 'dead NPC still standing in the city');
+  assert(T.getSave().rep.aurora <= repA0, 'no rep cost for the betrayal');
+  assert(w.choices.hit_cantor === true, 'choice not recorded');
+  assert(w.log.some(l => l.msg.includes('finished the contract')), 'hit not chronicled');
+});
+
+t('NPCs remember meetings and refusals', () => {
+  const met0 = T.npcState('vex').met;
+  T.openDialog(T.npc('vex'));
+  assert(T.npcState('vex').met === met0 + 1, 'meeting not remembered');
+  const opts = T.getDlg().opts;
+  const ref0 = T.npcState('vex').refused;
+  T.dlgChoose(opts.length - 1); // the decline option is always last
+  assert(T.npcState('vex').refused === ref0 + 1, 'refusal not remembered');
+});
+
+t('sealing the rift composes an ending from the campaign', () => {
+  const save = T.getSave();
+  const w = T.world();
+  for (const id of ['k1','k2','k3','a1','a2','a3','f1','f2','f3'])
+    if (!save.quests.done.includes(id)) save.quests.done.push(id);
+  save.quests.active = {};
+  assert(T.acceptQuest('seal'), 'seal accept failed');
+  save.quests.active.seal = { p: 1 };
+  assert(T.turnInQuest('seal'), 'seal turn-in failed');
+  T.openDialog(T.npc('broker'));
+  const labels = T.getDlg().opts.map(o => o.label).join('|');
+  assert(labels.includes('Keep everything'), 'spoils choice missing: ' + labels);
+  T.closePanel();
+  const cores0 = save.cores;
+  assert(T.chooseSpoils('self'), 'spoils choice failed');
+  assert(save.cores === cores0 + 800, 'spoils payout wrong');
+  assert(w.choices.spoils === 'self', 'spoils choice not recorded');
+  assert(w.ending && typeof w.ending.title === 'string' && w.ending.lines.length >= 4,
+    'ending not composed: ' + JSON.stringify(w.ending));
+  assert(T.getCityPanel() === 'epilogue', 'epilogue did not open');
+  T.closePanel();
+  assert(!T.chooseSpoils('kessler'), 'spoils choosable twice');
+});
+
+t('the living city survives a reload', () => {
+  const raw = JSON.parse(store.get('neonrift_save_v1'));
+  assert(raw.world && raw.world.control.stacks === 'kessler', 'territory not persisted');
+  assert(raw.world.npcs.cantor.status === 'dead', 'NPC fate not persisted');
+  assert(raw.world.ending && raw.world.ending.title === T.world().ending.title, 'ending not persisted');
+  assert(raw.world.log.length > 0, 'chronicle not persisted');
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
