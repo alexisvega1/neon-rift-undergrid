@@ -358,7 +358,7 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 102 tests: migrations, vehicle manifest, heading-relative drive + collision, chase camera math, foot patrol hostiles, …
+node tests/pure.test.js    # 103 tests: migrations, vehicle manifest, level chase camera, heading-relative drive + collision, …
 node tests/smoke.test.js   # 167 tests: 3D vehicle-relative driving, manifest fallback, cyberpunk sprites, on-foot/garage cycle, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```

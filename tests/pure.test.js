@@ -1001,10 +1001,24 @@ t('chase and cockpit camera offsets stay finite', () => {
   for (const k of ['camX', 'camY', 'camZ', 'lookX', 'lookY', 'lookZ', 'fov', 'bankRoll'])
     assert(Number.isFinite(chase[k]), 'chase.' + k + ' not finite');
   assert(chase.fov > 58, 'boost should raise chase FOV');
+  assert(chase.bankRoll === 0, 'chase cam must never roll the world');
   const calm = chaseCameraPose(10, 20, 0.5, 0.8, 0.1, false, { back: 11, fovBase: 58, fovBoost: 14 });
   assert(calm.fov === 58, 'FOV kick only while boosting');
+  assert(calm.bankRoll === 0, 'chase cam stays level while coasting');
   const cock = cockpitCameraPose(10, 20, 0.5, 0.4, 0.08, { forward: 0.9, height: 2.05 });
   assert(Number.isFinite(cock.camX) && Number.isFinite(cock.lookZ), 'cockpit pose must be finite');
+  assert(cock.bankRoll === 0, 'cockpit camera stays upright');
+});
+
+t('chase camera stays behind the nose at cardinal headings', () => {
+  for (const aim of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const px = Math.cos(aim) * 20, pz = Math.sin(aim) * 20;
+    const p = chaseCameraPose(px, pz, aim, 0, 0, false, { back: 11, lookAhead: 14 });
+    const dx = Math.cos(aim), dz = Math.sin(aim);
+    const behind = (p.camX - px) * dx + (p.camZ - pz) * dz;
+    assert(behind < -5, 'camera must sit behind the vehicle at aim ' + aim);
+    assert(p.bankRoll === 0, 'no roll at aim ' + aim);
+  }
 });
 
 t('driveStep boost increases forward speed beyond cruise cap', () => {

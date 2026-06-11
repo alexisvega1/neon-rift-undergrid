@@ -1294,17 +1294,16 @@ function chaseCameraPose(px,pz,aim,turnRate,bank,boostActive,offsets){
   const back=(offsets.back||11)+((boostActive?offsets.backBoost:0)||0);
   const lead=turnRate*((offsets.turnLead==null?0.18:offsets.turnLead));
   const lx=Math.cos(aim+lead),lz=Math.sin(aim+lead);
-  const side=offsets.sideBank==null?2.6:offsets.sideBank;
   const lookA=offsets.lookAhead==null?14:offsets.lookAhead;
   return {
-    camX:px-dx*back-dz*bank*side,
+    camX:px-dx*back,
     camY:(offsets.height==null?5.2:offsets.height)+((boostActive?(offsets.heightBoost||0):0)||0),
-    camZ:pz-dz*back+dx*bank*side,
+    camZ:pz-dz*back,
     lookX:px+lx*lookA,
     lookY:offsets.lookHeight==null?1.35:offsets.lookHeight,
     lookZ:pz+lz*lookA,
     fov:(offsets.fovBase==null?58:offsets.fovBase)+((boostActive?(offsets.fovBoost||0):0)||0),
-    bankRoll:bank*((offsets.bankRoll==null?0.06:offsets.bankRoll)),
+    bankRoll:0, /* chase cam stays level — never roll the world */
   };
 }
 function cockpitCameraPose(px,pz,aim,turnRate,bank,offsets){
@@ -1314,13 +1313,13 @@ function cockpitCameraPose(px,pz,aim,turnRate,bank,offsets){
   const lx=Math.cos(aim+lead),lz=Math.sin(aim+lead);
   const fwd=offsets.forward==null?0.9:offsets.forward;
   return {
-    camX:px+dx*fwd-dz*bank*0.6,
+    camX:px+dx*fwd,
     camY:offsets.height==null?2.05:offsets.height,
-    camZ:pz+dz*fwd+dx*bank*0.6,
+    camZ:pz+dz*fwd,
     lookX:px+lx*(offsets.lookAhead==null?50:offsets.lookAhead),
     lookY:offsets.lookHeight==null?1.6:offsets.lookHeight,
     lookZ:pz+lz*(offsets.lookAhead==null?50:offsets.lookAhead),
-    bankRoll:bank*((offsets.bankRoll==null?0.45:offsets.bankRoll)),
+    bankRoll:0, /* HUD group handles subtle bank — camera stays upright */
   };
 }
 /* ---- combat VFX state math (pure) ----
@@ -8570,6 +8569,12 @@ function r3dShow(on){
     const pf=$('perf3d');if(pf)pf.style.display='none';
   }
 }
+/* Aim the camera with world-up locked so heading changes never roll the view sideways. */
+function r3dCameraLookLevel(cam,atX,atY,atZ){
+  cam.up.set(0,1,0);
+  cam.lookAt(atX,atY,atZ);
+  cam.rotation.z=0;
+}
 /* ---------- city scene ---------- */
 function r3dBuildCity(){
   const T=R3D.T;
@@ -10105,8 +10110,8 @@ function r3dFrame(dt){
     const hy=r3dVehicleHoverY(SAVE.garage.chassis);
     R3D.vehicle.position.set(px,hy+Math.sin(menuT*2.2)*0.04,pz);
     R3D.vehicle.rotation.y=Math.PI/2-aim;
-    R3D.vehicle.rotation.z=R3D.bank;
-    R3D.vehicle.rotation.x=lerp(R3D.vehicle.rotation.x,-clamp(R3D.spd/900,0,0.12),0.08);
+    R3D.vehicle.rotation.z=0;
+    R3D.vehicle.rotation.x=lerp(R3D.vehicle.rotation.x,-clamp(R3D.spd/900,0,0.08),0.08);
     const boosting=boostState.active?1.6:0.9;
     for(const s of R3D.engineGlows||[])s.scale.setScalar(boosting+Math.sin(menuT*9)*0.15);
     if(R3D.vehicleIsHero)
@@ -10196,15 +10201,13 @@ function r3dFrame(dt){
     const want=new T.Vector3(px+dx*back-dz*0.12,eye,pz+dz*back+dx*0.12);
     R3D.camera.position.lerp(want,1-Math.exp(-dt*9));
     const look=footCam==='first'?14:7;
-    R3D.camera.lookAt(px+dx*look,footCam==='first'?1.52:1.05,pz+dz*look);
-    R3D.camera.rotation.z=0;
+    r3dCameraLookLevel(R3D.camera,px+dx*look,footCam==='first'?1.52:1.05,pz+dz*look);
   }else if(R3D.cam==='cockpit'){
     const sway=Math.sin(menuT*1.7)*0.04;
     const cp=cockpitCameraPose(px,pz,aim,turnRate,R3D.bank||0,cockOff);
     cp.camY+=sway;
     R3D.camera.position.set(cp.camX,cp.camY,cp.camZ);
-    R3D.camera.lookAt(cp.lookX,cp.lookY,cp.lookZ);
-    R3D.camera.rotation.z=cp.bankRoll;
+    r3dCameraLookLevel(R3D.camera,cp.lookX,cp.lookY,cp.lookZ);
     if(R3D.cockpitGroup){
       R3D.cockpitGroup.visible=true;
       /* micro-shake scales with speed; the whole frame banks with the ship */
@@ -10238,8 +10241,7 @@ function r3dFrame(dt){
       R3D.camera.position.y+=R3D.camVel.y*dt;
       R3D.camera.position.z+=R3D.camVel.z*dt;
     }
-    R3D.camera.lookAt(pose.lookX,pose.lookY,pose.lookZ);
-    R3D.camera.rotation.z=pose.bankRoll;
+    r3dCameraLookLevel(R3D.camera,pose.lookX,pose.lookY,pose.lookZ);
   }
   r3dPerfGuard(dt);
   r3dMinimap();
