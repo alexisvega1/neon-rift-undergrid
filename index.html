@@ -8056,7 +8056,11 @@ function r3dBuildCockpit(){
   /* lower dashboard, tilted toward the pilot */
   const dash=r3dBox(g,1.9,0.34,0.55,hullDark,false,0,-0.6,-1.1);
   dash.rotation.x=0.42;
-  r3dBox(g,1.9,0.035,0.06,col,true,0,-0.42,-0.88); /* chassis-trim lip */
+  /* chassis-trim: two short accent segments, not a full-width light bar */
+  const trimL=r3dBox(g,0.34,0.018,0.04,col,true,-0.62,-0.46,-0.95);
+  const trimR=r3dBox(g,0.34,0.018,0.04,col,true,0.62,-0.46,-0.95);
+  trimL.material=new T.MeshBasicMaterial({color:col,transparent:true,opacity:0.65});
+  trimR.material=trimL.material;
   /* side consoles angled inward */
   const lc=r3dBox(g,0.5,0.26,1.1,panel,false,-0.86,-0.52,-0.55);lc.rotation.z=0.34;lc.rotation.y=0.18;
   const rc=r3dBox(g,0.5,0.26,1.1,panel,false,0.86,-0.52,-0.55);rc.rotation.z=-0.34;rc.rotation.y=-0.18;
@@ -8865,6 +8869,7 @@ if(HASH==='#apartmentt3'){
 }
 if(HASH==='#characters'){
   SAVE.settings.sound=false;
+  SAVE.settings.visualMode='classic'; /* the lineup is a 2D canvas demo */
   show(null);
   characterDemo=true;
 }
@@ -8947,6 +8952,7 @@ if(HASH==='#3dmetro'){
 if(HASH==='#airtraffic'){
   /* classic 2D city with ambient ships overhead; gentle pan to show the lanes */
   SAVE.settings.sound=false;
+  SAVE.settings.visualMode='classic'; /* this hash demos the 2D renderer */
   enterCity(2);
   for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
   airConvoyTimer=3; /* trigger a flyby quickly for screenshots */

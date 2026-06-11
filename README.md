@@ -101,18 +101,48 @@ a night boulevard: lit towers with procedural window textures, district-colored
 storefront strips, neon roof trim, building signs, rift-gate rings, holographic
 district name plates, a distant skyline ring, exponential fog, and falling rain.
 
+- **Driving model:** 3D street mode uses **vehicle-relative controls** — W/Up
+  accelerates along the nose, S/Down brakes then reverses, A/D steer with a
+  speed-scaled turn rate (tight at low speed, damped at cruise), and Shift boosts
+  forward only. The ship carries velocity with drag, coasts to a stop when you
+  release the keys, scrubs speed against building walls, and arrives parked after
+  metro teleports. Touch sticks and the classic 2D city keep world-relative
+  movement. Tuning constants live in `DRIVE3D`; the `#3dperf` overlay shows live
+  speed, bearing, and drive mode.
 - **Citizens** are low-poly humanoids assembled from the same subculture schema as
   the 2D sprites — jacket silhouettes, hair meshes (mohawk, twin-tail, long), visors,
-  chrome arms, glowing shoes, and underglow sprites. Same crowds, same seeds.
-- **Your ship** is a modular 3D vehicle (hull, nose wedge, canopy, light strips,
-  spoiler, engine glows, underglow) generated per chassis as a sport, racer, luxury,
-  or cargo body, painted in your chassis and trail colors.
-- **Cameras:** a spring-damped third-person chase cam follows you by default, with
-  speed-based FOV kick, banking into turns, and a slight pitch under acceleration.
-  Press **C** to drop into the **cockpit camera**, which adds a yellow cockpit HUD
-  (speed, boost bar, district + bearing, mission feed, account, and a mirrored
-  interact / objective prompt with distance and bearing to the next race ring or
-  courier drop-off). Press **C** again to pull back out.
+  chrome arms, glowing shoes, and underglow sprites — plus **identity gear kits**
+  (see City life) rendered as real geometry: messenger bags, tool belts, shoulder
+  rigs, drone and neural packs, katana sheaths, chrome legs, spine augments,
+  facial LEDs, and cyber jaws. Same crowds, same seeds.
+- **Your ship:** every garage chassis has a hand-tuned silhouette — the Rift Skiff
+  sport body, the Neon Wedge racer (low wedge, splitter, tall fin), the Deluxe-88
+  chrome rig (brushed side panels, chrome bumpers, hood ornament), the Outer Rim
+  Interceptor (asymmetric engine pod and single swept wing), and the Lightcycle
+  Blade (razor-thin hull with glowing wheel discs) — painted in your chassis and
+  trail colors.
+- **Cameras:** a spring-damped third-person chase cam follows behind the vehicle's
+  heading by default, with speed-based FOV kick, banking into turns, and a slight
+  pitch under acceleration. Press **C** to drop into the **cockpit**, a full
+  procedural interior parented to the camera (so it can never clip into world
+  geometry): tilted dashboard with three glowing instrument screens, side consoles,
+  canopy arch with rails and front struts, overhead switch row, throttle and yoke
+  silhouettes, transparent HUD glass with a reticle and a bank-compensating
+  horizon line, and blinking warning lights. The cockpit micro-shakes with speed,
+  banks with the ship, and is trimmed in your chassis and trail colors; the city
+  stays visible through the canopy. A minimal DOM HUD adds speed, boost, district
+  + bearing, and the interact / objective prompt. Press **C** again to pull out.
+- **Ambient air traffic:** 8–24 ships per district fly elevated looping lanes
+  above the streets — deterministic per city seed, with altitude, speed, heading,
+  and banking variation. Nine classes (skiff, racer, luxury shuttle, cargo hauler,
+  police interceptor, courier bike, corporate limo, junker, rare exotic hypercraft)
+  each have a distinct silhouette, palette, light trail, and nav lights. District
+  culture sets the mix: cargo over Forgeworks, luxury and limos over the Stacks,
+  junkers and police over the Undergrid, courier bikes over the Market. Rare
+  exotic craft carry a tiny label; everything else flies unlabeled. Occasional
+  **police sweep / corporate convoy** flybys cross your district with a notify
+  ping. The same system renders in the classic 2D city (procedural canvas shapes
+  with glow trails and ground shadows) and past the penthouse glass wall.
 - **Readability:** every interaction target is marked in 3D — rift gates get spinning
   rings with landing pads, activities get type-colored beams and arches, NPCs stand
   as full citizen meshes with name plates and bobbing diamonds (gold when a quest
@@ -127,13 +157,15 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
 - **Boost feedback:** boosting leaves a fading trail of glow sprites and rushes thin
   speed-line streaks past the camera; the engine glows scale up.
 - **Performance guard:** the renderer tracks a frame-time average and degrades
-  gracefully on slow machines — tier 1 drops rain and puddle glows, tier 2 also hides
-  the skyline ring and billboards, and crowd animation culls to a tighter radius.
-  It steps back up automatically when frames recover (`#3dperf` shows the live tier).
+  gracefully on slow machines — tier 1 drops rain and puddle glows and thins air
+  traffic to 60%, tier 2 also hides the skyline ring and billboards and cuts
+  traffic to 35%, and crowd animation culls to a tighter radius. Air traffic is
+  reduced before major scene elements are disabled. It steps back up automatically
+  when frames recover (`#3dperf` shows the live tier).
 - **Penthouse:** entering your apartment in 3D mode renders a furnished interior —
-  glass wall with mullions, animated skyline traffic behind it, sunken leather
-  lounge, holo table, pendant lights, trophy wall, workstation, and a rotating ship
-  on a garage display pad, with your visitors posed around the room.
+  glass wall with mullions, real ship-class air traffic gliding past behind it,
+  sunken leather lounge, holo table, pendant lights, trophy wall, workstation, and
+  a rotating ship on a garage display pad, with your visitors posed around the room.
 - **Fallback:** the 3D layer is purely additive. If WebGL or the vendored module is
   unavailable (older browser, `file://`, headless tests), the game silently stays on
   the classic 2D renderer. Game state, saves, and all systems are unchanged either way.
@@ -179,8 +211,15 @@ naturally appear in different places. Crowds are deterministic from the city see
 Citizens render as **stylized cyberpunk silhouettes** — each archetype has a
 silhouette kit (street racer, netrunner, corpo, club kid, forge worker, smuggler,
 goth cyborg, nightlife elite) with its own jacket shape, hair, visor or optic glint,
-chrome limbs, glowing shoes, cables, and underglow aura. View the cast with the
-`#characters` demo hash.
+chrome limbs, glowing shoes, cables, and underglow aura. On top of the kit, every
+citizen rolls deterministic **identity gear** biased by their subculture:
+a face kit (visor, optic implant, cyber jaw, facial LEDs, scar), an accessory
+(messenger bag, tool belt, shoulder rig, drone pack, katana sheath, neural pack),
+and cyberware (chrome arm, chrome leg, neural cables, spine augment, glowing
+implant). Forge crews carry tool belts, netrunners wear neural packs, Undergrid
+cyborgs sling katanas — the silhouette tells you who someone is before the
+dialogue does, in the 2D sprites, the 3D meshes, and the dialogue portraits alike.
+View the cast with the `#characters` demo hash.
 
 ### Your apartment in the city
 Purchased **apartments** spawn as a distinct **mid-century modern + futurist building**
@@ -214,7 +253,7 @@ maps to **Hated → Hostile → Neutral → Trusted → Allied**, changing vendo
 patrol aggression, metro travel cost, business permits, and mission access.
 
 ### Controls
-City: **WASD** move · **Shift** boost (hold while moving) · **E** interact (dives, NPCs, street activities) · **M** metro map · **I** inventory · **J** journal · **1-4** dialogue ·
+City: **WASD** move (in 3D mode: **W/S** throttle and brake-reverse, **A/D** steer relative to the vehicle's nose) · **Shift** boost (hold while moving) · **E** interact (dives, NPCs, street activities) · **M** metro map · **I** inventory · **J** journal · **1-4** dialogue ·
 **C** chase ↔ cockpit camera (3D mode) · **Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
 **Shift** / gamepad RT or **A** to boost · **1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
 The title screen opens the Garage directly; Rig-Doc Mendel opens the Garage and Workshop from the city.
@@ -259,8 +298,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 69 tests: migrations, citizen generation, property placement, metro nodes, boost math, cockpit combat math
-node tests/smoke.test.js   # 149 tests: cyberpunk sprites, 3D fallback + parity, portraits, penthouse interior, district crowds, metro map, full RPG loop
+node tests/pure.test.js    # 82 tests: migrations, citizen generation + gear kits, air traffic, 3D driving model, property placement, metro nodes, boost math, cockpit combat math
+node tests/smoke.test.js   # 155 tests: cyberpunk sprites, 3D fallback + parity, vehicle-relative driving, air traffic, portraits, penthouse interior, district crowds, metro map, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -284,10 +323,13 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#highlevel` opens a level-1420 draft screen,
 `#cockpit` / `#cockpitdamage` open the isolated **cockpit POV prototype** (see below),
 `#3d` / `#3dcity` auto-drive the **3D city** with the chase camera, `#3dcockpit` does the
-same in the cockpit camera with the cockpit HUD, `#3dapartment` opens the **3D penthouse**,
+same from inside the procedural cockpit interior, `#3dapartment` opens the **3D penthouse**,
 `#3dactivity` runs a looping 3D street race (rings, rivals, auto-drive),
 `#3dmetro` opens the Metro Map over the 3D city, `#3dperf` drives the 3D city with
-the live FPS / perf-tier overlay,
+the live FPS / perf-tier / speed-and-heading overlay,
+`#airtraffic` pans the classic 2D city under the ambient ship lanes,
+`#3dairtraffic` drives the 3D city below the same skyline traffic,
+`#penthouseairtraffic` watches ship classes pass the penthouse glass wall,
 and `#touchcity` shows the mobile touch HUD over the city.
 
 **QA sandbox:** every QA hash boots a storage-isolated session — demos can mutate
