@@ -932,6 +932,46 @@ const CITIZEN_KIT_IDS=['racer','netrunner','corpo','clubkid','velvet','forge','s
 function archetypeLook(a){
   return ARCHETYPE_LOOKS[a]||{kit:'street',jacket:'oversized',visor:false,shoesGlow:false,cables:false,glyph:'•'};
 }
+/* ---- identity gear kits: silhouette accessories biased per subculture kit ----
+   face: visor | optic | cyberjaw | led | scar | none
+   accessory: messenger-bag | tool-belt | shoulder-rig | drone-pack | katana | neural-pack | none
+   cyber: chrome-arm | chrome-leg | neural-cables | spine | implant-glow | none */
+const FACE_KIT_IDS=['none','visor','optic','cyberjaw','led','scar'];
+const ACCESSORY_KIT_IDS=['none','messenger-bag','tool-belt','shoulder-rig','drone-pack','katana','neural-pack'];
+const CYBER_KIT_IDS=['none','chrome-arm','chrome-leg','neural-cables','spine','implant-glow'];
+const KIT_GEAR={
+  racer:    {face:[['visor',40],['led',20],['none',40]],
+             acc:[['messenger-bag',45],['none',40],['shoulder-rig',15]],
+             cyb:[['chrome-leg',30],['implant-glow',25],['none',45]]},
+  netrunner:{face:[['visor',45],['optic',25],['led',15],['none',15]],
+             acc:[['neural-pack',45],['none',35],['drone-pack',20]],
+             cyb:[['neural-cables',55],['spine',20],['none',25]]},
+  corpo:    {face:[['optic',30],['none',60],['led',10]],
+             acc:[['none',75],['shoulder-rig',15],['messenger-bag',10]],
+             cyb:[['none',60],['implant-glow',20],['chrome-arm',20]]},
+  clubkid:  {face:[['led',40],['none',45],['visor',15]],
+             acc:[['none',70],['messenger-bag',20],['drone-pack',10]],
+             cyb:[['implant-glow',45],['none',55]]},
+  velvet:   {face:[['led',30],['none',60],['optic',10]],
+             acc:[['none',85],['katana',5],['shoulder-rig',10]],
+             cyb:[['implant-glow',35],['none',65]]},
+  forge:    {face:[['visor',30],['scar',25],['none',45]],
+             acc:[['tool-belt',60],['none',25],['drone-pack',15]],
+             cyb:[['chrome-arm',45],['spine',20],['chrome-leg',15],['none',20]]},
+  smuggler: {face:[['scar',30],['optic',20],['none',50]],
+             acc:[['shoulder-rig',40],['messenger-bag',25],['none',35]],
+             cyb:[['chrome-arm',30],['none',50],['neural-cables',20]]},
+  gothborg: {face:[['cyberjaw',30],['scar',25],['optic',20],['none',25]],
+             acc:[['katana',30],['shoulder-rig',25],['none',45]],
+             cyb:[['chrome-arm',35],['spine',25],['neural-cables',20],['none',20]]},
+  street:   {face:[['none',60],['led',20],['scar',20]],
+             acc:[['none',60],['messenger-bag',25],['tool-belt',15]],
+             cyb:[['none',55],['implant-glow',25],['chrome-arm',20]]},
+};
+function citizenGear(kit,r1,r2,r3){
+  const gdef=KIT_GEAR[kit]||KIT_GEAR.street;
+  return {face:pickWeighted(r1,gdef.face),accessory:pickWeighted(r2,gdef.acc),cyber:pickWeighted(r3,gdef.cyb)};
+}
 function genCitizen(seed,d){
   const styleId=districtStyleId(d);
   const style=CITIZEN_STYLES[styleId];
@@ -951,6 +991,8 @@ function genCitizen(seed,d){
     personality:{aggression:Math.round(rng()*100)/100,trust:Math.round(rng()*100)/100,
       charisma:Math.round(rng()*100)/100},
     phase:rng()*Math.PI*2,lane:rng(),walk:0.5+rng()*0.8,
+    /* appended last so all prior fields keep their seed streams */
+    gear:citizenGear(archetypeLook(archetype).kit,rng(),rng(),rng()),
   };
 }
 function genDistrictCrowd(citySeed,d,n){
@@ -4884,6 +4926,7 @@ function drawCyberCitizen(g,c,x,y,scale,facing,selected,pose){
   /* Stylized cyberpunk silhouette. Feet anchored at (x,y); unit height ~44px at scale 1. */
   g=g||ctx;scale=scale||1;const f=facing<0?-1:1;pose=pose||'stand';
   const look=c.look||archetypeLook(c.archetype);
+  const gear=c.gear||{face:'none',accessory:'none',cyber:'none'};
   const P=(c.fashion&&c.fashion.primary)||'#1a1a24',A=(c.fashion&&c.fashion.accent)||'#3df2ff';
   const HC=(c.hair&&c.hair.color)||'#cccccc',HS=(c.hair&&c.hair.style)||'sleek';
   const sit=pose==='sit',lean=pose==='lean';
@@ -4900,6 +4943,11 @@ function drawCyberCitizen(g,c,x,y,scale,facing,selected,pose){
   if(!sit){
     g.fillStyle='#11131c';
     g.fillRect(-4.5,-17,3.6,12);g.fillRect(1,-17,3.6,12);
+    if(gear.cyber==='chrome-leg'){ /* one chromed leg with seam lines */
+      g.fillStyle='#9aa6b2';g.fillRect(1,-17,3.6,12);
+      g.strokeStyle='#5d6770';g.lineWidth=0.6;
+      g.beginPath();g.moveTo(1,-13);g.lineTo(4.6,-13);g.moveTo(1,-9);g.lineTo(4.6,-9);g.stroke();
+    }
     g.fillStyle=look.kit==='forge'?'#3a3228':'#0a0c12';
     g.fillRect(-5.2,-6,4.8,6);g.fillRect(0.6,-6,4.8,6);
     if(look.shoesGlow){g.fillStyle=A;g.fillRect(-5.2,-1.4,4.8,1.4);g.fillRect(0.6,-1.4,4.8,1.4);}
@@ -4911,6 +4959,22 @@ function drawCyberCitizen(g,c,x,y,scale,facing,selected,pose){
     if(look.shoesGlow){g.fillStyle=A;g.fillRect(4.4,-1.2,5.4,1.2);}
   }
   const ty=sit?-13:-17;
+  /* back-mounted gear renders behind the torso */
+  if(gear.accessory==='drone-pack'){
+    g.fillStyle='#1c222e';g.fillRect(-9.5,ty-15,4,10);
+    g.fillStyle=A;g.fillRect(-9,ty-14,1.4,1.4); /* status light */
+    g.fillRect(-9.5,ty-6.4,4,1); /* thruster slit */
+  } else if(gear.accessory==='neural-pack'){
+    g.fillStyle='#101622';g.fillRect(-9,ty-14,3.4,8);
+    g.strokeStyle=A;g.lineWidth=0.8;
+    g.beginPath();g.moveTo(-7.4,ty-14);g.quadraticCurveTo(-4,ty-20,-1,ty-19);g.stroke();
+    g.fillStyle=A;g.fillRect(-8.4,ty-13,1,1);g.fillRect(-8.4,ty-10.4,1,1);
+  } else if(gear.accessory==='katana'){
+    g.save();g.translate(-6,ty-15);g.rotate(0.65);
+    g.fillStyle='#0a0c12';g.fillRect(0,0,1.6,17); /* sheath */
+    g.fillStyle=A;g.fillRect(-0.3,-3.4,2.2,3.4);  /* wrapped grip */
+    g.restore();
+  }
   /* torso / jacket silhouette */
   g.fillStyle=P;
   if(look.jacket==='longcoat'){
@@ -4944,17 +5008,38 @@ function drawCyberCitizen(g,c,x,y,scale,facing,selected,pose){
     g.beginPath();g.moveTo(-7,ty-17);g.lineTo(7,ty-17);g.lineTo(6,ty);g.lineTo(-6,ty);g.closePath();g.fill();
     g.fillStyle=A;g.fillRect(-7,ty-17,2,10);
   }
+  /* front-worn gear renders over the jacket */
+  if(gear.accessory==='messenger-bag'){
+    g.strokeStyle=A;g.lineWidth=1.2;
+    g.beginPath();g.moveTo(-5,ty-16);g.lineTo(5.5,ty-4);g.stroke(); /* strap */
+    g.fillStyle='#23202c';g.fillRect(3,ty-5,5.4,5);
+    g.fillStyle=A;g.fillRect(3,ty-5,5.4,1);
+  } else if(gear.accessory==='tool-belt'){
+    g.fillStyle='#0a0c12';g.fillRect(-6,ty-5.4,12,2.4);
+    g.fillStyle='#3a3228';
+    g.fillRect(-4.6,ty-5,2.2,3.4);g.fillRect(0.4,ty-5,2.2,3.4);g.fillRect(4,ty-5,1.8,2.8);
+    g.fillStyle=A;g.fillRect(-0.8,ty-5,1.6,1.6); /* buckle */
+  } else if(gear.accessory==='shoulder-rig'){
+    g.strokeStyle='#0a0c12';g.lineWidth=1.6;
+    g.beginPath();g.moveTo(-4.4,ty-17);g.lineTo(-1,ty-7);g.moveTo(4.4,ty-17);g.lineTo(1,ty-7);g.stroke();
+    g.fillStyle='#1c222e';g.fillRect(-6.4,ty-11,2.6,4); /* holster */
+    g.fillStyle=A;g.fillRect(-6.4,ty-11,2.6,0.8);
+  }
+  if(gear.cyber==='spine'){ /* augment nodes up the back */
+    g.fillStyle=A;
+    for(let i=0;i<4;i++)g.fillRect(-6.8,ty-15+i*3.4,1.3,1.3);
+  }
   /* arms: jacket arm + optional chrome arm */
   g.fillStyle=P;
   g.fillRect(-7.6,ty-16,2.4,11);
-  if(c.cyber){
+  if(c.cyber||gear.cyber==='chrome-arm'){
     g.fillStyle='#9aa6b2';g.fillRect(5.4,ty-16,2.6,12);
     g.strokeStyle='#5d6770';g.lineWidth=0.7;
     g.beginPath();g.moveTo(5.4,ty-12);g.lineTo(8,ty-12);g.moveTo(5.4,ty-8.5);g.lineTo(8,ty-8.5);g.stroke();
     g.fillStyle=A;g.fillRect(6.1,ty-15,1.2,1.2);
   } else {g.fillRect(5.2,ty-16,2.4,11);}
   /* netrunner cables */
-  if(look.cables){
+  if(look.cables||gear.cyber==='neural-cables'){
     g.strokeStyle=A;g.lineWidth=0.8;
     g.beginPath();g.moveTo(4,ty-19);g.quadraticCurveTo(9,ty-14,6.5,ty-6);g.stroke();
   }
@@ -4962,13 +5047,28 @@ function drawCyberCitizen(g,c,x,y,scale,facing,selected,pose){
   /* head */
   g.fillStyle='#d8b89a';
   g.beginPath();g.arc(0,hy,5,0,Math.PI*2);g.fill();
-  if(look.kit==='gothborg'){
+  if(look.kit==='gothborg'||gear.face==='cyberjaw'){
     g.fillStyle='#9aa6b2';
     g.beginPath();g.arc(0,hy+1.4,4.6,0.15*Math.PI,0.85*Math.PI);g.fill();
   }
   /* visor band or optic glint */
-  if(look.visor){g.fillStyle=A;g.fillRect(-4.4,hy-2.2,8.8,2.4);}
+  if(look.visor||gear.face==='visor'){g.fillStyle=A;g.fillRect(-4.4,hy-2.2,8.8,2.4);}
+  else if(gear.face==='optic'){
+    g.fillStyle=A;g.fillRect(1,hy-2,2.4,2);
+    g.fillStyle='rgba(255,255,255,0.7)';g.fillRect(1.4,hy-1.6,0.8,0.8);
+  }
   else{g.globalAlpha=0.9;g.fillStyle=A;g.fillRect(1.4,hy-1.4,1.6,1.2);g.globalAlpha=1;}
+  if(gear.face==='led'){ /* facial LED dots along the cheekbone */
+    g.fillStyle=A;
+    g.fillRect(-3.6,hy+1,1,1);g.fillRect(-1.8,hy+1.8,1,1);g.fillRect(0,hy+2.2,1,1);
+  } else if(gear.face==='scar'){
+    g.strokeStyle='#8a4a3a';g.lineWidth=0.8;
+    g.beginPath();g.moveTo(-2.8,hy-3.4);g.lineTo(-1.2,hy+2.6);g.stroke();
+  }
+  if(gear.cyber==='implant-glow'){ /* temple implant */
+    g.fillStyle=A;g.fillRect(-4.6,hy-2.6,1.4,1.4);
+    g.globalAlpha=0.4;g.fillRect(-5.2,hy-3.2,2.6,2.6);g.globalAlpha=1;
+  }
   /* hair */
   g.fillStyle=HC;
   g.beginPath();g.arc(0,hy-1.6,5.1,Math.PI*0.95,Math.PI*2.05);g.fill();
@@ -5004,6 +5104,7 @@ function drawCitizen(x,y,c,t){
 /* ---------- procedural portraits: head-and-shoulders busts from the citizen schema ---------- */
 function drawPortrait(g,c,x,y,s){
   const look=c.look||archetypeLook(c.archetype);
+  const gear=c.gear||{face:'none',accessory:'none',cyber:'none'};
   const P=c.fashion.primary,A=c.fashion.accent,HC=c.hair.color;
   g.save();g.translate(x,y);
   g.beginPath();g.rect(0,0,s,s);g.clip();
@@ -5037,18 +5138,35 @@ function drawPortrait(g,c,x,y,s){
   g.fillStyle='#c9a487';g.fillRect(s*0.44,s*0.52,s*0.12,s*0.14);
   g.fillStyle='#d8b89a';
   g.beginPath();g.ellipse(s*0.5,s*0.4,s*0.15,s*0.18,0,0,Math.PI*2);g.fill();
-  if(look.kit==='gothborg'){ /* chrome jaw */
+  if(look.kit==='gothborg'||gear.face==='cyberjaw'){ /* chrome jaw */
     g.fillStyle='#9aa6b2';
     g.beginPath();g.ellipse(s*0.5,s*0.47,s*0.145,s*0.1,0,0,Math.PI);g.fill();
   }
   /* eyes or visor */
-  if(look.visor){
+  if(look.visor||gear.face==='visor'){
     g.fillStyle=A;g.fillRect(s*0.34,s*0.36,s*0.32,s*0.05);
     g.fillStyle='rgba(255,255,255,0.65)';g.fillRect(s*0.36,s*0.37,s*0.08,s*0.012);
+  }else if(gear.face==='optic'){
+    g.fillStyle='#1a1420';g.fillRect(s*0.41,s*0.375,s*0.05,s*0.022);
+    g.fillStyle=A;g.fillRect(s*0.53,s*0.36,s*0.08,s*0.05); /* full optic implant */
+    g.fillStyle='rgba(255,255,255,0.7)';g.fillRect(s*0.55,s*0.372,s*0.02,s*0.015);
   }else{
     g.fillStyle='#1a1420';
     g.fillRect(s*0.41,s*0.375,s*0.05,s*0.022);g.fillRect(s*0.54,s*0.375,s*0.05,s*0.022);
     g.fillStyle=A;g.fillRect(s*0.545,s*0.378,s*0.02,s*0.012); /* optic glint */
+  }
+  if(gear.face==='led'){ /* cheekbone LED dots */
+    g.fillStyle=A;
+    g.fillRect(s*0.36,s*0.45,s*0.02,s*0.02);
+    g.fillRect(s*0.4,s*0.475,s*0.02,s*0.02);
+    g.fillRect(s*0.44,s*0.49,s*0.02,s*0.02);
+  } else if(gear.face==='scar'){
+    g.strokeStyle='#8a4a3a';g.lineWidth=Math.max(1,s*0.012);
+    g.beginPath();g.moveTo(s*0.4,s*0.3);g.lineTo(s*0.44,s*0.5);g.stroke();
+  }
+  if(gear.cyber==='implant-glow'){
+    g.fillStyle=A;g.fillRect(s*0.33,s*0.35,s*0.025,s*0.025);
+    g.globalAlpha=0.35;g.fillRect(s*0.32,s*0.34,s*0.05,s*0.05);g.globalAlpha=1;
   }
   /* hair silhouettes per style */
   g.fillStyle=HC;
@@ -5077,9 +5195,19 @@ function drawPortrait(g,c,x,y,s){
     g.fillRect(s*0.34,s*0.28,s*0.05,s*0.14);
     g.fillRect(s*0.61,s*0.28,s*0.05,s*0.14);
   }
-  if(look.kit==='netrunner'){ /* data cable behind ear */
+  if(look.kit==='netrunner'||gear.cyber==='neural-cables'){ /* data cable behind ear */
     g.strokeStyle=A;g.lineWidth=Math.max(1,s*0.014);
     g.beginPath();g.moveTo(s*0.64,s*0.4);g.quadraticCurveTo(s*0.74,s*0.5,s*0.7,s*0.64);g.stroke();
+  }
+  if(gear.accessory==='messenger-bag'||gear.accessory==='shoulder-rig'){ /* strap across chest */
+    g.strokeStyle=gear.accessory==='messenger-bag'?A:'#0a0c12';
+    g.lineWidth=Math.max(2,s*0.03);
+    g.beginPath();g.moveTo(s*0.36,s*0.66);g.lineTo(s*0.62,s);g.stroke();
+  } else if(gear.accessory==='katana'){ /* grip over the shoulder */
+    g.fillStyle='#0a0c12';
+    g.save();g.translate(s*0.72,s*0.68);g.rotate(0.7);g.fillRect(0,0,s*0.035,s*0.16);g.restore();
+    g.fillStyle=A;
+    g.save();g.translate(s*0.7,s*0.64);g.rotate(0.7);g.fillRect(0,0,s*0.05,s*0.05);g.restore();
   }
   /* scanline sheen + frame */
   g.fillStyle='rgba(0,0,0,0.16)';
@@ -7561,10 +7689,42 @@ function r3dBuildCitizen(c,scale){
   r3dBox(g,tW,tH,0.3,P,false,0,tY,0);
   if(look.jacket==='cropped')r3dBox(g,0.4,0.26,0.26,0x0c0e16,false,0,0.84,0); /* waist underlayer */
   r3dBox(g,tW+0.02,0.05,0.32,A,true,0,tY-tH/2+0.04,0); /* hem trim */
+  const gear=c.gear||{face:'none',accessory:'none',cyber:'none'};
   /* arms (one chrome if cybered) */
+  const chromeArm=c.cyber||gear.cyber==='chrome-arm';
   r3dBox(g,0.12,0.62,0.14,P,false,-(tW/2+0.08),1.05,0);
-  r3dBox(g,0.12,0.62,0.14,c.cyber?0x9aa6b2:P,false,tW/2+0.08,1.05,0);
-  if(c.cyber)r3dBox(g,0.06,0.06,0.06,A,true,tW/2+0.08,1.28,0.08); /* implant LED */
+  r3dBox(g,0.12,0.62,0.14,chromeArm?0x9aa6b2:P,false,tW/2+0.08,1.05,0);
+  if(chromeArm)r3dBox(g,0.06,0.06,0.06,A,true,tW/2+0.08,1.28,0.08); /* implant LED */
+  if(gear.cyber==='chrome-leg'){
+    r3dBox(g,0.17,0.5,0.17,0x9aa6b2,false,0.11,0.45,0);
+  }
+  /* accessory silhouettes */
+  if(gear.accessory==='messenger-bag'){
+    r3dBox(g,0.16,0.26,0.34,0x23202c,false,tW/2+0.12,0.82,0);
+    r3dBox(g,0.17,0.04,0.35,A,true,tW/2+0.12,0.96,0);
+  } else if(gear.accessory==='tool-belt'){
+    r3dBox(g,tW+0.1,0.08,0.36,0x0a0c12,false,0,0.78,0);
+    r3dBox(g,0.1,0.14,0.12,0x3a3228,false,-tW/2,0.72,0.12);
+    r3dBox(g,0.1,0.14,0.12,0x3a3228,false,tW/2,0.72,0.12);
+  } else if(gear.accessory==='shoulder-rig'){
+    r3dBox(g,0.05,0.5,0.3,0x0a0c12,false,-tW/4,1.18,0.02);
+    r3dBox(g,0.05,0.5,0.3,0x0a0c12,false,tW/4,1.18,0.02);
+    r3dBox(g,0.12,0.2,0.1,0x1c222e,false,-(tW/2+0.06),0.95,0.06);
+  } else if(gear.accessory==='drone-pack'){
+    r3dBox(g,0.34,0.42,0.16,0x1c222e,false,0,1.1,-0.24);
+    r3dBox(g,0.08,0.08,0.05,A,true,0.08,1.22,-0.33);
+  } else if(gear.accessory==='neural-pack'){
+    r3dBox(g,0.28,0.34,0.14,0x101622,false,0,1.08,-0.22);
+    r3dBox(g,0.05,0.05,0.05,A,true,-0.06,1.2,-0.3);
+    r3dBox(g,0.05,0.05,0.05,A,true,0.06,1.08,-0.3);
+  } else if(gear.accessory==='katana'){
+    const sheath=r3dBox(g,0.05,0.9,0.07,0x0a0c12,false,-0.1,1.15,-0.2);
+    sheath.rotation.z=0.5;
+    r3dBox(g,0.08,0.14,0.09,A,true,0.14,1.62,-0.2);
+  }
+  if(gear.cyber==='spine'){
+    for(let i=0;i<3;i++)r3dBox(g,0.07,0.07,0.05,A,true,0,0.86+i*0.26,-0.18);
+  }
   /* head + hair + visor */
   r3dBox(g,0.3,0.3,0.28,0xd8b89a,false,0,1.56,0);
   r3dBox(g,0.34,0.14,0.32,HC,false,0,1.74,0);
@@ -7572,9 +7732,19 @@ function r3dBuildCitizen(c,scale){
   if(hs==='mohawk'||hs==='spiked')r3dBox(g,0.08,0.3,0.3,HC,false,0,1.92,0);
   else if(hs==='twin-tail'){r3dBox(g,0.08,0.4,0.08,HC,false,-0.24,1.56,0);r3dBox(g,0.08,0.4,0.08,HC,false,0.24,1.56,0);}
   else if(hs==='long-sleek'||hs==='long-ragged'||hs==='waved'||hs==='braided'){r3dBox(g,0.1,0.5,0.1,HC,false,-0.2,1.42,-0.06);r3dBox(g,0.1,0.5,0.1,HC,false,0.2,1.42,-0.06);}
-  if(look.visor)r3dBox(g,0.32,0.07,0.06,A,true,0,1.6,0.15);
+  if(look.visor||gear.face==='visor')r3dBox(g,0.32,0.07,0.06,A,true,0,1.6,0.15);
+  else if(gear.face==='optic')r3dBox(g,0.1,0.08,0.05,A,true,0.08,1.58,0.15);
   else r3dBox(g,0.05,0.05,0.04,A,true,0.08,1.58,0.15); /* optic glint */
-  if(look.kit==='gothborg')r3dBox(g,0.3,0.1,0.26,0x9aa6b2,false,0,1.45,0.02); /* chrome jaw */
+  if(look.kit==='gothborg'||gear.face==='cyberjaw')r3dBox(g,0.3,0.1,0.26,0x9aa6b2,false,0,1.45,0.02); /* chrome jaw */
+  if(gear.face==='led'){
+    r3dBox(g,0.04,0.04,0.03,A,true,-0.1,1.5,0.15);
+    r3dBox(g,0.04,0.04,0.03,A,true,-0.04,1.47,0.15);
+  }
+  if(gear.cyber==='implant-glow')r3dBox(g,0.06,0.06,0.04,A,true,-0.14,1.62,0.13);
+  if(gear.cyber==='neural-cables'||look.cables){
+    const cable=r3dBox(g,0.04,0.5,0.04,A,true,0.2,1.3,-0.12);
+    cable.rotation.x=0.4;
+  }
   /* underglow */
   const spr=new T.Sprite(new T.SpriteMaterial({map:r3dGlowTex(c.glow),transparent:true,opacity:0.5,depthWrite:false}));
   spr.scale.set(1.6,0.8,1);spr.position.y=0.05;
@@ -8552,6 +8722,7 @@ window.__TEST={
 	  getAptPlayer:()=>aptPlayer,apartmentInteract,getAptNear:()=>aptNear,
 	  getAptRestBuff:()=>aptRestBuff,getAptTalk:()=>aptTalk,
 	  CITIZEN_STYLES,CITIZEN_STYLE_IDS,districtStyleId,pickWeighted,genCitizen,
+  FACE_KIT_IDS,ACCESSORY_KIT_IDS,CYBER_KIT_IDS,KIT_GEAR,citizenGear,
 	  genDistrictCrowd,apartmentVisitors,citizenStreetPos,drawCitizen,VISITOR_LINES,
 	  ARCHETYPE_LOOKS,CITIZEN_KIT_IDS,archetypeLook,drawCyberCitizen,renderCharacterLineup,
 	  createActivity,stepActivity,activityReward,activitySpotPos,activityTypeForDistrict,

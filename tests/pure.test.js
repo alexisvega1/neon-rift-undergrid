@@ -23,6 +23,7 @@ new Function(`${m[1]}
     CITIZEN_STYLES, CITIZEN_STYLE_IDS, districtStyleId, pickWeighted, genCitizen,
     genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
     ARCHETYPE_LOOKS, CITIZEN_KIT_IDS, archetypeLook,
+    FACE_KIT_IDS, ACCESSORY_KIT_IDS, CYBER_KIT_IDS, KIT_GEAR, citizenGear,
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     driveStep, DRIVE3D,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
@@ -46,6 +47,7 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   CITIZEN_STYLES, CITIZEN_STYLE_IDS, districtStyleId, pickWeighted, genCitizen,
   genDistrictCrowd, apartmentVisitors, VISITOR_HOMES, VISITOR_LINES,
   ARCHETYPE_LOOKS, CITIZEN_KIT_IDS, archetypeLook,
+  FACE_KIT_IDS, ACCESSORY_KIT_IDS, CYBER_KIT_IDS, KIT_GEAR, citizenGear,
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   driveStep, DRIVE3D,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
@@ -632,6 +634,45 @@ t('apartment visitors scale with tier and come from real subcultures', () => {
     assert(CITIZEN_STYLE_IDS.includes(v.citizen.styleId), 'bad visitor style');
     assert(VISITOR_LINES[v.citizen.archetype], 'visitor archetype has no flavor line: ' + v.citizen.archetype);
   }
+});
+
+/* ---- citizen identity gear kits ---- */
+
+t('citizen gear is deterministic and uses only valid kit ids', () => {
+  const districts = genDistricts(7);
+  for (let i = 0; i < 60; i++) {
+    const d = districts[i % districts.length];
+    const a = genCitizen(5000 + i * 31, d), b = genCitizen(5000 + i * 31, d);
+    assert(JSON.stringify(a.gear) === JSON.stringify(b.gear), 'gear not deterministic');
+    assert(FACE_KIT_IDS.includes(a.gear.face), 'bad face kit ' + a.gear.face);
+    assert(ACCESSORY_KIT_IDS.includes(a.gear.accessory), 'bad accessory kit ' + a.gear.accessory);
+    assert(CYBER_KIT_IDS.includes(a.gear.cyber), 'bad cyber kit ' + a.gear.cyber);
+  }
+});
+
+t('every subculture kit has a gear table with valid weighted entries', () => {
+  for (const kit of CITIZEN_KIT_IDS) {
+    const g = KIT_GEAR[kit];
+    assert(g && g.face && g.acc && g.cyb, 'kit ' + kit + ' missing gear table');
+    for (const [id] of g.face) assert(FACE_KIT_IDS.includes(id), kit + ' bad face entry ' + id);
+    for (const [id] of g.acc) assert(ACCESSORY_KIT_IDS.includes(id), kit + ' bad acc entry ' + id);
+    for (const [id] of g.cyb) assert(CYBER_KIT_IDS.includes(id), kit + ' bad cyber entry ' + id);
+  }
+});
+
+t('district culture biases gear: forge crews carry tools, velvet does not', () => {
+  const count = (dId, acc) => {
+    let n = 0;
+    for (let i = 0; i < 300; i++)
+      if (genCitizen(9000 + i * 17, { id: dId }).gear.accessory === acc) n++;
+    return n;
+  };
+  const forgeTools = count('forgeworks', 'tool-belt');
+  const velvetTools = count('velvet', 'tool-belt');
+  assert(forgeTools > 60, 'forgeworks should be full of tool belts: ' + forgeTools);
+  assert(forgeTools > velvetTools * 3, 'tool belts not biased to forgeworks');
+  const gridCables = count('undergrid', 'katana') + count('undergrid', 'shoulder-rig');
+  assert(gridCables > 30, 'undergrid should carry blades and rigs: ' + gridCables);
 });
 
 /* ---- 3D vehicle-relative driving model ---- */
