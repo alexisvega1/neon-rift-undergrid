@@ -722,6 +722,84 @@ t('#race and #courier QA paths render without errors', () => {
   if (T.getCityAct()) T.finishCityActivity(false);
 });
 
+t('metro map draws transit-line nodes on canvas', () => {
+  T.enterCity(2);
+  T.toggleMetro();
+  assert(T.getCityPanel() === 'metro');
+  assert(elements.metroCanvas, 'metro canvas missing');
+  T.drawMetroMap();
+  T.renderMetroDetail(2);
+  T.closePanel();
+});
+
+t('owned apartment appears at a stable city location', () => {
+  T.enterCity(2);
+  const save = T.getSave();
+  save.cores = 5000;
+  assert(T.buyProperty('apartment', 2));
+  const pos = T.ownedPropertyPos('apartment');
+  assert(pos && typeof pos.x === 'number', 'apartment pos missing');
+  const pos2 = T.ownedPropertyPos('apartment');
+  assert(pos.x === pos2.x && pos.y === pos2.y, 'apartment pos not stable');
+});
+
+t('player can enter apartment and walk inside', () => {
+  T.enterCity(2);
+  T.getSave().cores = 5000;
+  T.buyProperty('apartment', 2);
+  const pos = T.ownedPropertyPos('apartment');
+  T.cityPos.x = pos.x;
+  T.cityPos.y = pos.y;
+  T.cityPos.d = 2;
+  T.enterApartment();
+  assert(T.getCityMode() === 'apartment');
+  const x0 = T.getAptPlayer().x;
+  T.keys['d'] = true;
+  for (let i = 0; i < 10; i++) T.updateApartment(1 / 60);
+  T.keys['d'] = false;
+  assert(T.getAptPlayer().x > x0, 'could not walk in apartment');
+});
+
+t('exit apartment returns to city street', () => {
+  T.enterCity(2);
+  T.getSave().cores = 5000;
+  T.buyProperty('apartment', 2);
+  T.enterApartment();
+  T.exitApartment();
+  assert(T.getCityMode() === 'street');
+  T.keys['d'] = true;
+  cstep(5);
+  T.keys['d'] = false;
+});
+
+t('apartment tier affects interior zones', () => {
+  assert(T.apartmentZones(1).length < T.apartmentZones(3).length);
+});
+
+t('movement works after closing metro map', () => {
+  T.enterCity(2);
+  T.toggleMetro();
+  T.closePanel();
+  const x0 = T.cityPos.x;
+  T.keys['d'] = true;
+  cstep(8);
+  T.keys['d'] = false;
+  assert(T.cityPos.x !== x0, 'frozen after metro');
+});
+
+t('#metromap and #apartmentinside QA paths load without errors', () => {
+  T.enterCity(2);
+  T.toggleMetro();
+  T.drawMetroMap();
+  T.closePanel();
+  T.getSave().cores = 5000;
+  T.buyProperty('apartment', 2);
+  T.enterApartment();
+  T.renderApartment();
+  T.updateApartment(1 / 60);
+  T.exitApartment();
+});
+
 t('metro map opens and fast travel respects discovery', () => {
   T.enterCity(2);
   T.toggleMetro();
@@ -744,10 +822,10 @@ t('property purchase and upgrade persist with benefits', () => {
   const save = T.getSave();
   save.cores = 10000;
   save.meta.permits = 2;
-  assert(T.buyProperty('apartment', 2), 'apartment buy failed');
-  assert(save.properties.apartment.owned && save.properties.apartment.level === 1);
+  if (!save.properties.apartment.owned) assert(T.buyProperty('apartment', 2), 'apartment buy failed');
+  assert(save.properties.apartment.owned && save.properties.apartment.level >= 1);
   const cap0 = T.inventoryCapacity();
-  assert(T.upgradeProperty('apartment'), 'upgrade failed');
+  if (save.properties.apartment.level < 2) assert(T.upgradeProperty('apartment'), 'upgrade failed');
   assert(T.inventoryCapacity() > cap0, 'apartment stash did not expand');
   save.properties.workshop = { owned: true, level: 2, d: 2 };
   const cost = T.upgradeCost({ name: 'Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10 }, price: 120, lvl: 1 });

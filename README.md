@@ -102,9 +102,18 @@ shows in the top **activity HUD** (ring/place/timer for races, destination for
 couriers). Only real modal UI — dialogue, shop, metro map, inventory, journal,
 garage, workshop — blocks movement.
 
-Press **M** for the **Metro Map**: a 20-district overview showing
-faction control, events, rift gates, races, and owned property, with fast travel
-to discovered districts only.
+Press **M** for the **Metro Map**: a stylized **transit diagram** with colored lines,
+circular station nodes, faction rings, event glyphs, and property icons (⌂). Click a
+discovered station to travel; the side panel shows faction standing, activities, owned
+property, and travel cost.
+
+### Your apartment in the city
+Purchased **apartments** spawn as a distinct **mid-century modern + futurist building**
+in their district (warm wood, cantilever roof, glass balcony, neon trim, landing pad).
+Drive up and press **E** to enter — walk inside with **WASD**, interact with stash,
+save terminal, garage ship display, rest station, and trophy wall. Tier upgrades expand
+the interior (lounge at tier 2, penthouse glass wall at tier 3+). Exit through the door
+to return to the street.
 
 ### Property and faction standing
 Buy and upgrade **properties** from the Metro Map — apartment (extra stash + save
@@ -159,8 +168,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 58 tests: migrations, boost math, faction tiers, property math, metro, economy, QA sandbox, cockpit combat math
-node tests/smoke.test.js   # 117 tests: city activity movement, race/courier AI, boost during activities, metro/modal blocking, full RPG loop
+node tests/pure.test.js    # 60 tests: migrations, property placement, metro nodes, boost math, cockpit combat math
+node tests/smoke.test.js   # 124 tests: transit metro map, apartment interior, activity movement, full RPG loop
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -169,7 +178,9 @@ equips gear, verifies district modifiers, and checks persistence.
 
 QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#demo2` auto-plays a two-pilot squad dive, `#city` wanders the grid,
-`#citydlg` opens a quest dialogue, `#map` opens the Metro Map with all districts revealed,
+`#citydlg` opens a quest dialogue, `#map` / `#metromap` open the transit-style Metro Map with all districts revealed,
+`#apartment` starts near your owned apartment building,
+`#apartmentinside` opens the walkable interior scene,
 `#2p5d` / `#isodemo` preview the isolated **2.5D cyberpunk city** rendering prototype (isometric skew, fake-height buildings, depth-sorted entities, neon signs, long shadows, parallax skyline),
 `#ship` showcases chassis variants in a dive,
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
