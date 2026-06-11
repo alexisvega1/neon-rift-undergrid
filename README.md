@@ -2,7 +2,7 @@
 
 A cyberpunk action RPG in **a single HTML file** — no dependencies, no build step,
 no assets, no network. A procedural neon city wraps a survivors-style arena combat
-core: walk the strip, take faction work, gear up, then dive the rift gates.
+core: roam the grid, take faction work, gear up, then dive the rift gates.
 
 ![genre](https://img.shields.io/badge/genre-cyberpunk%20ARPG-ff3b6b)
 ![deps](https://img.shields.io/badge/dependencies-zero-3df2ff)
@@ -20,12 +20,13 @@ draft upgrades, fight bosses → **return** with cores and salvage → turn in q
 build reputation, buy and equip gear → dive deeper.
 
 ### The city
-The save/data layer now models a seeded 20-district, 5×4 city grid. The playable
-view is still the original five-district strip for now: Neon Market, The Stacks,
-Downtown Core, Forgeworks, The Undergrid. Each visible district has its own
-buildings, neon signage, NPCs — and a rift gate whose dives carry **district
-modifiers** (Undergrid: enemies +25% HP but +40% cores & salvage; Forgeworks:
-armored tanks but +50% drops; …).
+The city is a seeded 20-district, 5×4 grid. The authored row still anchors Neon
+Market, The Stacks, Downtown Core, Forgeworks, and The Undergrid, while procedural
+districts fill the surrounding rows with their own names, buildings, hues, rift
+gates, stations, discovery state, and **district modifiers** (Undergrid: enemies
++25% HP but +40% cores & salvage; Forgeworks: armored tanks but +50% drops;
+procedural districts can bring datafalls, blackouts, patrols, mag-storms, and
+quiet zones).
 
 ### The living city
 The city simulates itself one "night" per dive (it wakes once you complete your
@@ -114,7 +115,7 @@ counts, world state, discovered districts, city seed — persists in `localStora
 
 ```sh
 node tests/pure.test.js    # 38 tests: curves, sanitizing, migrations, city data, item validation, ending composer
-node tests/smoke.test.js   # 72 tests: combat, RPG loop, touch controls, co-op, living city, save stability, cyberware
+node tests/smoke.test.js   # 78 tests: combat, RPG loop, touch controls, full city grid, co-op, living city, save stability, cyberware
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -122,7 +123,7 @@ talks to Vex, accepts and completes quests, turns them in for rep, buys from ven
 equips gear, verifies district modifiers, and checks persistence.
 
 QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
-`#demo2` auto-plays a two-pilot squad dive, `#city` wanders the strip,
+`#demo2` auto-plays a two-pilot squad dive, `#city` wanders the grid,
 `#citydlg` opens a quest dialogue, and `#touchcity` shows the mobile touch HUD
 over the city.
 

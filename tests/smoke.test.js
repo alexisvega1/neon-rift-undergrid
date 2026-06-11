@@ -248,7 +248,8 @@ function cstep(n) { for (let i = 0; i < n; i++) { T.cityUpdate(1 / 60); T.cityRe
 
 t('city generates deterministically from the seed', () => {
   const a = T.genCity(42), b = T.genCity(42), c = T.genCity(43);
-  assert(a.districts.length === 20 && a.gates.length === 5, 'expected 20 data districts and 5 visible gates');
+  assert(a.districts.length === 20 && a.gates.length === 20, 'expected 20 districts/gates');
+  assert(new Set(a.buildings.map(x => x.d)).size === 20, 'not every district has geometry');
   assert(a.districts.slice(0, 5).map(d => d.id).join(',') === 'market,stacks,downtown,forgeworks,undergrid',
     'legacy districts moved');
   assert(a.buildings.length > 30, 'too few buildings: ' + a.buildings.length);
@@ -262,11 +263,59 @@ t('entering the city lands downtown and renders', () => {
   assert(T.state === 'city');
   const c = T.getCity();
   assert(c.districts[2].id === 'downtown');
-  assert(Math.abs(T.cityPos.x - c.districts[2].cx) < 1);
+  assert(Math.abs(T.cityPos.x - c.districts[2].station.x) < 1);
+  assert(Math.abs(T.cityPos.y - c.districts[2].station.y) < 1);
   cstep(30);
 });
 
-t('walking the strip moves the player and tracks districts', () => {
+t('walking north and south changes city district rows', () => {
+  const c = T.getCity();
+  T.cityPos.x = c.districts[2].cx; T.cityPos.y = c.districts[2].cy;
+  T.cityPos.d = 2;
+  key('w', true); cstep(260); key('w', false);
+  const north = c.districts[T.cityPos.d];
+  assert(north.row === 0 && north.col === 2, 'did not reach row 0: ' + JSON.stringify(north));
+  key('s', true); cstep(260); key('s', false);
+  const mid = c.districts[T.cityPos.d];
+  assert(mid.id === 'downtown', 'did not return to downtown row: ' + JSON.stringify(mid));
+});
+
+t('district discovery persists through save round-trip', () => {
+  const save = T.getSave();
+  const c = T.getCity();
+  const proc = c.districts.find(d => d.i >= 5);
+  save.discovered = ['downtown'];
+  save.cores = 100;
+  T.enterCity(proc.i);
+  assert(save.discovered.includes(proc.id), 'procedural district not discovered');
+  assert(save.cores === 175, 'discovery bonus not paid once');
+  T.enterCity(proc.i);
+  assert(save.cores === 175, 'discovery bonus paid twice');
+  const raw = JSON.parse(store.get('neonrift_save_v1'));
+  assert(raw.discovered.includes(proc.id), 'discovery not persisted');
+});
+
+t('enterCity accepts procedural districts and places player at the station', () => {
+  const c = T.getCity();
+  const proc = c.districts.find(d => d.i >= 5);
+  T.enterCity(proc.i);
+  assert(T.cityPos.d === proc.i, 'cityPos did not track procedural district');
+  assert(Math.abs(T.cityPos.x - proc.station.x) < 1 && Math.abs(T.cityPos.y - proc.station.y) < 1,
+    'not placed at procedural station');
+});
+
+t('procedural district modifiers feed startRun', () => {
+  const proc = T.getCity().districts.find(d => d.i >= 5 && d.mod.xp);
+  assert(proc, 'seed produced no procedural XP district');
+  T.startRun(proc);
+  const r = T.getRun();
+  r.xp = 0; r.pending = 0; r.xpNext = 999;
+  T.gainXP(10);
+  assert(Math.abs(r.xp - 12) < 0.01, 'procedural XP modifier did not apply: ' + r.xp);
+  T.endRun(false);
+});
+
+t('walking the city moves the player and tracks districts', () => {
   const x0 = T.cityPos.x;
   key('a', true); cstep(40); key('a', false);
   assert(T.cityPos.x < x0 - 60, 'did not walk west');
@@ -421,6 +470,14 @@ t('journal and inventory panels render without crashing', () => {
   T.enterCity(2);
   T.togglePanel('journal'); T.closePanel();
   T.togglePanel('inv'); T.closePanel();
+});
+
+t('journal territory counts cover all 20 districts', () => {
+  T.enterCity(2);
+  T.togglePanel('journal');
+  const nums = [...elements.cityState.innerHTML.matchAll(/holds (\d+) districts/g)].map(m => +m[1]);
+  assert(nums.reduce((a, b) => a + b, 0) === 20, 'territory count does not sum to 20: ' + nums);
+  T.closePanel();
 });
 
 t('RPG state persists through localStorage round-trip', () => {
@@ -587,6 +644,16 @@ t('blackout boosts dive payouts in the dark district', () => {
   T.endEvent(ev, false);
 });
 
+t('random world events can target procedural districts by name', () => {
+  const w = T.world();
+  w.events.length = 0;
+  const proc = T.getCity().districts.find(d => d.i >= 5);
+  const ev = T.startEvent('blackout', proc.i);
+  assert(ev && ev.d === proc.i, 'procedural event did not start');
+  assert(w.log.some(l => l.msg.includes(proc.name)), 'procedural event name not logged');
+  T.endEvent(ev, false);
+});
+
 t('a gang war spawns an urgent quest; finishing it ends the war', () => {
   const w = T.world();
   w.events.length = 0;
@@ -726,6 +793,8 @@ t('importing an ancient v1 save migrates it forward', () => {
   const s = T.getSave();
   assert(s.v === T.SAVE_VERSION && s.cores === 4242 && s.meta.vit === 3, 'v1 data not migrated');
   assert(s.world && s.world.stability === 60 && s.quests.done.length === 0, 'new systems not defaulted');
+  for (const id of ['market', 'stacks', 'downtown', 'forgeworks', 'undergrid'])
+    assert(s.discovered.includes(id), 'legacy discovery missing ' + id);
 });
 
 t('rollback restores the backup, and rolling back again undoes it', () => {
