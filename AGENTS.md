@@ -7,10 +7,18 @@ These invariants apply to all future agent work in this repository.
 - `index.html` contains all game logic, state, and the classic 2D renderer.
 - Runtime must remain static-site compatible on GitHub Pages.
 - No build step.
-- No CDN or network-loaded libraries; no runtime network access.
-- Three.js is allowed **only** as a vendored local dependency
-  (`lib/three.module.min.js`, pinned r165). No other dependencies.
-- No external assets — all geometry, textures, and audio are procedural.
+- No CDN or network-loaded libraries; no runtime network access beyond
+  same-origin fetches of files committed to this repo.
+- Vendored local dependencies only: `lib/three.module.min.js` (pinned r165)
+  and `lib/GLTFLoader.js` (r165, import rewritten to the vendored module).
+  No other dependencies.
+- Local model assets (`assets/`) are allowed only when all of these hold:
+  - the license is verified and permits use (record it in `ASSET_CREDITS.md`
+    with title, author, URL, license, triangle count, and why it is allowed);
+  - the file is committed to the repo (never network-loaded);
+  - a procedural fallback exists — procedural generation stays canonical and
+    the game must remain fully playable if the asset fails to load.
+- All other geometry, textures, and audio are procedural.
 - The classic 2D Canvas renderer remains supported as the default fallback.
 - 3D must be additive: game state, saves, tests, and gameplay remain
   canonical in the existing systems. The 3D layer is a view, never the

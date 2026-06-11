@@ -1,11 +1,13 @@
 # NEON RIFT: UNDERGRID
 
-A cyberpunk action RPG in **a single HTML file** — no dependencies, no build step,
-no assets, no network. A procedural neon city wraps a survivors-style arena combat
-core: roam the grid, take faction work, gear up, then dive the rift gates.
+A cyberpunk action RPG in **a single HTML file** — no build step, no CDN, no npm.
+Almost everything is procedural; optional local GLB models (hero ship, on-foot
+avatar, NPC avatars, ground cars, weapons) swap in for 3D mode with full
+procedural fallbacks. A neon city wraps a survivors-style arena combat core: roam the grid, take faction work, gear up, then
+dive the rift gates.
 
 ![genre](https://img.shields.io/badge/genre-cyberpunk%20ARPG-ff3b6b)
-![deps](https://img.shields.io/badge/dependencies-zero-3df2ff)
+![deps](https://img.shields.io/badge/dependencies-vendored%20Three.js%20%2B%20GLTFLoader-3df2ff)
 
 ## Play
 
@@ -139,9 +141,34 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
   (low slab, splitter, big spoiler), the Deluxe-88 chrome rig (brushed side
   panels, chrome bumpers, hood ornament), the Outer Rim Interceptor (asymmetric
   engine pod and single swept wing), and the Lightcycle Blade (razor-thin hull
-  with glowing wheel discs) — painted in your chassis and trail colors. The
-  silhouettes are Quadra-*inspired* reference work only; see `ASSET_CREDITS.md`
-  (no external models are imported, ever).
+  with glowing wheel discs) — painted in your chassis and trail colors. In 3D
+  mode, when the local **Space Fighter** GLB loads (`assets/space_fighter.glb`,
+  CC-BY-4.0 — see `ASSET_CREDITS.md`), it hot-swaps the player hull and appears
+  in the `#3dvehicles` showroom with faction recolors; procedural wedges remain
+  the fallback everywhere else.
+- **On foot:** press **F** to disembark when slowed — your ship parks on the
+  street and you walk the boulevard as a cyberpunk avatar (local GLB when loaded,
+  procedural citizen otherwise). **WASD** moves on foot; **V** toggles first ↔
+  third person; **Space** swings a katana or fires a rifle (toggle with **G** —
+  bullpup GLB when loaded, procedural slash / muzzle flash otherwise); **E** still
+  talks to NPCs, starts activities, and enters buildings. Press **F** again beside
+  your parked ship to board. Each district metro has a **Garage Bay** POI — enter
+  on foot, walk among your owned hulls on display pads, pick with **1–9**, and **E**
+  to launch. The `#onfoot` QA hash auto-disembarks in 3D for screenshots.
+- **Foot patrol hostiles:** trooper and knight patrols spawn in dangerous districts
+  (Undergrid and high-danger zones). They alert when you get close, chase on foot,
+  and can be fought with katana or rifle. Procedural white-armor troopers are the
+  default; the knight uses the CC-BY-4.0 medieval knight GLB when loaded. `#hostiles`
+  QA hash drops you in the Undergrid on foot with rifle mode armed.
+- **Luxury ground garage:** four purchasable **ground-only** street hulls swap in
+  CC-BY-4.0 GLBs when loaded (930 Turbo, RX-7, 488 Pista widebody, LAPD cruiser) —
+  procedural wedges remain the fallback. They ride on the street (not rift ships) and
+  **cannot breach rift gates**; swap to a rift hull at the Garage Bay to dive. The
+  same models appear in NPC traffic (`porsche`, `rx7`, `lapd`, `delivery` kinds).
+  `#porsche` QA hash selects the 930 in 3D city.
+- **NPC avatars:** rare citizens and apartment visitors can swap to CC-BY-4.0 GLB
+  meshes — Lila Decyrus (apartment leisure) and the medieval knight (armored visitor)
+  — with procedural citizen meshes as fallback.
 - **Street traffic:** taxis, racers, cargo vans, and low-flying drones built from
   the same vehicle spec loop along each district's boulevard and avenue lanes —
   deterministic per city seed, ~6 per district, with district-colored emissive
@@ -284,8 +311,10 @@ maps to **Hated → Hostile → Neutral → Trusted → Allied**, changing vendo
 patrol aggression, metro travel cost, business permits, and mission access.
 
 ### Controls
-City: **WASD** move (in 3D mode: **W/S** throttle and brake-reverse, **A/D** steer relative to the vehicle's nose) · **Shift** boost (hold while moving) · **E** interact (dives, NPCs, street activities) · **M** metro map · **I** inventory · **J** journal · **1-4** dialogue ·
-**C** chase ↔ cockpit camera (3D mode) · **Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
+City (vehicle): **WASD** move (in 3D mode: **W/S** throttle and brake-reverse, **A/D** steer relative to the vehicle's nose) · **Shift** boost (hold while moving) · **E** interact (dives, NPCs, street activities, garage bay) · **F** disembark on foot (when slowed) · **M** metro map · **I** inventory · **J** journal · **1-4** dialogue ·
+**C** chase ↔ cockpit camera (3D vehicle mode) · **Esc** close.
+City (on foot): **WASD** walk · **V** first ↔ third person (3D) · **Space** katana slash or rifle fire · **G** toggle katana ↔ rifle · **E** interact · **F** board parked ship · garage bay: **1-9** select hull · **E** launch · **Esc** exit bay.
+Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
 **Shift** / gamepad RT or **A** to boost · **1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
 The title screen opens the Garage directly; Rig-Doc Mendel opens the Garage and Workshop from the city.
 
@@ -329,8 +358,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 90 tests: migrations, citizen generation + gear kits, air + street traffic, procedural vehicle specs (determinism, tri budget, distinct silhouettes), 3D driving model, combat VFX state math, property placement, metro nodes, boost math, cockpit combat math
-node tests/smoke.test.js   # 163 tests: cyberpunk sprites, 3D fallback + parity, vehicle-relative driving, street traffic lanes, combat VFX, air traffic, portraits, penthouse interior, district crowds, metro map, full RPG loop
+node tests/pure.test.js    # 98 tests: migrations (incl. v10 luxury ground hulls), on-foot/garage math, foot patrol hostiles, ground-only rift gate rule, procedural vehicle specs, hero ship variants, 3D driving, combat VFX, …
+node tests/smoke.test.js   # 164 tests: cyberpunk sprites, 3D fallback + parity, vehicle-relative driving, street traffic lanes, on-foot disembark/garage cycle, combat VFX, air traffic, portraits, penthouse interior, district crowds, metro map, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -349,7 +378,10 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#2p5d` / `#isodemo` preview the isolated **2.5D cyberpunk city** rendering prototype (isometric skew, fake-height buildings, depth-sorted entities, neon signs, long shadows, parallax skyline),
 `#ship` showcases chassis variants in a dive,
 `#vfx` runs an auto-playing dive with all four spectacle weapons (railgun charge + lance, missile swarms, lightning chains, plasma barrels) and the weapon status rack,
-`#3dvehicles` opens a 3D showroom — your chassis at center plus 10 traffic variants (taxis, racers, cargo vans, drones) on neon pads under a slow orbiting camera (falls back to the 2D city headless, no save writes),
+`#3dvehicles` opens a 3D showroom — hero GLB (when loaded) or procedural chassis at center plus 10 traffic variants (taxis, racers, cargo vans, drones) on neon pads under a slow orbiting camera (falls back to the 2D city headless, no save writes),
+`#onfoot` auto-disembarks in the 3D city for on-foot avatar, katana, and garage-bay screenshots,
+`#hostiles` drops into the Undergrid on foot with rifle mode for patrol-hostile screenshots,
+`#porsche` drives the 930 Turbo ground hull in 3D (GLB when loaded; rift gates blocked),
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
 `#race` auto-starts a street race with AI rivals and auto-drive,
 `#courier` auto-starts a courier run and navigates toward the drop,
@@ -399,12 +431,16 @@ Garage launches persist rewards; the QA hash is sandboxed. Details in
 
 ## Tech notes
 
-- Canvas 2D, additive compositing, cached glow sprites — no images anywhere.
-- The 3D city is a **vendored Three.js r165** view layer (`lib/three.module.min.js`,
-  MIT, the repo's only dependency — no CDN, no npm, no build). It reads game state
-  (city, crowds, ship, apartment) and never owns it; every mesh and texture is
-  generated procedurally (canvas textures for windows, signs, holograms). If the
-  module can't load, the classic 2D renderer takes over automatically.
+- Canvas 2D, additive compositing, cached glow sprites — no raster images in the
+  classic renderer.
+- The 3D city is a **vendored Three.js r165** view layer (`lib/three.module.min.js`
+  + `lib/GLTFLoader.js`, MIT — no CDN, no npm, no build). It reads game state
+  (city, crowds, ship, apartment, on-foot avatar) and never owns it; most meshes
+  and textures are generated procedurally (canvas textures for windows, signs,
+  holograms). Optional local GLBs under `assets/` (hero ship, avatar, NPCs,
+  ground cars, weapons — see `ASSET_CREDITS.md`) swap in when fetch succeeds;
+  procedural fallbacks always remain. If WebGL or the module can't load, the classic 2D
+  renderer takes over automatically.
 - City generation is a seeded `mulberry32` PRNG: same save, same 20-district data roster, forever.
 - Quests hook the combat engine's existing events (kill / elite / boss / gems /
   level / survive / win) — the arena core needed no rewrite to support them.

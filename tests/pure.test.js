@@ -29,6 +29,11 @@ new Function(`${m[1]}
     driveStep, DRIVE3D,
     VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
     vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
+    heroShipVariant, HERO_SHIP_ROLES,
+    FOOT_SPEED, FOOT_EMBARK_R, footMoveStep, canDisembark, canEmbark, katanaSwingPhase, footWeaponStep, garageSpotFor,
+    chassisIsGroundOnly, canRiftDiveWithChassis,
+    genFootPatrols, footHostileStep, footHostileNearPlayer, footRifleStep, footRifleHit,
+    FOOT_HOSTILE_ALERT_R, FOOT_RIFLE_RANGE, GROUND_CHASSIS_IDS,
     genStreetTraffic, streetVehiclePos, streetMixFor, STREET_TRAFFIC_MIX,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
@@ -57,6 +62,11 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   driveStep, DRIVE3D,
   VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
   vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
+  heroShipVariant, HERO_SHIP_ROLES,
+  FOOT_SPEED, FOOT_EMBARK_R, footMoveStep, canDisembark, canEmbark, katanaSwingPhase, footWeaponStep, garageSpotFor,
+  chassisIsGroundOnly, canRiftDiveWithChassis,
+  genFootPatrols, footHostileStep, footHostileNearPlayer, footRifleStep, footRifleHit,
+  FOOT_HOSTILE_ALERT_R, FOOT_RIFLE_RANGE, GROUND_CHASSIS_IDS,
   genStreetTraffic, streetVehiclePos, streetMixFor, STREET_TRAFFIC_MIX,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
@@ -187,7 +197,7 @@ t('mergeSave v6: garage, materials, consumables, and capacity sanitize safely', 
 });
 t('chassis and trail sanitizers default invalid ids', () => {
   assert(sanitizeChassis('lightcycle') === 'lightcycle' && sanitizeChassis('x') === 'skiff');
-  assert(TRAIL_IDS.includes('cyan') && CHASSIS_IDS.length === 5);
+  assert(TRAIL_IDS.includes('cyan') && CHASSIS_IDS.length === 9);
 });
 t('mergeSave migrates a v1 save, preserving cores/meta/stats', () => {
   const v1 = { v: 1, cores: 321, meta: { vit: 2 }, stats: { best: 100, kills: 50, runs: 3, wins: 1 },
@@ -223,6 +233,34 @@ t('mergeSave v8: properties sanitize and default safely', () => {
   assert(out.v === SAVE_VERSION && out.properties.apartment.level === 5, 'apartment level clamped');
   assert(out.properties.apartment.owned && out.properties.apartment.d === 19, 'district clamped');
   assert(out.properties.garage.owned === false, 'garage default preserved');
+});
+t('mergeSave v9: 930 Turbo chassis id is valid but not auto-granted', () => {
+  const out = mergeSave(migrateSave({ v: 8, cores: 500, garage: { chassis: 'hypercar', owned: ['skiff', 'hypercar'], trail: 'cyan', trails: ['cyan'] } }));
+  assert(out.v === SAVE_VERSION, 'v8 did not migrate to v9');
+  assert(!out.garage.owned.includes('porsche930'), '930 must be purchased, not granted');
+  assert(sanitizeChassis('porsche930') === 'porsche930', '930 id must sanitize');
+});
+t('mergeSave v10: luxury ground cars valid but not auto-granted', () => {
+  const out = mergeSave(migrateSave({ v: 9, cores: 8000, garage: { chassis: 'rx7', owned: ['skiff', 'rx7'], trail: 'cyan', trails: ['cyan'] } }));
+  assert(out.v === SAVE_VERSION, 'v9 did not migrate to v10');
+  assert(!out.garage.owned.includes('ferr488'), '488 must be purchased');
+  assert(chassisIsGroundOnly('lapd') && !canRiftDiveWithChassis('lapd'));
+});
+t('foot patrol hostiles chase and rifle hits', () => {
+  const ps = genFootPatrols(42, { id: 'undergrid', x0: 0, y0: 0, x1: 400, cy: 200, danger: 5 }, 2);
+  assert(ps.length === 2 && ps[0].role, 'patrols spawn');
+  const h0 = footHostileStep(ps[0], ps[0].x + 50, ps[0].y, 0.2);
+  assert(h0.alert > ps[0].alert, 'hostile alerts when player near');
+  const hits = footRifleHit([{ x: 100, y: 100, hp: 100 }], 0, 100, 0, 200);
+  assert(hits.length === 1, 'rifle hit in forward cone');
+  let w = footRifleStep({ cd: 0, burst: 0, flash: 0 }, true, 0);
+  assert(w.burst > 0 && w.flash > 0, 'rifle burst starts');
+});
+t('930 Turbo is ground-only and cannot breach rift gates', () => {
+  assert(chassisIsGroundOnly('porsche930') && !chassisIsGroundOnly('skiff'));
+  assert(chassisIsGroundOnly('rx7') && GROUND_CHASSIS_IDS.length === 4);
+  assert(!canRiftDiveWithChassis('porsche930') && canRiftDiveWithChassis('hypercar'));
+  assert(vehicleSpec('porsche930', 0).sig !== vehicleSpec('retro88', 0).sig, '930 procedural sig distinct');
 });
 t('faction standing tiers and price multipliers are monotonic', () => {
   assert(factionStanding(-50).id === 'hated' && factionStanding(-10).id === 'hostile');
@@ -895,6 +933,41 @@ t('streetVehiclePos loops cars along their lane and stays in bounds', () => {
   const vlane = { axis: 'y', y0: 0, y1: 400, x: 50 };
   const pv = streetVehiclePos({ ...car, side: -1 }, vlane, 3);
   assert(pv.x === 20 && pv.y >= 0 && pv.y <= 400, 'vertical lane math broken');
+});
+
+/* ---------- on-foot presence + katana ---------- */
+
+t('footMoveStep walks, turns, and respects blockers', () => {
+  const block = (x, y) => x > 50;
+  const a = footMoveStep(0, 0, 0, 1, 0, 0.1, FOOT_SPEED, block);
+  assert(a.moving && a.x > 0 && a.y === 0, 'should walk east');
+  assert(Math.abs(a.aim) < 0.01, 'aim should face east');
+  const b = footMoveStep(60, 0, 0, 1, 0, 0.1, FOOT_SPEED, block);
+  assert(b.x === 60, 'blocker should stop horizontal motion');
+});
+
+t('canDisembark and canEmbark gate vehicle ↔ foot transitions', () => {
+  assert(canDisembark('vehicle', 10), 'slow enough to exit');
+  assert(!canDisembark('vehicle', 80), 'too fast to exit');
+  assert(!canEmbark('vehicle', { x: 0, y: 0 }, 5, 5), 'must be on foot');
+  assert(canEmbark('foot', { x: 0, y: 0 }, 20, 0), 'close enough to board');
+  assert(!canEmbark('foot', { x: 0, y: 0 }, 200, 0), 'too far to board');
+});
+
+t('katanaSwingPhase and footWeaponStep drive melee timing', () => {
+  const mid = katanaSwingPhase(0.45);
+  assert(mid.hit, 'mid-swing should be in the hit window');
+  assert(mid.glow > 0, 'glow peaks during swing');
+  let w = footWeaponStep({ cd: 0.3, swing: 0 }, false, 0.1);
+  assert(w.cd < 0.3, 'cooldown ticks down');
+  w = footWeaponStep({ cd: 0, swing: 0 }, true, 0);
+  assert(w.swing > 0 && w.active, 'attack starts a swing');
+});
+
+t('garageSpotFor places the bay beside each district metro', () => {
+  const d = { i: 2, station: { x: 100, y: 200 } };
+  const g = garageSpotFor(d);
+  assert(g.x === 230 && g.y === 200 && g.d === 2, 'garage offset wrong: ' + JSON.stringify(g));
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);

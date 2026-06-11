@@ -1822,14 +1822,14 @@ t('toggle3DCamera is a safe no-op when 3D is unavailable', () => {
 
 t('vehicleParams builds deterministic modular bodies for every chassis', () => {
   const kinds = new Set();
-  for (const id of ['skiff', 'hypercar', 'retro88', 'interceptor', 'lightcycle']) {
+  for (const id of ['skiff', 'hypercar', 'retro88', 'interceptor', 'lightcycle', 'porsche930', 'rx7', 'ferr488', 'lapd']) {
     const a = T.vehicleParams(id), b = T.vehicleParams(id);
     assert(a.kind === b.kind && a.bodyL === b.bodyL, 'vehicleParams not deterministic for ' + id);
-    assert(['sport', 'racer', 'luxury', 'fighter', 'blade'].includes(a.kind), 'unknown body kind ' + a.kind);
+    assert(['sport', 'racer', 'luxury', 'fighter', 'blade', 'porsche', 'rx7', 'ferr488', 'lapd'].includes(a.kind), 'unknown body kind ' + a.kind);
     assert(a.bodyW > 0 && a.bodyH > 0 && a.bodyL > 0 && a.noseL > 0, 'degenerate body dims for ' + id);
     kinds.add(a.kind);
   }
-  assert(kinds.size === 5, 'every chassis must have its own distinct silhouette kind');
+  assert(kinds.size === 9, 'every chassis must have its own distinct silhouette kind');
 });
 
 t('drawPortrait renders every archetype bust without throwing', () => {
@@ -2186,6 +2186,24 @@ t('garage chassis swap rebuilds a distinct spec-driven vehicle', () => {
   }
   const sigs = Object.values(specs).map(s => s.sig);
   assert(new Set(sigs).size === sigs.length, 'chassis silhouettes collide');
+});
+
+t('on-foot disembark, katana, garage bay, and embark cycle without save writes in QA', () => {
+  T.enterCity(2);
+  T.setTouchEnabled(false);
+  T.getDrive3d().spd = 0;
+  assert(T.getCityPresent() === 'vehicle', 'starts in vehicle');
+  assert(T.canDisembark('vehicle', 0), 'parked vehicle can disembark');
+  T.disembarkVehicle();
+  assert(T.getCityPresent() === 'foot', 'now on foot');
+  assert(T.getParkedVehicle(), 'parked ship recorded');
+  T.footAttack();
+  const spot = T.garageSpotFor(T.getCity().districts[2]);
+  assert(spot && spot.x > 0, 'garage spot exists');
+  T.enterGarageBay();
+  assert(T.getCityMode() === 'garage', 'in garage');
+  T.exitGarageBay(true);
+  assert(T.getCityPresent() === 'vehicle', 'embarked from garage');
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
