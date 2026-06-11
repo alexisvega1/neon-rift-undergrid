@@ -28,6 +28,8 @@ new Function(`${m[1]}
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     driveStep, DRIVE3D,
     VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
+    vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
+    genStreetTraffic, streetVehiclePos, streetMixFor, STREET_TRAFFIC_MIX,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -54,6 +56,8 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   driveStep, DRIVE3D,
   VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
+  vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
+  genStreetTraffic, streetVehiclePos, streetMixFor, STREET_TRAFFIC_MIX,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
   businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -819,6 +823,78 @@ t('boltChainPath is deterministic per seed and spans every chain hop', () => {
     }
   }
   for (const br of c.branches) assert(br.length === 3, 'branches are 3-point forks');
+});
+
+/* ---------- procedural vehicle specs ---------- */
+
+t('vehicleSpec is deterministic per kind+seed and varies across seeds', () => {
+  for (const kind of VEHICLE_SPEC_KINDS) {
+    const a = vehicleSpec(kind, 42), b = vehicleSpec(kind, 42);
+    assert(JSON.stringify(a) === JSON.stringify(b), kind + ' not deterministic');
+    const c = vehicleSpec(kind, 43);
+    assert(JSON.stringify(a.parts) !== JSON.stringify(c.parts), kind + ' ignores its seed');
+    assert(a.kind === kind && a.parts.length > 6, kind + ' spec too sparse');
+  }
+  assert(vehicleSpec('not-a-kind', 1).kind === 'skiff', 'unknown kinds must fall back to skiff');
+});
+
+t('every vehicle spec stays inside the low-poly triangle budget', () => {
+  for (const kind of VEHICLE_SPEC_KINDS) {
+    for (const seed of [0, 7, 1234]) {
+      const s = vehicleSpec(kind, seed);
+      let sum = 0;
+      for (const p of s.parts) sum += specTris(p.shape, 12);
+      assert(s.tris === sum, kind + ' tri count does not match its parts');
+      assert(s.tris > 0 && s.tris <= 1200, kind + ' busts the 1200-tri budget: ' + s.tris);
+    }
+  }
+});
+
+t('all chassis and traffic kinds produce distinct silhouettes', () => {
+  const sigs = VEHICLE_SPEC_KINDS.map(k => vehicleSpec(k, 0).sig);
+  assert(new Set(sigs).size === sigs.length, 'silhouette collision: ' + sigs.join(' | '));
+  /* signature cues: every ground car carries the wedge essentials */
+  for (const kind of VEHICLE_SPEC_KINDS) {
+    const s = vehicleSpec(kind, 0);
+    assert(s.parts.some(p => p.mat === 'tail'), kind + ' missing the red tail light bar');
+    assert(s.parts.some(p => p.mat === 'glow'), kind + ' missing emissive glow parts');
+    if (kind !== 'drone') {
+      assert(s.parts.some(p => p.mat === 'glass'), kind + ' missing canopy glass');
+      assert(s.parts.some(p => p.shape === 'disc'), kind + ' missing wheel discs');
+    }
+  }
+});
+
+/* ---------- street traffic ---------- */
+
+t('genStreetTraffic is deterministic and obeys the district mix', () => {
+  const a = genStreetTraffic(99, 'forgeworks', 40), b = genStreetTraffic(99, 'forgeworks', 40);
+  assert(JSON.stringify(a) === JSON.stringify(b), 'same seed differs');
+  for (const car of a)
+    assert(VEHICLE_TRAFFIC_KINDS.includes(car.kind), 'unknown traffic kind ' + car.kind);
+  const vans = a.filter(c => c.kind === 'cargovan').length;
+  const taxis = a.filter(c => c.kind === 'taxi').length;
+  assert(vans > taxis, 'forgeworks should be van-heavy: ' + vans + ' vans vs ' + taxis + ' taxis');
+  assert(streetMixFor('nonsense') === STREET_TRAFFIC_MIX.default, 'unknown culture must use default mix');
+  for (const car of a) assert(car.kind !== 'drone' || car.alt > 0, 'drones must fly');
+});
+
+t('streetVehiclePos loops cars along their lane and stays in bounds', () => {
+  const lane = { axis: 'x', x0: 100, x1: 900, y: 500 };
+  const car = { kind: 'taxi', off: 0.2, spd: 120, dir: 1, side: 1, alt: 0 };
+  let prev = null;
+  for (let t2 = 0; t2 < 60; t2 += 0.5) {
+    const p = streetVehiclePos(car, lane, t2);
+    assert(p.x >= 100 && p.x <= 900, 'car escaped its lane: ' + p.x);
+    assert(p.y === 530, 'car drifted off the lane side offset');
+    prev = p;
+  }
+  const rev = streetVehiclePos({ ...car, dir: -1 }, lane, 1);
+  const fwd = streetVehiclePos(car, lane, 1);
+  assert(rev.dir !== fwd.dir, 'direction must flip the heading');
+  const vlane = { axis: 'y', y0: 0, y1: 400, x: 50 };
+  const pv = streetVehiclePos({ ...car, side: -1 }, vlane, 3);
+  assert(pv.x === 20 && pv.y >= 0 && pv.y <= 400, 'vertical lane math broken');
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);

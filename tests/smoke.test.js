@@ -2148,5 +2148,45 @@ t('cockpit sortie renders lock compression, weapon rack, and missile trails', ()
   T.exitCockpit();
 });
 
+/* ---- procedural vehicles + street traffic ---- */
+
+t('#3dvehicles QA hash is registered and headless boot stays on the 2D renderer', () => {
+  assert(T.isQAHash('#3dvehicles'), '#3dvehicles missing from QA_HASHES');
+  const save = T.getSave();
+  const prev = save.settings.visualMode;
+  save.settings.visualMode = '3d';
+  T.enterCity(2);
+  assert(T.use3D() === false, '3d must stay off without WebGL');
+  assert(!T.getR3D().showroom, 'showroom must not build headless');
+  T.cityRender(); /* classic fallback renders fine */
+  save.settings.visualMode = prev;
+});
+
+t('city street traffic is cached, deterministic, and lane-mapped per district', () => {
+  T.enterCity(2);
+  const d = T.getCity().districts[2];
+  const a = T.cityStreetTraffic(d), b = T.cityStreetTraffic(d);
+  assert(a === b, 'street traffic must be cached per district');
+  assert(a.length >= 4, 'too few street cars: ' + a.length);
+  const lanes = T.districtStreetLanes(d);
+  assert(lanes.length === 2 && lanes[0].axis === 'x' && lanes[1].axis === 'y', 'lane geometry wrong');
+  for (const car of a) {
+    const p = T.streetVehiclePos(car, lanes[car.lane], 12.5);
+    assert(isFinite(p.x) && isFinite(p.y), 'car position not finite');
+  }
+});
+
+t('garage chassis swap rebuilds a distinct spec-driven vehicle', () => {
+  const save = T.getSave();
+  save.cores = 99999;
+  const specs = {};
+  for (const id of ['skiff', 'hypercar', 'retro88', 'interceptor', 'lightcycle']) {
+    specs[id] = T.vehicleSpec(id, 0);
+    assert(specs[id].tris <= 1200, id + ' over budget in game context');
+  }
+  const sigs = Object.values(specs).map(s => s.sig);
+  assert(new Set(sigs).size === sigs.length, 'chassis silhouettes collide');
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

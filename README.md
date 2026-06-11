@@ -130,12 +130,28 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
   (see City life) rendered as real geometry: messenger bags, tool belts, shoulder
   rigs, drone and neural packs, katana sheaths, chrome legs, spine augments,
   facial LEDs, and cyber jaws. Same crowds, same seeds.
-- **Your ship:** every garage chassis has a hand-tuned silhouette — the Rift Skiff
-  sport body, the Neon Wedge racer (low wedge, splitter, tall fin), the Deluxe-88
-  chrome rig (brushed side panels, chrome bumpers, hood ornament), the Outer Rim
-  Interceptor (asymmetric engine pod and single swept wing), and the Lightcycle
-  Blade (razor-thin hull with glowing wheel discs) — painted in your chassis and
-  trail colors.
+- **Your ship:** every garage chassis is built from a **pure procedural vehicle
+  spec** (`vehicleSpec`) with a cyberpunk wedge identity: low wide body, sharp
+  raked nose, rear haunches, red horizontal tail light bar, headlight slit,
+  wheel discs in deep wells, chunky exhausts with engine glow, and emissive
+  underglow — all under a tested 1200-triangle budget. Each chassis keeps its
+  hand-tuned silhouette on top: the Rift Skiff sport body, the Neon Wedge racer
+  (low slab, splitter, big spoiler), the Deluxe-88 chrome rig (brushed side
+  panels, chrome bumpers, hood ornament), the Outer Rim Interceptor (asymmetric
+  engine pod and single swept wing), and the Lightcycle Blade (razor-thin hull
+  with glowing wheel discs) — painted in your chassis and trail colors. The
+  silhouettes are Quadra-*inspired* reference work only; see `ASSET_CREDITS.md`
+  (no external models are imported, ever).
+- **Street traffic:** taxis, racers, cargo vans, and low-flying drones built from
+  the same vehicle spec loop along each district's boulevard and avenue lanes —
+  deterministic per city seed, ~6 per district, with district-colored emissive
+  strips (van-heavy over Forgeworks, racer-heavy in the Undergrid). Traffic is
+  ambience only: no gameplay collision yet. The perf guard thins it by tier.
+- **Slum-layer props:** city readability cues generated per seed — stacked
+  balconies with neon rails, catwalks bridging close towers, hanging cables
+  sagging over the boulevards, rooftop water tanks and vents, low alley
+  billboards (RAMEN, PAWN, CHROME DOC…), and storefront clutter (awnings,
+  crates, glowing vending machines). The whole prop group sheds at perf tier 2.
 - **Cameras:** a spring-damped third-person chase cam follows behind the vehicle's
   heading by default, with speed-based FOV kick, banking into turns, and a slight
   pitch under acceleration. Press **C** to drop into the **cockpit**, a full
@@ -313,8 +329,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 85 tests: migrations, citizen generation + gear kits, air traffic, 3D driving model, combat VFX state math, property placement, metro nodes, boost math, cockpit combat math
-node tests/smoke.test.js   # 160 tests: cyberpunk sprites, 3D fallback + parity, vehicle-relative driving, combat VFX, air traffic, portraits, penthouse interior, district crowds, metro map, full RPG loop
+node tests/pure.test.js    # 90 tests: migrations, citizen generation + gear kits, air + street traffic, procedural vehicle specs (determinism, tri budget, distinct silhouettes), 3D driving model, combat VFX state math, property placement, metro nodes, boost math, cockpit combat math
+node tests/smoke.test.js   # 163 tests: cyberpunk sprites, 3D fallback + parity, vehicle-relative driving, street traffic lanes, combat VFX, air traffic, portraits, penthouse interior, district crowds, metro map, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -333,6 +349,7 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#2p5d` / `#isodemo` preview the isolated **2.5D cyberpunk city** rendering prototype (isometric skew, fake-height buildings, depth-sorted entities, neon signs, long shadows, parallax skyline),
 `#ship` showcases chassis variants in a dive,
 `#vfx` runs an auto-playing dive with all four spectacle weapons (railgun charge + lance, missile swarms, lightning chains, plasma barrels) and the weapon status rack,
+`#3dvehicles` opens a 3D showroom — your chassis at center plus 10 traffic variants (taxis, racers, cargo vans, drones) on neon pads under a slow orbiting camera (falls back to the 2D city headless, no save writes),
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
 `#race` auto-starts a street race with AI rivals and auto-drive,
 `#courier` auto-starts a courier run and navigates toward the drop,
