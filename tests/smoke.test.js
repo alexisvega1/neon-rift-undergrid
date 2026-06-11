@@ -1235,5 +1235,68 @@ t('QA mode blocks persist and backup writes completely', () => {
   assert(JSON.parse(store.get('neonrift_save_v1')).cores === cores0, 'persist broken after QA mode off');
 });
 
+/* ================= cockpit POV spike ================= */
+
+t('#cockpit boots, steps, and renders 180 frames without errors', () => {
+  for (const k in T.keys) T.keys[k] = false; // earlier suite tests can leave Shift held
+  const save0 = JSON.stringify(T.getSave());
+  const c = T.startCockpit(false);
+  assert(c && T.state === 'cockpit', 'cockpit did not start');
+  for (let i = 0; i < 180; i++) { T.cockpitStep(1 / 60); T.cockpitRender(); }
+  assert(c.t > 2.9, 'cockpit clock not advancing');
+  assert(c.speed > 300, 'no forward motion');
+  assert(T.getRun() === null, 'cockpit touched run state');
+  assert(JSON.stringify(T.getSave()) === save0, 'cockpit mutated the save');
+});
+
+t('cockpit boost drains the meter and raises speed; releasing recharges', () => {
+  const c = T.getCockpit();
+  key('Shift', true);
+  for (let i = 0; i < 150; i++) T.cockpitStep(1 / 60);
+  assert(c.speed > 700, 'boost did not raise speed: ' + Math.round(c.speed));
+  assert(c.boost < 60, 'boost meter did not drain: ' + c.boost);
+  key('Shift', false);
+  const b0 = c.boost;
+  for (let i = 0; i < 120; i++) T.cockpitStep(1 / 60);
+  assert(c.boost > b0, 'boost did not recharge');
+  assert(c.speed < 700, 'speed did not settle after boost');
+});
+
+t('cockpit steering shifts the view; chassis keys restyle the cockpit', () => {
+  const c = T.getCockpit();
+  const v0 = c.viewX;
+  key('d', true);
+  for (let i = 0; i < 60; i++) T.cockpitStep(1 / 60);
+  key('d', false);
+  assert(c.viewX > v0 + 50, 'steering had no effect');
+  key('3', true);
+  assert(c.chassis === 'retro88', 'chassis hotkey failed: ' + c.chassis);
+  T.cockpitRender(); // analog gauge path
+  key('5', true);
+  assert(c.chassis === 'lightcycle');
+  T.cockpitRender(); // grid gauge path
+});
+
+t('cockpit damage: sparks, cracks, glitch, alarms, near-death flicker all render', () => {
+  const c = T.getCockpit();
+  T.cockpitDamage(30);
+  assert(c.hull === 70 && c.cracks.length > 0 && c.sparks.length > 0 && c.glitch > 0,
+    'damage state incomplete');
+  T.cockpitDamage(40); // 30 -> alarm tier
+  T.cockpitDamage(15); // 15 -> near-death tier
+  assert(c.hull <= 20, 'hull math wrong: ' + c.hull);
+  for (let i = 0; i < 120; i++) { T.cockpitStep(1 / 60); T.cockpitRender(); }
+  assert(c.warn.includes('REACTOR'), 'near-death warning missing');
+});
+
+t('#cockpitdamage demo schedules hits automatically', () => {
+  T.exitCockpit();
+  const c = T.startCockpit(true);
+  for (let i = 0; i < 400; i++) { T.cockpitStep(1 / 60); if (i % 10 === 0) T.cockpitRender(); }
+  assert(c.hull < 100, 'damage demo never dealt damage');
+  T.exitCockpit();
+  assert(T.state === 'menu' && T.getCockpit() === null, 'cockpit did not exit cleanly');
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

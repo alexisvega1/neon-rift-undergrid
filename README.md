@@ -153,8 +153,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 53 tests: migrations, boost math, faction tiers, property math, metro, economy
-node tests/smoke.test.js   # 93 tests: boost movement, 2.5D demo, metro travel, property purchase, full RPG loop
+node tests/pure.test.js    # 54 tests: migrations, boost math, faction tiers, property math, metro, economy, QA sandbox
+node tests/smoke.test.js   # 100 tests: boost movement, 2.5D demo, metro travel, property purchase, full RPG loop, save isolation, cockpit POV
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -168,7 +168,24 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#ship` showcases chassis variants in a dive,
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
 `#race` auto-starts a street race, `#highlevel` opens a level-1420 draft screen,
+`#cockpit` / `#cockpitdamage` open the isolated **cockpit POV prototype** (see below),
 and `#touchcity` shows the mobile touch HUD over the city.
+
+**QA sandbox:** every QA hash boots a storage-isolated session — demos can mutate
+state freely for screenshots, but nothing is ever written back to a real campaign,
+and the backup slot is never touched. A smoke test extracts every hash literal
+from the source and fails if one isn't registered in the sandbox list.
+
+### Cockpit POV prototype (`#cockpit`)
+
+A first-person pseudo-3D cockpit: neon canyon rushing past behind a procedurally
+drawn canopy, dashboard, gauges, and sweeping radar. **WASD/arrows** steer,
+**Shift** (or touch BOOST) boosts with speed streaking, **H** simulates a hit
+(sparks, cracked glass, HUD glitch, alarms — `#cockpitdamage` automates this to
+the near-death reactor-flicker state), **1–5** switch chassis cockpit styling
+(retro88 analog amber, lightcycle TRON grid, interceptor military glass…),
+**Esc** exits. Fully isolated from gameplay and saves; see
+`docs/cockpit_spike_report.md` for the rendering approach and integration paths.
 
 ## Tech notes
 
