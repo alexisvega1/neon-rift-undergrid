@@ -50,6 +50,18 @@ saved.
 - Finish all three chains and The Broker offers the finale: *Seal the Rift* —
   survive a full 10:00 dive.
 
+### Cursed cyberware
+Twenty rule-breaking systems, each with a real price: Rift Parasite (+120% damage,
+it eats your hull), Ghost Protocol (untrackable while moving, half-blind to loot),
+Lazarus Thread (cheat death once, two weapons max), Gambler's Spine (the Spine
+drafts for you), Debt Engine, Blackout Core, Mirror Rig, Quantum Echo, Chrono
+Stutter, Null Anchor, Pale King's Bargain… Bosses always drop a **cursed cache**
+(elites rarely); take it mid-dive — install on the spot, replace an installed
+system, or salvage it — and it banks to your collection afterward. Socket up to
+**3** from the inventory; Silas deals one piece per restock. Press **B** in a dive
+for the Build screen (live computed multipliers), and every run ends with a
+**Systems Report** showing which systems actually carried you.
+
 ### Inventory
 Three gear slots (⌖ Augment, ▣ Shell, ▤ Chip), three rarities, procedural affixes
 (damage, HP, speed, magnet, armor, regen, fire rate, XP gain, core gain). Salvage
@@ -95,8 +107,8 @@ counts, world state, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 28 tests: curves, sanitizing, migrations, item validation, ending composer
-node tests/smoke.test.js   # 56 tests: combat, RPG loop, co-op, living city, save stability
+node tests/pure.test.js    # 30 tests: curves, sanitizing, migrations, item validation, ending composer
+node tests/smoke.test.js   # 71 tests: combat, RPG loop, co-op, living city, save stability, cyberware
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,

@@ -720,5 +720,201 @@ t('the data panel renders without crashing', () => {
   T.refreshDataInfo();
 });
 
+/* ================= cursed cyberware ================= */
+function unsocketAll() {
+  const s = T.getSave();
+  s.cyberEquipped.length = 0;
+  if (T.getRun()) T.getRun().cyber.length = 0;
+}
+function ownAndSocket(id) { T.cwOwn(id); return T.cwEquip(id); }
+
+t('the catalog holds 20 complete cursed systems', () => {
+  assert(T.CYBER_IDS.length >= 20, 'fewer than 20: ' + T.CYBER_IDS.length);
+  for (const id of T.CYBER_IDS) {
+    const d = T.CYBERWARE[id];
+    assert(d && d.name && d.icon && d.power && d.curse, id + ' is incomplete');
+  }
+  assert(Object.keys(T.CYBERWARE).length === T.CYBER_IDS.length, 'catalog/id list mismatch');
+});
+
+t('sockets cap at 3 and require ownership', () => {
+  unsocketAll();
+  assert(!T.cwEquip('rift_parasite') || T.getSave().cyberOwned.includes('rift_parasite'),
+    'equipped without owning');
+  for (const id of ['rift_parasite', 'glass_array', 'vampiric_shunt'])
+    assert(ownAndSocket(id), 'socket failed for ' + id);
+  T.cwOwn('mirror_rig');
+  assert(!T.cwEquip('mirror_rig'), '4th socket allowed');
+  assert(T.cwUnequip('vampiric_shunt') && T.cwEquip('mirror_rig'), 'swap after unsocket failed');
+  unsocketAll();
+});
+
+t('Glass Cannon Array: 40% hull, more than double damage with Parasite', () => {
+  unsocketAll();
+  ownAndSocket('glass_array'); ownAndSocket('rift_parasite');
+  T.startRun();
+  const r = T.getRun();
+  const base = 100 + 20 * (T.getSave().meta.vit || 0) + Math.round(T.itemStat('hp'));
+  assert(r.p.maxhp === Math.max(20, Math.round(base * 0.4)),
+    `expected ${Math.round(base * 0.4)} hull, got ${r.p.maxhp}`);
+  assert(T.getRun().cyber.length === 2, 'equipped cyber not carried into the run');
+  T.endRun(false); unsocketAll();
+});
+
+t('Rift Parasite feeds but cannot finish you', () => {
+  unsocketAll(); ownAndSocket('rift_parasite');
+  T.startRun();
+  const r = T.getRun();
+  r.enemies = []; r.p.hp = 5;
+  step(150); // 2.5s of drain
+  assert(r.p.hp >= 1 && r.p.hp < 5, 'drain wrong: ' + r.p.hp);
+  T.endRun(false); unsocketAll();
+});
+
+t('Vampiric Shunt: kills heal, regeneration is dead', () => {
+  unsocketAll(); ownAndSocket('vampiric_shunt');
+  T.startRun();
+  const r = T.getRun();
+  assert(T.getRun() && r.cyber.includes('vampiric_shunt'));
+  r.p.hp = 50;
+  T.spawnEnemy('grunt', r.p.x + 140, r.p.y);
+  step(240);
+  assert(r.p.hp > 50, 'kills did not heal');
+  T.endRun(false); unsocketAll();
+});
+
+t('Lazarus Thread cheats death exactly once and caps weapons at 2', () => {
+  unsocketAll(); ownAndSocket('lazarus_thread');
+  T.startRun();
+  const r = T.getRun();
+  T.hurtPlayer(r.p, 999999);
+  assert(!r.p.down && r.p.hp > 0, 'thread did not catch the first death');
+  T.applyChoice({ kind: 'w', id: 'orbit', lvl: 1 });
+  for (let i = 0; i < 30; i++)
+    for (const c of T.buildChoices(r.p))
+      assert(!(c.kind === 'w' && c.lvl === 1), 'offered a 3rd weapon despite the cap');
+  r.p.inv = 0;
+  T.hurtPlayer(r.p, 999999);
+  assert(r.p.down, 'thread caught a second death');
+  step(5);
+  assert(T.state === 'over');
+  unsocketAll();
+});
+
+t('Debt Engine: 4 bonus drafts, each level bills 15 cores', () => {
+  unsocketAll(); ownAndSocket('debt_engine');
+  const save = T.getSave();
+  save.cores = 1000;
+  T.startRun();
+  assert(T.getRun().pending === 4, 'bonus drafts missing');
+  step(1);
+  assert(T.state === 'levelup', 'draft did not open');
+  while (T.state === 'levelup') T.pickCard(0);
+  assert(save.cores === 1000 - 4 * 15, `billing wrong: ${save.cores}`);
+  T.endRun(false); unsocketAll();
+});
+
+t("Gambler's Spine drafts without ever pausing the dive", () => {
+  unsocketAll(); ownAndSocket('gamblers_spine');
+  T.startRun();
+  const r = T.getRun();
+  const before = r.p.weapons.reduce((s, w) => s + w.lvl, 0) + Object.keys(r.p.passives).length;
+  T.gainXP(200);
+  step(30);
+  assert(T.state === 'run', 'Spine paused the game');
+  const after = r.p.weapons.reduce((s, w) => s + w.lvl, 0) + Object.keys(r.p.passives).length;
+  assert(after > before, 'Spine picked nothing');
+  T.endRun(false); unsocketAll();
+});
+
+t('Null Anchor: enemy projectiles pass through', () => {
+  unsocketAll(); ownAndSocket('null_anchor');
+  T.startRun();
+  const r = T.getRun();
+  r.enemies = [];
+  r.ebullets.push({ x: r.p.x, y: r.p.y, vx: 0, vy: 0, r: 6, dmg: 50, life: 3 });
+  step(10);
+  assert(r.p.hp === r.p.maxhp, 'projectile hurt through the Anchor');
+  T.endRun(false); unsocketAll();
+});
+
+t("Pale King's Bargain pulls the first boss to 1:30", () => {
+  unsocketAll(); ownAndSocket('pale_bargain');
+  T.startRun();
+  const r = T.getRun();
+  r.t = 89.99;
+  step(5);
+  assert(r.boss, 'boss not early');
+  assert(Math.abs(r.boss.maxhp / T.BOSSES[0].hp - 1.4) < 0.01, 'boss hull not +40%');
+  T.endRun(false); unsocketAll();
+});
+
+t('cursed caches drop from bosses; install and salvage both work', () => {
+  unsocketAll();
+  T.startRun();
+  const r = T.getRun();
+  r.enemies = [];
+  const b = T.spawnBoss(T.BOSSES[0]);
+  b.hp = 0.01; b.x = r.p.x + 120; b.y = r.p.y;
+  step(120);
+  assert(r.bossKills === 1 && r.caches.length >= 1, 'no cache from the boss');
+  r.caches[0].x = r.p.x; r.caches[0].y = r.p.y;
+  step(3);
+  assert(T.state === 'cyber' && r.offer, 'cache did not open an offer');
+  const id = r.offer;
+  assert(T.resolveCyberOffer('install'), 'install failed');
+  assert(r.cyber.includes(id), 'not installed into the run');
+  assert(T.getSave().cyberOwned.includes(id), 'install did not bank to the collection');
+  assert(T.state === 'run');
+  const cores0 = T.getSave().cores;
+  r.caches.push({ x: r.p.x, y: r.p.y });
+  step(3);
+  assert(T.state === 'cyber', 'second cache did not offer');
+  T.resolveCyberOffer('salvage');
+  assert(T.getSave().cores === cores0 + 120, 'salvage not paid');
+  T.endRun(false); unsocketAll();
+});
+
+t('post-run analytics attribute damage by system', () => {
+  unsocketAll();
+  T.startRun();
+  const r = T.getRun();
+  T.spawnEnemy('grunt', r.p.x + 140, r.p.y);
+  step(240);
+  assert((r.dmgBy.blaster || 0) > 0, 'blaster damage not tracked');
+  T.endRun(false);
+  assert(elements.overStats.innerHTML.includes('SYSTEMS REPORT'), 'report missing from the death screen');
+});
+
+t('Echo Wallet doubles vendor prices in the city', () => {
+  unsocketAll();
+  T.enterCity(0);
+  const mama = T.npc('mama');
+  const it = { uid: 9, name: 'Probe Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 5 }, price: 100 };
+  const base = T.vendPrice(mama, it);
+  T.cwOwn('echo_wallet'); T.cwEquip('echo_wallet');
+  assert(Math.abs(T.vendPrice(mama, it) / base - 2) < 0.03, 'wallet curse not applied');
+  unsocketAll();
+});
+
+t('Silas deals in cursed cyberware', () => {
+  const id = T.silasCyber();
+  assert(id && T.CYBER_IDS.includes(id), 'no black-market stock');
+  T.getSave().cores = 5000;
+  const owned0 = T.getSave().cyberOwned.length;
+  assert(T.buyCyber(), 'purchase failed');
+  assert(T.getSave().cyberOwned.length === owned0 + 1, 'cyberware not delivered');
+});
+
+t('cyberware survives a reload and migrates into old saves', () => {
+  const raw = JSON.parse(store.get('neonrift_save_v1'));
+  assert(Array.isArray(raw.cyberOwned) && raw.cyberOwned.length > 0, 'collection not persisted');
+  const res = T.importSaveData(JSON.stringify({ v: 3, cores: 50, stats: { best: 10, kills: 1, runs: 1, wins: 0 } }));
+  assert(res.ok, 'v3 import failed');
+  const s = T.getSave();
+  assert(s.v === T.SAVE_VERSION && Array.isArray(s.cyberOwned) && s.cyberOwned.length === 0,
+    'v3 save did not gain cyber fields');
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

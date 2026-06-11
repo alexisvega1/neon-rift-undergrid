@@ -231,6 +231,21 @@ t('composeEnding: burning city, broke ghost', () => {
   assert(all.includes('spent everything'), 'broke line missing');
   assert(all.includes('No faction claims you'), 'ghost line missing');
 });
+t('mergeSave v4: sanitizes cyberware collections', () => {
+  const r = mergeSave(migrateSave({ v: 3,
+    cyberOwned: ['rift_parasite', 'fake_chip', 'rift_parasite', 'glass_array'],
+    cyberEquipped: ['glass_array', 'rift_parasite', 'vampiric_shunt', 'mirror_rig', 7] }));
+  assert(r.v === SAVE_VERSION, 'v3 did not migrate');
+  assert(r.cyberOwned.length === 2 && r.cyberOwned.includes('rift_parasite') && r.cyberOwned.includes('glass_array'),
+    'owned sanitize failed: ' + JSON.stringify(r.cyberOwned));
+  assert(r.cyberEquipped.length === 2 && !r.cyberEquipped.includes('vampiric_shunt'),
+    'equipped must be a subset of owned: ' + JSON.stringify(r.cyberEquipped));
+});
+t('mergeSave v4: equip cap of 3 enforced on load', () => {
+  const ids = ['rift_parasite', 'glass_array', 'vampiric_shunt', 'mirror_rig', 'null_anchor'];
+  const r = mergeSave(migrateSave({ v: 3, cyberOwned: ids, cyberEquipped: ids }));
+  assert(r.cyberOwned.length === 5 && r.cyberEquipped.length === 3, 'cap not enforced');
+});
 t('composeEnding: uneasy peace middle path', () => {
   const e = composeEnding({ power: { kessler: 55, aurora: 50, forge: 45 },
     control: { market: 'kessler', stacks: 'aurora', downtown: null, forgeworks: 'forge', undergrid: null },

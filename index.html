@@ -187,6 +187,18 @@
     border-radius:6px;padding:12px 16px;font-size:13px;}
   .qbar{height:6px;background:rgba(20,28,54,.9);border-radius:3px;overflow:hidden;margin-top:7px;}
   .qfill{height:100%;background:linear-gradient(90deg,var(--purple),var(--cyan));}
+
+  /* ---- cursed cyberware ---- */
+  .cursed{border-color:#ff2bd6 !important;animation:cursepulse 1.6s ease-in-out infinite;}
+  @keyframes cursepulse{
+    0%,100%{box-shadow:0 0 8px rgba(255,43,214,.22);}
+    50%{box-shadow:0 0 24px rgba(255,43,214,.55);}
+  }
+  .cursedtext{color:#ff2bd6;text-shadow:0 0 10px rgba(255,43,214,.5);}
+  #cyberRow{position:fixed;top:54px;left:50%;transform:translateX(-50%);
+    font-size:15px;letter-spacing:.4em;color:#ff2bd6;
+    text-shadow:0 0 10px rgba(255,43,214,.7);}
+  #cyberoffer h2{color:#ff2bd6;text-shadow:0 0 18px rgba(255,43,214,.6);}
 </style>
 </head>
 <body>
@@ -202,6 +214,7 @@
     <div id="timer">0:00</div>
     <div id="killwrap">✕ <span id="kills">0</span></div>
   </div>
+  <div id="cyberRow"></div>
   <div id="bosswrap"><span id="bossname"></span><div id="bossbarbg"><div id="bossbar"></div></div></div>
 </div>
 
@@ -240,7 +253,21 @@
   <h2>PAUSED</h2>
   <div id="pauseInfo" class="statline"></div>
   <button id="btnResume">Resume</button>
+  <button id="btnPauseBuild">Build [B]</button>
   <button id="btnQuit">Abandon run</button>
+</div>
+
+<div id="cyberoffer" class="screen dimbg">
+  <h2 class="cursedtext">CURSED CACHE</h2>
+  <p class="dim">rift-grade cyberware — it wants in</p>
+  <div id="cyberCard"></div>
+  <div id="cyberOpts" style="display:flex;flex-direction:column;gap:6px;width:300px"></div>
+</div>
+
+<div id="buildpanel" class="screen dimbg">
+  <h2>BUILD</h2>
+  <div id="buildContent" style="display:flex;flex-direction:column;gap:10px;max-height:64vh;overflow-y:auto;width:min(680px,92vw)"></div>
+  <button id="btnBuildClose">Close [B]</button>
 </div>
 
 <div id="over" class="screen dimbg">
@@ -270,6 +297,7 @@
   <h2>INVENTORY</h2>
   <p class="dim"><span class="cores">⬡ <span id="invCores">0</span></span> · equipped gear applies to every dive</p>
   <div class="eqrow" id="eqRow"></div>
+  <div id="cyberInv" style="width:min(840px,92vw);max-height:24vh;overflow-y:auto"></div>
   <div id="invGrid"></div>
   <button id="btnInvClose">Close [I]</button>
 </div>
@@ -351,7 +379,7 @@ function sanitizeItem(raw){
    save step-by-step to the current version; mergeSave() then sanitizes
    field-by-field, filling anything missing with defaults. New features add
    fields and a migration step — they never remove or rename old fields. */
-const SAVE_VERSION=3;
+const SAVE_VERSION=4;
 const MIGRATIONS={
   /* v1 (arena era) -> v2 (city era): cores/meta/stats/settings carry over;
      the RPG fields (inventory, rep, quests, world…) are new and filled with
@@ -359,7 +387,14 @@ const MIGRATIONS={
   1:s=>{s.v=2;return s;},
   /* v2 (city era) -> v3 (save-stability era): no structural change. */
   2:s=>{s.v=3;return s;},
+  /* v3 -> v4 (cursed cyberware): adds cyberOwned/cyberEquipped collections;
+     defaults are filled by sanitization. */
+  3:s=>{s.v=4;return s;},
 };
+const CYBER_IDS=['rift_parasite','glass_array','quantum_echo','ghost_protocol','blackout_core',
+  'berserker_loop','vampiric_shunt','overclock','tractor_worm','chrono_stutter',
+  'splinter_rounds','pale_bargain','debt_engine','echo_wallet','adrenal_cascade',
+  'static_bloom','lazarus_thread','gamblers_spine','null_anchor','mirror_rig'];
 function migrateSave(raw){
   if(!raw||typeof raw!=='object')return raw;
   let v=(typeof raw.v==='number'&&isFinite(raw.v))?Math.floor(raw.v):1;
@@ -379,6 +414,7 @@ function defaultSave(){return {v:SAVE_VERSION,cores:0,meta:{},stats:{best:0,kill
   citySeed:0,uidc:1,rep:{kessler:0,aurora:0,forge:0},
   inventory:[],equip:{augment:null,shell:null,chip:null},
   quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}},
+  cyberOwned:[],cyberEquipped:[],
   world:defaultWorld()};}
 function mergeSave(raw){
   const s=defaultSave();
@@ -410,6 +446,10 @@ function mergeSave(raw){
     const c=sanitizeItem(raw.equip[k]);
     if(c&&c.slot===k)s.equip[k]=c;
   }
+  if(Array.isArray(raw.cyberOwned))for(const id of raw.cyberOwned.slice(0,40))
+    if(CYBER_IDS.indexOf(id)>=0&&s.cyberOwned.indexOf(id)<0)s.cyberOwned.push(id);
+  if(Array.isArray(raw.cyberEquipped))for(const id of raw.cyberEquipped.slice(0,10))
+    if(s.cyberEquipped.length<3&&s.cyberOwned.indexOf(id)>=0&&s.cyberEquipped.indexOf(id)<0)s.cyberEquipped.push(id);
   s.world=sanitizeWorld(raw.world);
   if(raw.quests&&typeof raw.quests==='object'){
     if(raw.quests.active&&typeof raw.quests.active==='object')for(const k in raw.quests.active){
@@ -650,6 +690,20 @@ window.addEventListener('keydown',e=>{
     if(k>='1'&&k<='3')pickCard(+k-1);
     if(k==='r')doReroll();
   }
+  if(state==='cyber'&&run){
+    if(run.cyber.length<3){
+      if(k==='1')resolveCyberOffer('install');
+      if(k==='2')resolveCyberOffer('salvage');
+    } else {
+      if(k>='1'&&k<='3')resolveCyberOffer(String(+k-1));
+      if(k==='4')resolveCyberOffer('salvage');
+    }
+  }
+  if(k==='b'){
+    if(state==='run'||state==='pause')openBuild();
+    else if(state==='build')closeBuild();
+  }
+  if(k==='escape'&&state==='build')closeBuild();
   if(state==='city'){
     if(cityPanel==='dialog'&&k>='1'&&k<='4')dlgChoose(+k-1);
     else if(k==='e')interact();
@@ -1023,6 +1077,90 @@ function sellItem(i){
   persist();return true;
 }
 
+/* ---------- cursed cyberware ---------- */
+const CYBERWARE={
+  rift_parasite:{name:'Rift Parasite',icon:'☣',power:'+120% weapon damage',
+    curse:'It feeds — lose 1.5% max hull every second (stops at 1)'},
+  glass_array:{name:'Glass Cannon Array',icon:'◬',power:'+80% damage · +20% fire rate',
+    curse:'Hull capacity reduced to 40%'},
+  quantum_echo:{name:'Quantum Echo',icon:'∿',power:'30% chance any cooldown collapses to nothing',
+    curse:'+40% contact damage taken'},
+  ghost_protocol:{name:'Ghost Protocol',icon:'◌',power:'Enemies cannot track you while you are moving',
+    curse:'-40% pickup radius'},
+  blackout_core:{name:'Blackout Core',icon:'◐',power:'+60% cores · +60% XP',
+    curse:'You see only what your running lights reach'},
+  berserker_loop:{name:'Berserker Loop',icon:'⌁',power:'+2% damage per kill for 4s, stacks to +100%',
+    curse:'Taking a hit resets the loop · +30% enemy spawns'},
+  vampiric_shunt:{name:'Vampiric Shunt',icon:'✚',power:'Heal 1 hull per kill',
+    curse:'Regeneration offline · hearts are inert'},
+  overclock:{name:'Overclock Governor',icon:'❖',power:'+45% fire rate',
+    curse:'Every 10 seconds, all weapons jam for 1.6s'},
+  tractor_worm:{name:'Tractor Worm',icon:'◎',power:'+200% pickup radius',
+    curse:'Enemies move 15% faster'},
+  chrono_stutter:{name:'Chrono Stutter',icon:'⧖',power:'Taking a hit slows all enemies 50% for 2s',
+    curse:'-15% move speed'},
+  splinter_rounds:{name:'Splinter Rounds',icon:'✸',power:'Kills detonate for 35% of the killing blow',
+    curse:'The blasts catch you too'},
+  pale_bargain:{name:"Pale King's Bargain",icon:'♚',power:'Bosses arrive 60s early · double boss salvage',
+    curse:'Bosses +40% hull'},
+  debt_engine:{name:'Debt Engine',icon:'▤',power:'Dives begin with 4 bonus system drafts',
+    curse:'Every level-up bills 15 ⬡ from your account — default, and it bills your hull instead'},
+  echo_wallet:{name:'Echo Wallet',icon:'◆',power:'Dives pay double cores',
+    curse:'All vendor prices doubled'},
+  adrenal_cascade:{name:'Adrenal Cascade',icon:'♥',power:'Below 30% hull: +60% damage · +25% speed',
+    curse:'All healing halved'},
+  static_bloom:{name:'Static Bloom',icon:'❋',power:'Taking damage releases a retaliatory nova',
+    curse:'Your recovery window after a hit is halved'},
+  lazarus_thread:{name:'Lazarus Thread',icon:'∞',power:'Cheat death once per dive (revive at 50% hull)',
+    curse:'Maximum 2 weapon systems'},
+  gamblers_spine:{name:"Gambler's Spine",icon:'⚄',power:'+35% XP',
+    curse:'The Spine picks your level-ups. No choices. No rerolls'},
+  null_anchor:{name:'Null Anchor',icon:'⊘',power:'Enemy projectiles pass through you',
+    curse:'+50% contact damage taken'},
+  mirror_rig:{name:'Mirror Rig',icon:'⧉',power:'A phase-echo trails you, refiring your blaster at 60% power',
+    curse:'-20% move speed'},
+};
+function cwHas(id){
+  return run?run.cyber.indexOf(id)>=0:SAVE.cyberEquipped.indexOf(id)>=0;
+}
+function cwEquip(id){
+  if(CYBER_IDS.indexOf(id)<0||SAVE.cyberOwned.indexOf(id)<0)return false;
+  if(SAVE.cyberEquipped.indexOf(id)>=0)return false;
+  if(SAVE.cyberEquipped.length>=3)return false;
+  SAVE.cyberEquipped.push(id);persist();return true;
+}
+function cwUnequip(id){
+  const i=SAVE.cyberEquipped.indexOf(id);
+  if(i<0)return false;
+  SAVE.cyberEquipped.splice(i,1);persist();return true;
+}
+function cwOwn(id){
+  if(CYBER_IDS.indexOf(id)<0)return false;
+  if(SAVE.cyberOwned.indexOf(id)<0)SAVE.cyberOwned.push(id);
+  persist();return true;
+}
+function cwContactMul(){
+  let m=1;
+  if(cwHas('quantum_echo'))m*=1.4;
+  if(cwHas('null_anchor'))m*=1.5;
+  return m;
+}
+function cwHeal(pl,amt){
+  if(cwHas('adrenal_cascade'))amt*=0.5;
+  pl.hp=Math.min(pl.maxhp,pl.hp+amt);
+  return amt;
+}
+function trackDmg(src,amt){
+  if(!run)return;
+  src=src||'other';
+  run.dmgBy[src]=(run.dmgBy[src]||0)+amt;
+}
+function srcName(src){
+  if(WEAPONS[src])return WEAPONS[src].icon+' '+WEAPONS[src].name;
+  if(CYBERWARE[src])return CYBERWARE[src].icon+' '+CYBERWARE[src].name;
+  return src;
+}
+
 /* ---------- toasts ---------- */
 function notify(msg){
   try{
@@ -1318,11 +1456,16 @@ function newPlayer(i,maxhp,party){
 }
 function newRun(){
   const party=clamp(SAVE.settings.party||1,1,4);
-  const maxhp=100+20*(SAVE.meta.vit||0)+Math.round(itemStat('hp'));
+  const cyber=SAVE.cyberEquipped.slice(0,3);
+  let maxhp=100+20*(SAVE.meta.vit||0)+Math.round(itemStat('hp'));
+  if(cyber.indexOf('glass_array')>=0)maxhp=Math.max(20,Math.round(maxhp*0.4));
   const players=[];
   for(let i=0;i<party;i++)players.push(newPlayer(i,maxhp,party));
   return {
-    t:0,kills:0,bossKills:0,xp:0,lvl:1,xpNext:xpForLevel(1),pending:0,
+    t:0,kills:0,bossKills:0,xp:0,lvl:1,xpNext:xpForLevel(1),
+    pending:cyber.indexOf('debt_engine')>=0?4:0,
+    cyber,caches:[],dmgBy:{},rage:0,rageT:0,jamClock:0,slowT:0,
+    lazUsed:false,ghostTrail:[],ghostCd:0,
     district:null,salvage:[],
     rerolls:SAVE.meta.reroll||0,choices:[],
     party,players,draftIdx:-1,draftPl:null,
@@ -1336,11 +1479,42 @@ function newRun(){
   };
 }
 function partyMul(k){return 1+k*(((run&&run.party)||1)-1);}
-function dmgMult(pl){pl=pl||run.p;return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(pl.passives.power||0))*(1+itemStat('dmg')/100);}
-function cdMult(pl){pl=pl||run.p;return 1/((1+0.1*(pl.passives.haste||0))*(1+itemStat('cdr')/100));}
-function moveSpeed(pl){pl=pl||run.p;return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(pl.passives.boots||0)+itemStat('spd')/100);}
-function pickupR(pl){pl=pl||run.p;return 72*(1+0.3*(SAVE.meta.mag||0)+0.35*(pl.passives.magnet||0)+itemStat('mag')/100);}
-function regenRate(pl){pl=pl||run.p;return 0.6*(SAVE.meta.regen||0)+1*(pl.passives.regen||0)+itemStat('regen');}
+function cwDmgMult(pl){
+  let m=1;
+  if(cwHas('rift_parasite'))m*=2.2;
+  if(cwHas('glass_array'))m*=1.8;
+  if(run&&cwHas('berserker_loop'))m*=1+Math.min(1,run.rage*0.02);
+  if(cwHas('adrenal_cascade')&&pl.hp/pl.maxhp<0.3)m*=1.6;
+  return m;
+}
+function dmgMult(pl){pl=pl||run.p;return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(pl.passives.power||0))*(1+itemStat('dmg')/100)*cwDmgMult(pl);}
+function cdMult(pl){
+  pl=pl||run.p;
+  let cw=1;
+  if(cwHas('overclock'))cw*=1.45;
+  if(cwHas('glass_array'))cw*=1.2;
+  return 1/((1+0.1*(pl.passives.haste||0))*(1+itemStat('cdr')/100)*cw);
+}
+function moveSpeed(pl){
+  pl=pl||run.p;
+  let cw=1;
+  if(cwHas('chrono_stutter'))cw*=0.85;
+  if(cwHas('mirror_rig'))cw*=0.8;
+  if(cwHas('adrenal_cascade')&&pl.hp/pl.maxhp<0.3)cw*=1.25;
+  return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(pl.passives.boots||0)+itemStat('spd')/100)*cw;
+}
+function pickupR(pl){
+  pl=pl||run.p;
+  let cw=1;
+  if(cwHas('ghost_protocol'))cw*=0.6;
+  if(cwHas('tractor_worm'))cw*=3;
+  return 72*(1+0.3*(SAVE.meta.mag||0)+0.35*(pl.passives.magnet||0)+itemStat('mag')/100)*cw;
+}
+function regenRate(pl){
+  if(cwHas('vampiric_shunt'))return 0;
+  pl=pl||run.p;
+  return 0.6*(SAVE.meta.regen||0)+1*(pl.passives.regen||0)+itemStat('regen');
+}
 function armorVal(){return (SAVE.meta.armor||0)+itemStat('armor');}
 function nearestPlayer(x,y){
   let best=null,bd=Infinity;
@@ -1409,21 +1583,39 @@ function burst(x,y,color,n,spd){
     run.parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:rand(0.25,0.65),life:0.65,color,r:rand(1.5,3.5)});
   }
 }
-function damageEnemy(e,dmg,kx,ky){
+function damageEnemy(e,dmg,kx,ky,src){
   if(e.dead)return;
   e.hp-=dmg;e.flash=0.08;
+  trackDmg(src,dmg);
   if(kx||ky){e.x+=kx;e.y+=ky;}
   addText(e.x,e.y-e.r,Math.round(dmg),dmg>=60?'#ffe14d':'#ffffff',dmg>=60?16:12);
-  if(e.hp<=0)killEnemy(e);else SFX.hit();
+  if(e.hp<=0){
+    killEnemy(e);
+    if(src!=='splinter_rounds'&&cwHas('splinter_rounds'))splinterBlast(e.x,e.y,dmg*0.35);
+  } else SFX.hit();
+}
+function splinterBlast(x,y,dmg){
+  burst(x,y,'#ff2bd6',10,210);
+  for(const e2 of run.enemies)
+    if(!e2.dead&&dist2(x,y,e2.x,e2.y)<70*70)damageEnemy(e2,dmg,0,0,'splinter_rounds');
+  for(const pl of run.players)
+    if(!pl.down&&pl.inv<=0&&dist2(x,y,pl.x,pl.y)<70*70)hurtPlayer(pl,4);
 }
 function killEnemy(e){
   e.dead=true;run.kills++;
+  if(cwHas('berserker_loop')){run.rage=Math.min(50,run.rage+1);run.rageT=4;}
+  if(cwHas('vampiric_shunt'))for(const pl of run.players)if(!pl.down)cwHeal(pl,1);
   questEvent('kill',e.type);
   if(e.elite)questEvent('elite');
   const dropMul=(run.district&&run.district.mod.drop)||1;
-  if(e.boss)run.salvage.push(genItem(run.bossKills>=1?'epic':'rare'));
+  if(e.boss){
+    run.salvage.push(genItem(run.bossKills>=1?'epic':'rare'));
+    if(cwHas('pale_bargain'))run.salvage.push(genItem('epic'));
+    run.caches.push({x:e.x+46,y:e.y});
+  }
   else if(e.elite&&Math.random()<0.09*dropMul)
     run.salvage.push(genItem(Math.random()<0.25?'rare':'common'));
+  if(e.elite&&Math.random()<0.02)run.caches.push({x:e.x,y:e.y});
   burst(e.x,e.y,e.color,e.boss?60:(e.elite?22:10),e.boss?420:200);
   run.shake=Math.min(14,run.shake+(e.boss?12:(e.elite?3:0.6)));
   const gems=e.boss?15:(e.elite?4:1);
@@ -1468,7 +1660,7 @@ function spawnEnemy(type,fx,fy){
 }
 function spawnBoss(def){
   const c=camCenter(),a=rand(0,Math.PI*2),r=Math.hypot(W,H)/2+120;
-  const bhp=def.hp*partyMul(0.5);
+  const bhp=def.hp*partyMul(0.5)*(cwHas('pale_bargain')?1.4:1);
   const e={
     type:'boss',boss:true,name:def.name,acts:def.acts,actI:0,actT:2,
     x:c.x+Math.cos(a)*r,y:c.y+Math.sin(a)*r,vx:0,vy:0,
@@ -1497,7 +1689,7 @@ function fireWeaponsFor(p,dt){
       for(let i=0;i<n;i++){
         const a=base+(i-(n-1)/2)*0.13;
         run.bullets.push({x:p.x,y:p.y,vx:Math.cos(a)*580,vy:Math.sin(a)*580,
-          dmg:(8+3.5*lvl)*M,r:4,life:1.15,pierce:lvl>=5?1:0,color:WEAPONS.blaster.color});
+          dmg:(8+3.5*lvl)*M,r:4,life:1.15,pierce:lvl>=5?1:0,color:WEAPONS.blaster.color,src:'blaster'});
       }
       w.cd=0.52*Math.pow(0.87,lvl-1)*cdMult(p);
       SFX.shoot();
@@ -1508,7 +1700,7 @@ function fireWeaponsFor(p,dt){
       const hit=new Set(),pts=[{x:p.x,y:p.y}];
       let dmg=(14+7*lvl)*M;
       for(let i=0;i<2+lvl&&cur;i++){
-        damageEnemy(cur,dmg);hit.add(cur);pts.push({x:cur.x,y:cur.y});
+        damageEnemy(cur,dmg,0,0,'bolt');hit.add(cur);pts.push({x:cur.x,y:cur.y});
         dmg*=0.82;
         cur=nearestEnemy(cur.x,cur.y,250,hit);
       }
@@ -1517,7 +1709,7 @@ function fireWeaponsFor(p,dt){
     }
     else if(w.id==='nova'){
       run.rings.push({x:p.x,y:p.y,r:10,maxR:135+38*lvl,spd:430,
-        dmg:(16+8*lvl)*M,hit:new Set(),color:WEAPONS.nova.color});
+        dmg:(16+8*lvl)*M,hit:new Set(),color:WEAPONS.nova.color,src:'nova'});
       w.cd=(4.4-0.3*lvl)*cdMult(p);
       run.shake=Math.min(10,run.shake+2);
       SFX.nova();
@@ -1529,7 +1721,7 @@ function fireWeaponsFor(p,dt){
       const x2=p.x+Math.cos(a)*950,y2=p.y+Math.sin(a)*950;
       const width=16+2*lvl,dmg=(34+16*lvl)*M;
       for(const e of run.enemies)
-        if(!e.dead&&segDist(e.x,e.y,p.x,p.y,x2,y2)<width+e.r)damageEnemy(e,dmg);
+        if(!e.dead&&segDist(e.x,e.y,p.x,p.y,x2,y2)<width+e.r)damageEnemy(e,dmg,0,0,'rail');
       run.fx.push({type:'beam',x1:p.x,y1:p.y,x2,y2,t:0.18,color:WEAPONS.rail.color,w:width});
       run.shake=Math.min(10,run.shake+3);
       w.cd=(3.1-0.2*lvl)*cdMult(p);
@@ -1540,10 +1732,11 @@ function fireWeaponsFor(p,dt){
         const a=rand(0,Math.PI*2);
         run.bullets.push({x:p.x,y:p.y,vx:Math.cos(a)*240,vy:Math.sin(a)*240,
           dmg:(18+8*lvl)*M,r:5,life:3.2,pierce:0,seeker:true,aoe:62,
-          color:WEAPONS.seeker.color,target:null});
+          color:WEAPONS.seeker.color,target:null,src:'seeker'});
       }
       w.cd=(1.9-0.13*lvl)*cdMult(p);
     }
+    if(w.cd>0&&cwHas('quantum_echo')&&Math.random()<0.3)w.cd*=0.12;
   }
 }
 function updateOrbit(p,w,dt){
@@ -1559,7 +1752,7 @@ function updateOrbit(p,w,dt){
       if(e.dead||e.orbT>0)continue;
       if(dist2(bx,by,e.x,e.y)<(12+e.r)*(12+e.r)){
         const kn=Math.atan2(e.y-p.y,e.x-p.x);
-        damageEnemy(e,dmg,Math.cos(kn)*10,Math.sin(kn)*10);
+        damageEnemy(e,dmg,Math.cos(kn)*10,Math.sin(kn)*10,'orbit');
         e.orbT=0.38;
       }
     }
@@ -1610,7 +1803,8 @@ function update(dt){
       pl.y=clamp(pl.y,cb.y-(H/2-50),cb.y+(H/2-50));
     }
   }
-  for(const pl of run.players)if(!pl.down)fireWeaponsFor(pl,dt);
+  cyberTick(dt);
+  if(!weaponsJammed())for(const pl of run.players)if(!pl.down)fireWeaponsFor(pl,dt);
 
   /* player bullets */
   for(const b of run.bullets){
@@ -1636,10 +1830,10 @@ function update(dt){
           burst(b.x,b.y,b.color,14,240);
           run.shake=Math.min(8,run.shake+1);
           for(const e2 of run.enemies)
-            if(!e2.dead&&dist2(b.x,b.y,e2.x,e2.y)<b.aoe*b.aoe)damageEnemy(e2,b.dmg);
+            if(!e2.dead&&dist2(b.x,b.y,e2.x,e2.y)<b.aoe*b.aoe)damageEnemy(e2,b.dmg,0,0,b.src);
           b.dead=true;
         } else {
-          damageEnemy(e,b.dmg);
+          damageEnemy(e,b.dmg,0,0,b.src);
           if(b.pierce>0)b.pierce--;else b.dead=true;
         }
         if(b.dead)break;
@@ -1657,7 +1851,7 @@ function update(dt){
       if(Math.abs(d-ring.r)<e.r+20){
         ring.hit.add(e);
         const a=Math.atan2(e.y-ring.y,e.x-ring.x);
-        damageEnemy(e,ring.dmg,Math.cos(a)*46,Math.sin(a)*46);
+        damageEnemy(e,ring.dmg,Math.cos(a)*46,Math.sin(a)*46,ring.src||'nova');
       }
     }
   }
@@ -1665,21 +1859,31 @@ function update(dt){
 
   /* enemies */
   const cc=camCenter();
+  const edt=run.slowT>0?dt*0.5:dt;          // Chrono Stutter dilation
+  const sf=cwHas('tractor_worm')?1.15:1;     // Tractor Worm haste curse
+  const ghostOn=cwHas('ghost_protocol');
   for(const e of run.enemies){
     if(e.dead)continue;
     e.flash=Math.max(0,e.flash-dt);
     e.orbT=Math.max(0,e.orbT-dt);
     e.rot+=dt*(e.boss?0.7:1.6);
     const tgt=nearestPlayer(e.x,e.y)||run.p;
-    const dx=tgt.x-e.x,dy=tgt.y-e.y,d=Math.hypot(dx,dy)||1;
+    let dx=tgt.x-e.x,dy=tgt.y-e.y;
+    const rd=Math.hypot(dx,dy)||1;
+    if(ghostOn&&!e.boss&&Math.hypot(tgt.vx,tgt.vy)>60){
+      /* can't track a moving target — hold the last known heading */
+      if(e.gdx===undefined){e.gdx=dx;e.gdy=dy;}
+      dx=e.gdx;dy=e.gdy;
+    } else {e.gdx=dx;e.gdy=dy;}
+    const d=Math.hypot(dx,dy)||1;
 
     if(e.boss){
-      e.actT-=dt;
+      e.actT-=edt;
       if(e.chargeT>0){
-        e.chargeT-=dt;
-        e.x+=e.vx*dt;e.y+=e.vy*dt;
+        e.chargeT-=edt;
+        e.x+=e.vx*edt;e.y+=e.vy*edt;
       } else {
-        e.x+=dx/d*e.spd*dt;e.y+=dy/d*e.spd*dt;
+        e.x+=dx/d*e.spd*sf*edt;e.y+=dy/d*e.spd*sf*edt;
         if(e.actT<=0){
           const act=e.acts[e.actI%e.acts.length];e.actI++;e.actT=3.4;
           if(act==='charge'){
@@ -1700,24 +1904,24 @@ function update(dt){
     }
     else if(e.type==='shooter'){
       const want=260;
-      const dir=d>want?1:-0.6;
-      e.x+=dx/d*e.spd*dir*dt;e.y+=dy/d*e.spd*dir*dt;
-      e.shotT-=dt;
-      if(e.shotT<=0&&d<560){
+      const dir=rd>want?1:-0.6;
+      e.x+=dx/d*e.spd*sf*dir*edt;e.y+=dy/d*e.spd*sf*dir*edt;
+      e.shotT-=edt;
+      if(e.shotT<=0&&rd<560){
         e.shotT=2.3;
         run.ebullets.push({x:e.x,y:e.y,vx:dx/d*195,vy:dy/d*195,r:5,dmg:e.dmg,life:5,color:e.color});
       }
     }
     else if(e.type==='darter'){
-      e.vx=lerp(e.vx,dx/d*e.spd,2.6*dt);e.vy=lerp(e.vy,dy/d*e.spd,2.6*dt);
-      e.x+=e.vx*dt;e.y+=e.vy*dt;
+      e.vx=lerp(e.vx,dx/d*e.spd*sf,2.6*edt);e.vy=lerp(e.vy,dy/d*e.spd*sf,2.6*edt);
+      e.x+=e.vx*edt;e.y+=e.vy*edt;
     }
     else {
-      e.x+=dx/d*e.spd*dt;e.y+=dy/d*e.spd*dt;
+      e.x+=dx/d*e.spd*sf*edt;e.y+=dy/d*e.spd*sf*edt;
     }
 
     /* teleport far stragglers back to the edge to keep pressure on */
-    if(!e.boss&&d>1700){
+    if(!e.boss&&rd>1700){
       const a=rand(0,Math.PI*2),r=Math.hypot(W,H)/2+90;
       e.x=cc.x+Math.cos(a)*r;e.y=cc.y+Math.sin(a)*r;
     }
@@ -1726,15 +1930,16 @@ function update(dt){
     for(const pl of run.players){
       if(pl.down||pl.inv>0)continue;
       if(dist2(e.x,e.y,pl.x,pl.y)<(e.r+pl.r)*(e.r+pl.r))
-        hurtPlayer(pl,Math.max(1,Math.round(e.dmg-armorVal())));
+        hurtPlayer(pl,Math.max(1,Math.round(e.dmg*cwContactMul()-armorVal())));
     }
   }
   run.enemies=run.enemies.filter(e=>!e.dead);
 
   /* enemy bullets */
   for(const b of run.ebullets){
-    b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
+    b.x+=b.vx*edt;b.y+=b.vy*edt;b.life-=edt;
     if(b.life<=0){b.dead=true;continue;}
+    if(cwHas('null_anchor'))continue;
     for(const pl of run.players){
       if(pl.down||pl.inv>0)continue;
       if(dist2(b.x,b.y,pl.x,pl.y)<(b.r+pl.r)*(b.r+pl.r)){
@@ -1794,7 +1999,8 @@ function update(dt){
     const n=Math.round(Math.min(20,6+Math.floor(run.t/30))*partyMul(0.5));
     for(let i=0;i<n;i++)spawnEnemy(pickType(run.t));
   }
-  if(run.bossIdx<BOSSES.length&&run.t>=BOSSES[run.bossIdx].at&&!run.boss){
+  if(run.bossIdx<BOSSES.length&&!run.boss
+    &&run.t>=BOSSES[run.bossIdx].at-(cwHas('pale_bargain')?60:0)){
     spawnBoss(BOSSES[run.bossIdx]);run.bossIdx++;
   }
 
@@ -1813,13 +2019,70 @@ function pickType(t){
   if(run.district&&run.district.mod.bias&&t>30)pool.push(run.district.mod.bias,run.district.mod.bias);
   return pool[Math.floor(Math.random()*pool.length)];
 }
+function weaponsJammed(){
+  return run&&cwHas('overclock')&&(run.jamClock%11.6)>10;
+}
+function cyberTick(dt){
+  if(cwHas('rift_parasite'))for(const pl of run.players)
+    if(!pl.down)pl.hp=Math.max(1,pl.hp-pl.maxhp*0.015*dt);
+  if(cwHas('overclock')){
+    const was=weaponsJammed();
+    run.jamClock+=dt;
+    if(!was&&weaponsJammed())addText(run.p.x,run.p.y-28,'⚠ JAMMED','#ff2bd6',15);
+  }
+  if(run.rageT>0){run.rageT-=dt;if(run.rageT<=0)run.rage=0;}
+  run.slowT=Math.max(0,run.slowT-dt);
+  if(cwHas('mirror_rig')){
+    const p=run.p;
+    run.ghostTrail.push({x:p.x,y:p.y,aim:p.aim});
+    if(run.ghostTrail.length>80)run.ghostTrail.shift();
+    run.ghostCd-=dt;
+    if(run.ghostCd<=0){
+      const g=run.ghostTrail[0];
+      const t=nearestEnemy(g.x,g.y,560);
+      if(t){
+        const bw=p.weapons.find(w=>w.id==='blaster');
+        const lvl=bw?bw.lvl:1;
+        const a=Math.atan2(t.y-g.y,t.x-g.x);
+        run.bullets.push({x:g.x,y:g.y,vx:Math.cos(a)*580,vy:Math.sin(a)*580,
+          dmg:(8+3.5*lvl)*dmgMult(p)*0.6,r:4,life:1.15,pierce:0,color:'#ff2bd6',src:'mirror_rig'});
+        run.ghostCd=0.52*Math.pow(0.87,lvl-1)*cdMult(p);
+      } else run.ghostCd=0.15;
+    }
+  }
+  for(const c of run.caches){
+    for(const pl of run.players){
+      if(pl.down)continue;
+      if(dist2(c.x,c.y,pl.x,pl.y)<(pl.r+18)*(pl.r+18)){
+        c.dead=true;
+        openCyberOffer();
+        break;
+      }
+    }
+  }
+  run.caches=run.caches.filter(c=>!c.dead);
+}
 function hurtPlayer(pl,dmg){
-  pl.hp-=dmg;pl.inv=0.8;
+  pl.hp-=dmg;
+  pl.inv=cwHas('static_bloom')?0.4:0.8;
+  if(cwHas('berserker_loop')){run.rage=0;run.rageT=0;}
+  if(cwHas('chrono_stutter'))run.slowT=2;
+  if(cwHas('static_bloom'))
+    run.rings.push({x:pl.x,y:pl.y,r:8,maxR:150,spd:430,dmg:30*dmgMult(pl),
+      hit:new Set(),color:'#ff2bd6',src:'static_bloom'});
   run.shake=Math.min(14,run.shake+5);run.flash=0.5;
   addText(pl.x,pl.y-20,'-'+dmg,'#ff3b6b',16);
   burst(pl.x,pl.y,'#ff3b6b',12,220);
   SFX.hurt();
   if(pl.hp<=0){
+    if(cwHas('lazarus_thread')&&!run.lazUsed){
+      run.lazUsed=true;
+      pl.hp=Math.max(1,Math.round(pl.maxhp*0.5));
+      pl.inv=2;
+      addText(pl.x,pl.y-32,'∞ LAZARUS THREAD','#ff2bd6',18);
+      SFX.levelup();
+      return;
+    }
     pl.hp=0;pl.down=true;pl.reviveT=0;pl.vx=0;pl.vy=0;
     burst(pl.x,pl.y,pl.color,30,300);
     if(run.party>1&&!run.players.every(o=>o.down)){
@@ -1829,7 +2092,8 @@ function hurtPlayer(pl,dmg){
   }
 }
 function gainXP(v){
-  run.xp+=v*((run.district&&run.district.mod.xp)||1)*(1+itemStat('xp')/100);
+  run.xp+=v*((run.district&&run.district.mod.xp)||1)*(1+itemStat('xp')/100)
+    *(cwHas('blackout_core')?1.6:1)*(cwHas('gamblers_spine')?1.35:1);
   while(run.xp>=run.xpNext){
     run.xp-=run.xpNext;run.lvl++;run.xpNext=xpForLevel(run.lvl);run.pending++;
     questEvent('level',run.lvl);
@@ -1845,7 +2109,7 @@ function buildChoices(pl){
     if(wd.unlock&&!(SAVE.meta[wd.unlock]>0))continue;
     const owned=pl.weapons.find(w=>w.id===id);
     if(owned){if(owned.lvl<wd.max)opts.push({kind:'w',id,lvl:owned.lvl+1});}
-    else if(pl.weapons.length<4)opts.push({kind:'w',id,lvl:1});
+    else if(pl.weapons.length<(cwHas('lazarus_thread')?2:4))opts.push({kind:'w',id,lvl:1});
   }
   for(const id in PASSIVES){
     const cur=pl.passives[id]||0;
@@ -1882,7 +2146,32 @@ function setupDraft(){
   run.choices=buildChoices(run.draftPl);
   renderCards();
 }
+function choiceLabel(c){
+  if(c.kind==='w')return WEAPONS[c.id].name;
+  if(c.kind==='p')return PASSIVES[c.id].name;
+  return 'Field Repair';
+}
+function billDebt(){
+  if(!cwHas('debt_engine'))return;
+  if(SAVE.cores>=15)SAVE.cores-=15;
+  else for(const pl of run.players)if(!pl.down){hurtPlayer(pl,20);break;}
+}
 function openLevelUp(){
+  billDebt();
+  if(cwHas('gamblers_spine')){
+    /* the Spine chooses — no pause, no cards */
+    run.pending--;
+    for(let tries=0;tries<run.players.length;tries++){
+      run.draftIdx=(run.draftIdx+1)%run.players.length;
+      if(!run.players[run.draftIdx].down)break;
+    }
+    const pl=run.players[run.draftIdx];
+    const cs=buildChoices(pl);
+    const c=cs[Math.floor(Math.random()*cs.length)];
+    applyChoice(c,pl);
+    addText(pl.x,pl.y-30,'⚄ '+choiceLabel(c),'#ff2bd6',13);
+    return;
+  }
   state='levelup';
   run.pending--;
   setupDraft();
@@ -1922,6 +2211,7 @@ function pickCard(i){
   applyChoice(run.choices[i],run.draftPl||run.p);
   SFX.click();
   if(run.pending>0){
+    billDebt();
     run.pending--;setupDraft();
   } else {
     state='run';show(null);
@@ -1948,7 +2238,8 @@ function startRun(district){
 function endRun(won){
   questEvent('survive',run.t);
   if(won)questEvent('win',1);
-  const coreMul=((run.district&&run.district.mod.cores)||1)*(1+itemStat('cores')/100);
+  const coreMul=((run.district&&run.district.mod.cores)||1)*(1+itemStat('cores')/100)
+    *(cwHas('blackout_core')?1.6:1)*(cwHas('echo_wallet')?2:1);
   const earned=Math.round(coresEarned(run.kills,run.t,run.bossKills,SAVE.meta.greed||0,won)*coreMul);
   SAVE.cores+=earned;
   SAVE.stats.runs++;
@@ -1964,11 +2255,29 @@ function endRun(won){
   state='over';
   $('overTitle').textContent=won?'RIFT SEALED':'SIGNAL LOST';
   $('overTitle').style.color=won?'#7dff8a':'#ff3b6b';
+  /* post-run systems report: which systems carried the dive */
+  let report='';
+  const entries=Object.keys(run.dmgBy).map(k=>[k,run.dmgBy[k]]).sort((a,b)=>b[1]-a[1]);
+  const totalDmg=entries.reduce((s,e)=>s+e[1],0);
+  if(totalDmg>0){
+    report='<br><br><span style="letter-spacing:.25em;color:#8fa6d9;font-size:11px">SYSTEMS REPORT</span>';
+    for(const en of entries.slice(0,6)){
+      const pct=Math.max(1,Math.round(en[1]/totalDmg*100));
+      report+='<br><span style="font-size:12.5px">'+srcName(en[0])+' — '+pct+'% · '+Math.round(en[1]).toLocaleString()+' dmg</span>'+
+        '<div class="qbar" style="width:250px;margin:2px auto 0"><div class="qfill" style="width:'+pct+'%"></div></div>';
+    }
+  }
+  const cyberLine=run.cyber.length
+    ?'<br><span class="cursedtext">'+run.cyber.map(id=>CYBERWARE[id].icon+' '+CYBERWARE[id].name).join(' · ')+
+     (run.lazUsed?' · ∞ thread spent':'')+'</span>'
+    :'';
   $('overStats').innerHTML=
     'survived <b>'+fmtTime(run.t)+'</b> · level <b>'+run.lvl+'</b> · <b>'+run.kills+'</b> kills'+
     (run.bossKills?' · <b>'+run.bossKills+'</b> boss'+(run.bossKills>1?'es':'')+' destroyed':'')+
     '<br>best: <b>'+fmtTime(SAVE.stats.best)+'</b>'+
-    (salvageHtml?'<br><br>SALVAGE — '+salvageHtml.slice(0,-3):'');
+    cyberLine+
+    (salvageHtml?'<br><br>SALVAGE — '+salvageHtml.slice(0,-3):'')+
+    report;
   $('overEarn').textContent='+ '+earned+' ⬡ cores';
   show('over');
   won?SFX.win():SFX.die();
@@ -2057,6 +2366,10 @@ function render(){
   for(const h of run.hearts){
     drawGlow(h.x,h.y,16,'#ff5d8a',0.9);
     drawGlow(h.x,h.y,7,'#ffffff',0.9);
+  }
+  for(const c of run.caches){
+    drawGlow(c.x,c.y,22+5*Math.sin(run.t*5),'#ff2bd6',0.95);
+    drawGlow(c.x,c.y,9,'#ffffff',0.85);
   }
   /* particles */
   for(const q of run.parts){
@@ -2175,6 +2488,19 @@ function render(){
       ctx.restore();
     }
   }
+  /* mirror rig phase-echo */
+  if(cwHas('mirror_rig')&&run.ghostTrail.length){
+    const g=run.ghostTrail[0];
+    ctx.globalAlpha=0.45;
+    ctx.save();
+    ctx.translate(g.x,g.y);ctx.rotate(g.aim);
+    ctx.beginPath();
+    ctx.moveTo(15,0);ctx.lineTo(-10,9);ctx.lineTo(-5,0);ctx.lineTo(-10,-9);
+    ctx.closePath();
+    ctx.strokeStyle='#ff2bd6';ctx.lineWidth=2;ctx.stroke();
+    ctx.restore();
+    ctx.globalAlpha=1;
+  }
 
   /* damage numbers */
   ctx.textAlign='center';
@@ -2188,6 +2514,15 @@ function render(){
 
   ctx.restore();
 
+  /* blackout core: the world ends at your running lights */
+  if(cwHas('blackout_core')){
+    const shroud=ctx.createRadialGradient(W/2,H/2,170,W/2,H/2,430);
+    shroud.addColorStop(0,'rgba(2,3,8,0)');
+    shroud.addColorStop(1,'rgba(2,3,8,0.93)');
+    ctx.fillStyle=shroud;
+    ctx.fillRect(0,0,W,H);
+  }
+
   /* hit flash border */
   if(run.flash>0){
     ctx.globalAlpha=run.flash*0.35;
@@ -2198,11 +2533,11 @@ function render(){
 }
 
 /* ---------- UI ---------- */
-const SCREENS=['menu','shop','levelup','pause','over'];
+const SCREENS=['menu','shop','levelup','pause','over','cyberoffer','buildpanel'];
 function show(id){
   for(const s of SCREENS)$(s).classList.remove('on');
   if(id)$(id).classList.add('on');
-  const inRun=run&&(state==='run'||state==='levelup'||state==='pause');
+  const inRun=run&&(state==='run'||state==='levelup'||state==='pause'||state==='cyber'||state==='build');
   $('hud').classList.toggle('on',!!inRun);
   if(id==='menu')refreshMenu();
 }
@@ -2301,6 +2636,8 @@ function updateHUD(){
   $('lvltext').textContent='LV '+run.lvl;
   $('timer').textContent=fmtTime(run.t);
   $('kills').textContent=run.kills;
+  $('cyberRow').textContent=run.cyber.map(id=>CYBERWARE[id].icon).join(' ')
+    +(weaponsJammed()?' ⚠':'');
   let worst=1;
   for(const pl of run.players)if(!pl.down)worst=Math.min(worst,pl.hp/pl.maxhp);
   $('vignette').style.opacity=(state!=='over'&&worst<0.3)?String(0.6+0.4*Math.sin(run.t*6)):0;
@@ -2767,6 +3104,23 @@ function renderInv(){
         :'<div class="dim" style="margin-top:14px">— empty —</div>')+
       '</div>';
   }).join('');
+  let ch='';
+  if(SAVE.cyberOwned.length){
+    ch='<div class="cursedtext" style="font-size:11px;letter-spacing:.25em;margin:4px 0">CURSED CYBERWARE · '
+      +SAVE.cyberEquipped.length+'/3 SOCKETED</div><div class="eqrow">';
+    for(const id of SAVE.cyberOwned){
+      const d=CYBERWARE[id];if(!d)continue;
+      const eq=SAVE.cyberEquipped.indexOf(id)>=0;
+      ch+='<div class="item cursed" style="--ic:#ff2bd6;width:215px">'+
+        '<div class="iname">'+d.icon+' '+d.name+(eq?' · IN':'')+'</div>'+
+        '<div class="imods"><span style="color:#7dff8a">'+d.power+'</span><br><span style="color:#ff5d7d">'+d.curse+'</span></div>'+
+        (eq?'<button class="sbuy" data-cwuneq="'+id+'">Unsocket</button>'
+           :'<button class="sbuy" data-cweq="'+id+'" '+(SAVE.cyberEquipped.length>=3?'disabled':'')+'>Socket</button>')+
+        '</div>';
+    }
+    ch+='</div>';
+  }
+  $('cyberInv').innerHTML=ch;
   $('invGrid').innerHTML=SAVE.inventory.map((it,i)=>
     '<div class="item" style="--ic:'+RARITIES[it.rarity].color+'">'+
     '<div class="iname">'+SLOT_INFO[it.slot].icon+' '+it.name+'</div>'+
@@ -2831,6 +3185,7 @@ function vendPrice(npc,it){
   if(npc.faction&&owner===npc.faction)m*=0.92;          // home turf, friendly rates
   else if(npc.faction&&owner&&owner!==npc.faction)m*=1.15; // paying protection to the new owners
   if(npcStatus(npc.id)==='wounded')m*=1.1;
+  if(cwHas('echo_wallet'))m*=2;
   for(const ev of W_().events){
     if(ev.id==='crash')m*=1.4;
     if(ev.d===dIdx&&ev.id==='blackout')m*=1.3;
@@ -2865,13 +3220,42 @@ function openVendor(npc){
   $('vendor').classList.add('on');
   renderVendor(npc);
 }
+function silasCyber(){
+  const rng=mulberry32(((SAVE.citySeed^999331)+SAVE.stats.runs*104729)>>>0||1);
+  const pool=CYBER_IDS.filter(id=>SAVE.cyberOwned.indexOf(id)<0);
+  if(!pool.length)return null;
+  return pool[Math.floor(rng()*pool.length)];
+}
+function cyberPrice(){return Math.round(400*(cwHas('echo_wallet')?2:1));}
+function buyCyber(){
+  const id=silasCyber();
+  if(!id||SAVE.cores<cyberPrice())return false;
+  SAVE.cores-=cyberPrice();
+  cwOwn(id);
+  notify(CYBERWARE[id].icon+' '+CYBERWARE[id].name+' acquired — socket it in your inventory');
+  if(dlg&&dlg.npc)renderVendor(dlg.npc);
+  refreshCityHUD();
+  SFX.buy();
+  return true;
+}
 function renderVendor(npc){
   $('vendorTitle').textContent=npc.name.toUpperCase();
   $('vendCores').textContent=SAVE.cores;
   const key=npc.id+'_'+SAVE.stats.runs;
   const sold=vendorSold[key]||{};
   const stock=vendorStock(npc);
-  $('vendGrid').innerHTML=stock.map((it,i)=>{
+  let cyberHtml='';
+  if(npc.epic){
+    const cid=silasCyber();
+    if(cid){
+      const d=CYBERWARE[cid];
+      cyberHtml='<div class="item cursed" style="--ic:#ff2bd6;width:215px">'+
+        '<div class="iname">'+d.icon+' '+d.name+'</div>'+
+        '<div class="imods"><span style="color:#7dff8a">'+d.power+'</span><br><span style="color:#ff5d7d">'+d.curse+'</span></div>'+
+        '<button class="sbuy" data-cwbuy="1" '+(SAVE.cores<cyberPrice()?'disabled':'')+'>⬡ '+cyberPrice()+'</button></div>';
+    }
+  }
+  $('vendGrid').innerHTML=cyberHtml+stock.map((it,i)=>{
     const price=vendPrice(npc,it);
     return '<div class="item" style="--ic:'+RARITIES[it.rarity].color+';width:200px">'+
       '<div class="iname">'+SLOT_INFO[it.slot].icon+' '+it.name+'</div>'+
@@ -2953,11 +3337,112 @@ $('inv').addEventListener('click',e=>{
   if(t.dataset.eq!=null){equipItem(+t.dataset.eq);renderInv();SFX.click();}
   else if(t.dataset.sell!=null){sellItem(+t.dataset.sell);renderInv();refreshCityHUD();SFX.buy();}
   else if(t.dataset.uneq!=null){unequipItem(t.dataset.uneq);renderInv();SFX.click();}
+  else if(t.dataset.cweq!=null){cwEquip(t.dataset.cweq);renderInv();SFX.buy();}
+  else if(t.dataset.cwuneq!=null){cwUnequip(t.dataset.cwuneq);renderInv();SFX.click();}
 });
 $('vendGrid').addEventListener('click',e=>{
   const t=e.target;
   if(t&&t.dataset&&t.dataset.vbuy!=null)buyVendor(+t.dataset.vbuy);
+  else if(t&&t.dataset&&t.dataset.cwbuy!=null)buyCyber();
 });
+
+/* ---------- cursed cache offers ---------- */
+function pickCacheItem(){
+  let pool=CYBER_IDS.filter(id=>run.cyber.indexOf(id)<0&&SAVE.cyberOwned.indexOf(id)<0);
+  if(!pool.length)pool=CYBER_IDS.filter(id=>run.cyber.indexOf(id)<0);
+  if(!pool.length)return null;
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+function openCyberOffer(){
+  const id=pickCacheItem();
+  if(!id){SAVE.cores+=150;notify('Cache stripped for parts: +150 ⬡');return;}
+  run.offer=id;
+  state='cyber';
+  const d=CYBERWARE[id];
+  $('cyberCard').innerHTML='<div class="card cursed" style="--cardc:#ff2bd6;cursor:default;width:280px">'+
+    '<div class="cicon">'+d.icon+'</div>'+
+    '<div class="cname">'+d.name+'</div>'+
+    '<div class="clvl cursedtext">CURSED CYBERWARE</div>'+
+    '<div class="cdesc"><span style="color:#7dff8a">'+d.power+'</span><br><span style="color:#ff5d7d">'+d.curse+'</span></div></div>';
+  let opts='';
+  if(run.cyber.length<3){
+    opts+='<button class="dopt" data-cy="install">[1] Install it</button>';
+    opts+='<button class="dopt" data-cy="salvage">[2] Salvage — +120 ⬡</button>';
+  } else {
+    run.cyber.forEach((cid,i)=>{
+      opts+='<button class="dopt" data-cy="'+i+'">['+(i+1)+'] Replace '+CYBERWARE[cid].icon+' '+CYBERWARE[cid].name+'</button>';
+    });
+    opts+='<button class="dopt" data-cy="salvage">[4] Salvage — +120 ⬡</button>';
+  }
+  $('cyberOpts').innerHTML=opts;
+  show('cyberoffer');
+  SFX.boss();
+}
+function afterInstall(id){
+  cwOwn(id);
+  if(id==='glass_array')for(const pl of run.players){
+    pl.maxhp=Math.max(20,Math.round(pl.maxhp*0.4));
+    pl.hp=Math.min(pl.hp,pl.maxhp);
+  }
+  if(id==='debt_engine')run.pending+=4;
+  notify(CYBERWARE[id].icon+' '+CYBERWARE[id].name+' installed — it\'s in you now');
+  SFX.buy();
+}
+function resolveCyberOffer(action){
+  if(state!=='cyber'||!run||!run.offer)return false;
+  const id=run.offer;
+  if(action==='salvage'){SAVE.cores+=120;notify('Salvaged: +120 ⬡');}
+  else if(action==='install'&&run.cyber.length<3){run.cyber.push(id);afterInstall(id);}
+  else {
+    const i=+action;
+    if(!(i>=0&&i<run.cyber.length))return false;
+    run.cyber[i]=id;afterInstall(id);
+  }
+  run.offer=null;
+  state='run';show(null);
+  return true;
+}
+$('cyberOpts').addEventListener('click',e=>{
+  const t=e.target;
+  if(t&&t.dataset&&t.dataset.cy!=null)resolveCyberOffer(t.dataset.cy);
+});
+
+/* ---------- build summary screen ---------- */
+function renderBuild(){
+  let html='';
+  for(const pl of run.players){
+    html+='<div class="qentry">';
+    if(run.party>1)html+='<b style="color:'+pl.color+'">P'+(pl.i+1)+(pl.down?' · DOWN':'')+'</b><br>';
+    html+='<span class="dim">DMG ×'+dmgMult(pl).toFixed(2)+' · RATE ×'+(1/cdMult(pl)).toFixed(2)+
+      ' · SPD '+Math.round(moveSpeed(pl))+' · PICKUP '+Math.round(pickupR(pl))+
+      ' · ARMOR '+armorVal()+' · REGEN '+regenRate(pl).toFixed(1)+'/s · HULL '+Math.ceil(pl.hp)+'/'+pl.maxhp+'</span><br>';
+    html+=pl.weapons.map(w=>WEAPONS[w.id].icon+' '+WEAPONS[w.id].name+' <b>LV'+w.lvl+'</b>').join(' · ');
+    const pas=Object.keys(pl.passives);
+    if(pas.length)html+='<br>'+pas.map(idp=>PASSIVES[idp].icon+' '+PASSIVES[idp].name+' <b>LV'+pl.passives[idp]+'</b>').join(' · ');
+    html+='</div>';
+  }
+  const gear=SLOT_NAMES.map(s=>SAVE.equip[s]).filter(Boolean);
+  html+='<div class="qentry"><span class="dim" style="letter-spacing:.25em">RIG GEAR</span><br>'+
+    (gear.map(it=>'<span style="color:'+RARITIES[it.rarity].color+'">'+SLOT_INFO[it.slot].icon+' '+it.name+'</span>').join(' · ')||'<span class="dim">none</span>')+'</div>';
+  html+='<div class="qentry cursed"><span class="cursedtext" style="letter-spacing:.25em">CURSED CYBERWARE · '+run.cyber.length+'/3</span><br>'+
+    (run.cyber.length
+      ?run.cyber.map(id=>'<b class="cursedtext">'+CYBERWARE[id].icon+' '+CYBERWARE[id].name+'</b><br><span style="color:#7dff8a;font-size:12px">'+CYBERWARE[id].power+'</span> · <span style="color:#ff5d7d;font-size:12px">'+CYBERWARE[id].curse+'</span>').join('<br>')
+      :'<span class="dim">none installed — bosses drop cursed caches</span>')+'</div>';
+  $('buildContent').innerHTML=html;
+}
+function openBuild(){
+  if(state!=='run'&&state!=='pause')return;
+  state='build';
+  renderBuild();
+  show('buildpanel');
+  SFX.click();
+}
+function closeBuild(){
+  if(state!=='build')return;
+  state='run';show(null);
+}
+$('btnBuildClose').addEventListener('click',closeBuild);
+$('btnPauseBuild').addEventListener('click',openBuild);
 
 /* ---------- main loop ---------- */
 let last=0;
@@ -2997,6 +3482,14 @@ if(HASH==='#city'||HASH==='#citydlg'){
   },200);
 }
 if(HASH==='#data'){SAVE.settings.sound=false;openDataPanel();}
+if(HASH==='#cyber'){SAVE.settings.sound=false;startRun();openCyberOffer();}
+if(HASH==='#build'){
+  SAVE.settings.sound=false;
+  for(const id of ['rift_parasite','lazarus_thread','blackout_core']){SAVE.cyberOwned.push(id);SAVE.cyberEquipped.push(id);}
+  startRun();
+  gainXP(120);
+  openBuild();
+}
 const DEMO=HASH==='#demo'||HASH==='#demo2';
 if(DEMO){
   SAVE.settings.sound=false;
@@ -3054,6 +3547,10 @@ window.__TEST={
   /* save stability */
   SAVE_VERSION,MIGRATIONS,migrateSave,exportSaveData,importSaveData,
   rollbackSave,writeBackup,reloadWorldState,refreshDataInfo,BACKUP_KEY,
+  /* cursed cyberware */
+  CYBERWARE,CYBER_IDS,cwHas,cwEquip,cwUnequip,cwOwn,cwHeal,cwContactMul,
+  openCyberOffer,resolveCyberOffer,openBuild,closeBuild,renderBuild,
+  silasCyber,buyCyber,cyberPrice,weaponsJammed,damageEnemy,
 };
 </script>
 </body>
