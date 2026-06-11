@@ -2206,5 +2206,39 @@ t('on-foot disembark, katana, garage bay, and embark cycle without save writes i
   assert(T.getCityPresent() === 'vehicle', 'embarked from garage');
 });
 
+t('vehicle manifest validates committed assets/vehicles/manifest.json', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'vehicles', 'manifest.json'), 'utf8'));
+  const val = T.validateVehicleManifest(manifest);
+  assert(val.ok, val.err || 'manifest invalid');
+  T.applyVehicleManifest(manifest);
+  assert(T.chassisVehicleManifestId('rx7') === 'car_rx7');
+});
+
+t('imported vehicle GLB fallback keeps heading-relative driving alive', () => {
+  T.setTouchEnabled(false);
+  T.enterCity(2);
+  const r3 = T.getR3D();
+  r3.forceProceduralHero = true;
+  r3.heroState = 'failed';
+  const d3 = T.getDrive3d();
+  d3.force = true;
+  d3.spd = 0;
+  T.cityPos.aim = Math.PI / 2;
+  const y0 = T.cityPos.y;
+  T.keys['w'] = true;
+  cstep(30);
+  assert(d3.spd > 40, 'fallback hull still accelerates: ' + d3.spd);
+  assert(Math.abs(T.cityPos.y - y0) > 5, 'fallback hull still moves along heading');
+  T.keys['w'] = false;
+  d3.force = false;
+  d3.spd = 0;
+});
+
+t('3dvehicle and 3dvehicle-fallback QA hashes are sandboxed', () => {
+  assert(T.QA_HASHES.indexOf('#3dvehicle') >= 0);
+  assert(T.QA_HASHES.indexOf('#3dvehicle-fallback') >= 0);
+  assert(T.isQAHash('#3dvehicle') && T.isQAHash('#3dvehicle-fallback'));
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

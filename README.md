@@ -358,8 +358,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 98 tests: migrations (incl. v10 luxury ground hulls), on-foot/garage math, foot patrol hostiles, ground-only rift gate rule, procedural vehicle specs, hero ship variants, 3D driving, combat VFX, …
-node tests/smoke.test.js   # 164 tests: cyberpunk sprites, 3D fallback + parity, vehicle-relative driving, street traffic lanes, on-foot disembark/garage cycle, combat VFX, air traffic, portraits, penthouse interior, district crowds, metro map, full RPG loop
+node tests/pure.test.js    # 102 tests: migrations, vehicle manifest, heading-relative drive + collision, chase camera math, foot patrol hostiles, …
+node tests/smoke.test.js   # 167 tests: 3D vehicle-relative driving, manifest fallback, cyberpunk sprites, on-foot/garage cycle, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -379,6 +379,8 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#ship` showcases chassis variants in a dive,
 `#vfx` runs an auto-playing dive with all four spectacle weapons (railgun charge + lance, missile swarms, lightning chains, plasma barrels) and the weapon status rack,
 `#3dvehicles` opens a 3D showroom — hero GLB (when loaded) or procedural chassis at center plus 10 traffic variants (taxis, racers, cargo vans, drones) on neon pads under a slow orbiting camera (falls back to the 2D city headless, no save writes),
+`#3dvehicle` drives the imported hero GLB in 3D with manifest-tuned scale, collision radius, and chase camera (W/S throttle, A/D steer, Shift boost),
+`#3dvehicle-fallback` forces the procedural wedge hull to verify fallback safety,
 `#onfoot` auto-disembarks in the 3D city for on-foot avatar, katana, and garage-bay screenshots,
 `#hostiles` drops into the Undergrid on foot with rifle mode for patrol-hostile screenshots,
 `#porsche` drives the 930 Turbo ground hull in 3D (GLB when loaded; rift gates blocked),
@@ -437,8 +439,8 @@ Garage launches persist rewards; the QA hash is sandboxed. Details in
   + `lib/GLTFLoader.js`, MIT — no CDN, no npm, no build). It reads game state
   (city, crowds, ship, apartment, on-foot avatar) and never owns it; most meshes
   and textures are generated procedurally (canvas textures for windows, signs,
-  holograms). Optional local GLBs under `assets/` (hero ship, avatar, NPCs,
-  ground cars, weapons — see `ASSET_CREDITS.md`) swap in when fetch succeeds;
+  holograms).   Optional local GLBs under `assets/` (hero ship, avatar, NPCs,
+  ground cars, weapons — see `ASSET_CREDITS.md` and `assets/vehicles/manifest.json`) swap in when fetch succeeds;
   procedural fallbacks always remain. If WebGL or the module can't load, the classic 2D
   renderer takes over automatically.
 - City generation is a seeded `mulberry32` PRNG: same save, same 20-district data roster, forever.

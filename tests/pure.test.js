@@ -27,6 +27,8 @@ new Function(`${m[1]}
     AIRSHIP_CLASSES, AIRSHIP_CLASS_IDS, TRAFFIC_MIX, airTrafficCount, genAirTraffic, airShipPos, AIR_PAD,
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     driveStep, DRIVE3D,
+    validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
+    VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, cockpitCameraPose,
     VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
     vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
     heroShipVariant, HERO_SHIP_ROLES,
@@ -60,6 +62,8 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   AIRSHIP_CLASSES, AIRSHIP_CLASS_IDS, TRAFFIC_MIX, airTrafficCount, genAirTraffic, airShipPos, AIR_PAD,
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   driveStep, DRIVE3D,
+  validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
+  VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, cockpitCameraPose,
   VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
   vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
   heroShipVariant, HERO_SHIP_ROLES,
@@ -968,6 +972,45 @@ t('garageSpotFor places the bay beside each district metro', () => {
   const d = { i: 2, station: { x: 100, y: 200 } };
   const g = garageSpotFor(d);
   assert(g.x === 230 && g.y === 200 && g.d === 2, 'garage offset wrong: ' + JSON.stringify(g));
+});
+
+/* ---------- vehicle manifest + 3D driving polish ---------- */
+
+t('vehicle manifest validates required fields', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'vehicles', 'manifest.json'), 'utf8'));
+  const val = validateVehicleManifest(manifest);
+  assert(val.ok, val.err || 'manifest invalid');
+  assert(val.count >= 6, 'expected at least six imported vehicles');
+  assert(chassisVehicleManifestId('hypercar') === 'space_fighter');
+  assert(chassisVehicleManifestId('porsche930') === 'porsche_930');
+  const entry = vehicleManifestById(manifest, 'space_fighter');
+  assert(entry && entry.path.indexOf('space_fighter.glb') >= 0, 'hero path missing');
+});
+
+t('vehicleDriveMove advances along heading with collider slide', () => {
+  const open = () => false;
+  const m = vehicleDriveMove(100, 100, Math.PI / 2, 200, 0.1, 0, open);
+  assert(m.moved && Math.abs(m.y - 100) > Math.abs(m.x - 100), 'W should move along nose (+y)');
+  const block = (x, y, r) => x > 105;
+  const hit = vehicleDriveMove(100, 100, 0, 200, 0.1, 0, block);
+  assert(hit.blocked || hit.x <= 105, 'wall should block or slide');
+});
+
+t('chase and cockpit camera offsets stay finite', () => {
+  const chase = chaseCameraPose(10, 20, 0.5, 0.8, 0.1, true, { back: 11, height: 5.2, fovBase: 58, fovBoost: 14 });
+  for (const k of ['camX', 'camY', 'camZ', 'lookX', 'lookY', 'lookZ', 'fov', 'bankRoll'])
+    assert(Number.isFinite(chase[k]), 'chase.' + k + ' not finite');
+  assert(chase.fov > 58, 'boost should raise chase FOV');
+  const calm = chaseCameraPose(10, 20, 0.5, 0.8, 0.1, false, { back: 11, fovBase: 58, fovBoost: 14 });
+  assert(calm.fov === 58, 'FOV kick only while boosting');
+  const cock = cockpitCameraPose(10, 20, 0.5, 0.4, 0.08, { forward: 0.9, height: 2.05 });
+  assert(Number.isFinite(cock.camX) && Number.isFinite(cock.lookZ), 'cockpit pose must be finite');
+});
+
+t('driveStep boost increases forward speed beyond cruise cap', () => {
+  let st = { spd: 0, aim: 0 };
+  for (let i = 0; i < 400; i++) st = driveStep(st, { throttle: 1, steer: 0, boost: true }, 1 / 60);
+  assert(st.spd > DRIVE3D.maxFwd + 40, 'boost must exceed cruise cap: ' + st.spd);
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);

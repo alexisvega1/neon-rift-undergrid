@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "vehicles": [
+    {
+      "id": "space_fighter",
+      "label": "Space Fighter",
+      "path": "assets/space_fighter.glb",
+      "source_url": "https://sketchfab.com/3d-models/space-fighter-comrade1280",
+      "author": "Comrade1280",
+      "license": "CC-BY-4.0",
+      "scale": 8.5,
+      "scaleMode": "longest",
+      "rotation": 0,
+      "yOffset": 1.25,
+      "colliderRadius": 24,
+      "chassisIds": ["skiff", "hypercar", "retro88", "interceptor", "lightcycle"],
+      "cockpitCameraOffset": {
+        "forward": 0.9,
+        "height": 2.05,
+        "lookAhead": 50,
+        "lookHeight": 1.6,
+        "turnLead": 0.12,
+        "bankRoll": 0.45
+      },
+      "chaseCameraOffset": {
+        "back": 11,
+        "height": 5.2,
+        "sideBank": 2.6,
+        "lookAhead": 14,
+        "lookHeight": 1.35,
+        "turnLead": 0.2,
+        "fovBase": 58,
+        "fovBoost": 14,
+        "backBoost": 2.5,
+        "bankRoll": 0.06
+      }
+    },
+    {
+      "id": "porsche_930",
+      "label": "1975 Porsche 911 (930) Turbo",
+      "path": "assets/porsche_930.glb",
+      "source_url": "https://sketchfab.com/3d-models/free-1975-porsche-911-930-turbo-8568d9d14a994b9cae59499f0dbed21e",
+      "author": "Lionsharp Studios (Karol Miklas)",
+      "license": "CC-BY-4.0",
+      "scale": 5.8,
+      "scaleMode": "longest",
+      "rotation": 3.141592653589793,
+      "yOffset": 0.42,
+      "colliderRadius": 30,
+      "chassisIds": ["porsche930"],
+      "cockpitCameraOffset": {
+        "forward": 0.6,
+        "height": 1.35,
+        "lookAhead": 40,
+        "lookHeight": 1.1,
+        "turnLead": 0.1,
+        "bankRoll": 0.35
+      },
+      "chaseCameraOffset": {
+        "back": 9.5,
+        "height": 4.2,
+        "sideBank": 2.2,
+        "lookAhead": 12,
+        "lookHeight": 1.05,
+        "turnLead": 0.16,
+        "fovBase": 56,
+        "fovBoost": 10,
+        "backBoost": 1.8,
+        "bankRoll": 0.05
+      }
+    },
+    {
+      "id": "car_rx7",
+      "label": "Mazda RX-7",
+      "path": "assets/car_rx7.glb",
+      "source_url": "https://sketchfab.com/3d-models/mazda-rx-7-car-404b2aefdf084f01bc3d75559c9c4088",
+      "author": "Anokino",
+      "license": "CC-BY-4.0",
+      "scale": 5.6,
+      "scaleMode": "longest",
+      "rotation": 3.141592653589793,
+      "yOffset": 0.42,
+      "colliderRadius": 28,
+      "chassisIds": ["rx7"],
+      "cockpitCameraOffset": {
+        "forward": 0.6,
+        "height": 1.32,
+        "lookAhead": 40,
+        "lookHeight": 1.08,
+        "turnLead": 0.1,
+        "bankRoll": 0.35
+      },
+      "chaseCameraOffset": {
+        "back": 9.2,
+        "height": 4.0,
+        "sideBank": 2.1,
+        "lookAhead": 11,
+        "lookHeight": 1.02,
+        "turnLead": 0.16,
+        "fovBase": 56,
+        "fovBoost": 10,
+        "backBoost": 1.6,
+        "bankRoll": 0.05
+      }
+    },
+    {
+      "id": "car_ferr488",
+      "label": "Ferrari 488 Pista Widebody",
+      "path": "assets/car_ferr488.glb",
+      "source_url": "https://sketchfab.com/3d-models/ferrari-488-pista-widebody-16c28f5b3ed24991ac3d1208f4a8bc1f",
+      "author": "Dev365TH",
+      "license": "CC-BY-4.0",
+      "scale": 5.8,
+      "scaleMode": "longest",
+      "rotation": 3.141592653589793,
+      "yOffset": 0.4,
+      "colliderRadius": 30,
+      "chassisIds": ["ferr488"],
+      "cockpitCameraOffset": {
+        "forward": 0.55,
+        "height": 1.28,
+        "lookAhead": 42,
+        "lookHeight": 1.05,
+        "turnLead": 0.1,
+        "bankRoll": 0.32
+      },
+      "chaseCameraOffset": {
+        "back": 9.8,
+        "height": 3.8,
+        "sideBank": 2.3,
+        "lookAhead": 12,
+        "lookHeight": 1.0,
+        "turnLead": 0.17,
+        "fovBase": 57,
+        "fovBoost": 11,
+        "backBoost": 1.8,
+        "bankRoll": 0.05
+      }
+    },
+    {
+      "id": "car_lapd",
+      "label": "LAPD Cruiser",
+      "path": "assets/car_lapd.glb",
+      "source_url": "https://sketchfab.com/3d-models/los-angeles-police-department-car-795fa0620bc44db8afcb06720a4dadd7",
+      "author": "Mateusz Woliński (jeandiz)",
+      "license": "CC-BY-4.0",
+      "scale": 5.4,
+      "scaleMode": "longest",
+      "rotation": 3.141592653589793,
+      "yOffset": 0.44,
+      "colliderRadius": 32,
+      "chassisIds": ["lapd"],
+      "cockpitCameraOffset": {
+        "forward": 0.65,
+        "height": 1.45,
+        "lookAhead": 38,
+        "lookHeight": 1.15,
+        "turnLead": 0.1,
+        "bankRoll": 0.35
+      },
+      "chaseCameraOffset": {
+        "back": 10.2,
+        "height": 4.4,
+        "sideBank": 2.4,
+        "lookAhead": 11,
+        "lookHeight": 1.1,
+        "turnLead": 0.15,
+        "fovBase": 56,
+        "fovBoost": 9,
+        "backBoost": 1.5,
+        "bankRoll": 0.05
+      }
+    },
+    {
+      "id": "car_delivery",
+      "label": "French Delivery Van",
+      "path": "assets/car_delivery.glb",
+      "source_url": "https://sketchfab.com/3d-models/french-delivery-van-low-poly-model-a350a422d200485ea57778dc42139edc",
+      "author": "Daniel Zhabotinsky",
+      "license": "CC-BY-4.0",
+      "scale": 5.2,
+      "scaleMode": "longest",
+      "rotation": 3.141592653589793,
+      "yOffset": 0.48,
+      "colliderRadius": 34,
+      "chassisIds": [],
+      "trafficKind": "delivery",
+      "cockpitCameraOffset": {
+        "forward": 0.7,
+        "height": 1.55,
+        "lookAhead": 36,
+        "lookHeight": 1.2,
+        "turnLead": 0.08,
+        "bankRoll": 0.3
+      },
+      "chaseCameraOffset": {
+        "back": 10.5,
+        "height": 4.8,
+        "sideBank": 2.5,
+        "lookAhead": 10,
+        "lookHeight": 1.15,
+        "turnLead": 0.14,
+        "fovBase": 55,
+        "fovBoost": 8,
+        "backBoost": 1.4,
+        "bankRoll": 0.04
+      }
+    }
+  ]
+}

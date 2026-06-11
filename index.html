@@ -1238,6 +1238,91 @@ function driveStep(st,input,dt,C){
   while(aim<-Math.PI)aim+=2*Math.PI;
   return {spd,aim};
 }
+/* ---- imported vehicle manifest + 3D driving helpers (pure) ---- */
+const VEHICLE_MANIFEST_FIELDS=['id','label','path','source_url','author','license','scale','rotation','yOffset','colliderRadius','cockpitCameraOffset','chaseCameraOffset'];
+function validateVehicleManifest(manifest){
+  if(!manifest||!Array.isArray(manifest.vehicles))return {ok:false,err:'vehicles array missing'};
+  const ids=new Set();
+  for(const v of manifest.vehicles){
+    if(!v||typeof v.id!=='string')return {ok:false,err:'vehicle id missing'};
+    if(ids.has(v.id))return {ok:false,err:'duplicate id '+v.id};
+    ids.add(v.id);
+    for(const f of VEHICLE_MANIFEST_FIELDS){
+      if(v[f]==null||v[f]==='')return {ok:false,err:'missing '+f+' on '+v.id};
+    }
+    if(!Number.isFinite(v.scale)||v.scale<=0)return {ok:false,err:'bad scale on '+v.id};
+    if(!Number.isFinite(v.rotation))return {ok:false,err:'bad rotation on '+v.id};
+    if(!Number.isFinite(v.yOffset))return {ok:false,err:'bad yOffset on '+v.id};
+    if(!Number.isFinite(v.colliderRadius)||v.colliderRadius<=0)return {ok:false,err:'bad colliderRadius on '+v.id};
+    for(const cam of ['cockpitCameraOffset','chaseCameraOffset']){
+      const o=v[cam];
+      if(!o||typeof o!=='object')return {ok:false,err:'bad '+cam+' on '+v.id};
+      for(const k in o)if(!Number.isFinite(o[k]))return {ok:false,err:'non-finite '+cam+'.'+k+' on '+v.id};
+    }
+  }
+  return {ok:true,count:manifest.vehicles.length};
+}
+function vehicleManifestById(manifest,id){
+  if(!manifest||!manifest.vehicles)return null;
+  for(let i=0;i<manifest.vehicles.length;i++)if(manifest.vehicles[i].id===id)return manifest.vehicles[i];
+  return null;
+}
+function chassisVehicleManifestId(chassisId){
+  if(chassisIsGroundOnly(chassisId)){
+    const map={porsche930:'porsche_930',rx7:'car_rx7',ferr488:'car_ferr488',lapd:'car_lapd'};
+    return map[chassisId]||null;
+  }
+  return 'space_fighter';
+}
+function vehicleManifestForChassis(manifest,chassisId){
+  if(!manifest)return null;
+  const direct=chassisVehicleManifestId(chassisId);
+  if(direct)return vehicleManifestById(manifest,direct);
+  return null;
+}
+function vehicleDriveMove(x,y,aim,spd,dt,radius,hitsFn){
+  if(!spd||!hitsFn)return {x,y,moved:false,blocked:false};
+  const nx=x+Math.cos(aim)*spd*dt,ny=y+Math.sin(aim)*spd*dt;
+  if(!hitsFn(nx,ny,radius))return {x:nx,y:ny,moved:true,blocked:false};
+  if(!hitsFn(nx,y,radius))return {x:nx,y,moved:true,blocked:true};
+  if(!hitsFn(x,ny,radius))return {x,y:ny,moved:true,blocked:true};
+  return {x,y,moved:false,blocked:true};
+}
+function chaseCameraPose(px,pz,aim,turnRate,bank,boostActive,offsets){
+  offsets=offsets||{};
+  const dx=Math.cos(aim),dz=Math.sin(aim);
+  const back=(offsets.back||11)+((boostActive?offsets.backBoost:0)||0);
+  const lead=turnRate*((offsets.turnLead==null?0.18:offsets.turnLead));
+  const lx=Math.cos(aim+lead),lz=Math.sin(aim+lead);
+  const side=offsets.sideBank==null?2.6:offsets.sideBank;
+  const lookA=offsets.lookAhead==null?14:offsets.lookAhead;
+  return {
+    camX:px-dx*back-dz*bank*side,
+    camY:(offsets.height==null?5.2:offsets.height)+((boostActive?(offsets.heightBoost||0):0)||0),
+    camZ:pz-dz*back+dx*bank*side,
+    lookX:px+lx*lookA,
+    lookY:offsets.lookHeight==null?1.35:offsets.lookHeight,
+    lookZ:pz+lz*lookA,
+    fov:(offsets.fovBase==null?58:offsets.fovBase)+((boostActive?(offsets.fovBoost||0):0)||0),
+    bankRoll:bank*((offsets.bankRoll==null?0.06:offsets.bankRoll)),
+  };
+}
+function cockpitCameraPose(px,pz,aim,turnRate,bank,offsets){
+  offsets=offsets||{};
+  const dx=Math.cos(aim),dz=Math.sin(aim);
+  const lead=turnRate*((offsets.turnLead==null?0.12:offsets.turnLead));
+  const lx=Math.cos(aim+lead),lz=Math.sin(aim+lead);
+  const fwd=offsets.forward==null?0.9:offsets.forward;
+  return {
+    camX:px+dx*fwd-dz*bank*0.6,
+    camY:offsets.height==null?2.05:offsets.height,
+    camZ:pz+dz*fwd+dx*bank*0.6,
+    lookX:px+lx*(offsets.lookAhead==null?50:offsets.lookAhead),
+    lookY:offsets.lookHeight==null?1.6:offsets.lookHeight,
+    lookZ:pz+lz*(offsets.lookAhead==null?50:offsets.lookAhead),
+    bankRoll:bank*((offsets.bankRoll==null?0.45:offsets.bankRoll)),
+  };
+}
 /* ---- combat VFX state math (pure) ----
    Every weapon gets charge / firing / projectile / impact states the renderer
    can read. Damage numbers are untouched — this layer is presentation state. */
@@ -1906,7 +1991,7 @@ const QA_HASHES=['#demo','#demo2','#city','#citydlg','#characters','#citizens','
   '#garage','#highlevel','#map','#metromap','#apartment','#apartmentinside','#apartmentt3','#race','#ship','#shipdemo',
   '#touch','#touchcity','#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d',
   '#3dcity','#3dcockpit','#3dapartment','#3dactivity','#3dmetro','#3dperf',
-  '#airtraffic','#3dairtraffic','#penthouseairtraffic','#vfx','#3dvehicles','#onfoot','#porsche','#hostiles'];
+  '#airtraffic','#3dairtraffic','#penthouseairtraffic','#vfx','#3dvehicles','#onfoot','#porsche','#hostiles','#3dvehicle','#3dvehicle-fallback'];
 function isQAHash(h){return typeof h==='string'&&QA_HASHES.indexOf(h)>=0;}
 /* ---- cockpit combat math (pure) ----
    Coordinates: threats live in a normalized flight corridor — x,y in [-1,1]
@@ -5198,11 +5283,17 @@ function onCityRoad(x,y){
   const rowY=(row-LEGACY_DISTRICT_ROW)*DH;
   return Math.abs(x-avenueX)<72||Math.abs(y-rowY)<72;
 }
-function hitsBuilding(x,y){
+function hitsBuilding(x,y,radius){
+  radius=radius||0;
   if(onCityRoad(x,y))return false;
+  const pad=14+radius;
   for(const b of city.buildings)
-    if(x>b.x-14&&x<b.x+b.w+14&&y>b.y-14&&y<b.y+b.h+14)return true;
+    if(x>b.x-pad&&x<b.x+b.w+pad&&y>b.y-pad&&y<b.y+b.h+pad)return true;
   return false;
+}
+function vehicleColliderRadius(){
+  const entry=vehicleManifestForChassis(VEHICLE_MANIFEST,SAVE.garage.chassis);
+  return entry&&entry.colliderRadius?entry.colliderRadius:(chassisIsGroundOnly(SAVE.garage.chassis)?28:22);
 }
 function discoverDistrict(d){
   if(!d||SAVE.discovered.indexOf(d.id)>=0)return false;
@@ -5329,11 +5420,11 @@ function cityUpdate(dt){
       {throttle:-my,steer:mx,boost:boosting},dt);
     drive3d.spd=st.spd;cityPos.aim=st.aim;
     if(st.spd!==0){
-      const nx=cityPos.x+Math.cos(st.aim)*st.spd*dt,ny=cityPos.y+Math.sin(st.aim)*st.spd*dt;
-      let movedX=false,movedY=false;
-      if(!hitsBuilding(nx,cityPos.y)){cityPos.x=nx;movedX=true;}
-      if(!hitsBuilding(cityPos.x,ny)){cityPos.y=ny;movedY=true;}
-      if(!movedX&&!movedY)drive3d.spd*=Math.exp(-7*dt); /* scrub speed against walls */
+      const rad=vehicleColliderRadius();
+      const mv=vehicleDriveMove(cityPos.x,cityPos.y,st.aim,st.spd,dt,rad,
+        (x,y,r)=>hitsBuilding(x,y,r));
+      cityPos.x=mv.x;cityPos.y=mv.y;
+      if(mv.blocked||!mv.moved)drive3d.spd*=Math.exp(-7*dt);
       clampCityCamera();
     }
   } else if(onFoot){
@@ -8282,8 +8373,24 @@ let last=0;
    Boots only when the module script hands us THREE; otherwise the game
    stays on the classic 2D renderer (Node tests never see THREE).
    ========================================================================== */
-const R3D={ready:false,failed:false,shown:false,cam:'chase',spd:0,prevX:0,prevY:0};
+const R3D={ready:false,failed:false,shown:false,cam:'chase',spd:0,prevX:0,prevY:0,forceProceduralHero:false};
 const S3=0.1; /* 1 game px = 0.1 world units */
+let VEHICLE_MANIFEST=null;
+function r3dApplyManifestSpecs(){
+  if(!VEHICLE_MANIFEST||!VEHICLE_MANIFEST.vehicles)return;
+  for(const v of VEHICLE_MANIFEST.vehicles)
+    GLB_ASSET_SPECS[v.id]={path:v.path,scale:v.scale,scaleMode:v.scaleMode||'longest',rotY:v.rotation};
+}
+function r3dFetchVehicleManifest(){
+  if(typeof fetch!=='function')return;
+  fetch('assets/vehicles/manifest.json').then(r=>r.ok?r.json():null).then(j=>{
+    if(!j)return;
+    const val=validateVehicleManifest(j);
+    if(!val.ok){console.warn('vehicle manifest invalid',val.err);return;}
+    VEHICLE_MANIFEST=j;
+    r3dApplyManifestSpecs();
+  }).catch(()=>{});
+}
 function use3D(){return R3D.ready&&SAVE&&SAVE.settings&&SAVE.settings.visualMode==='3d'&&state==='city';}
 /* every garage chassis gets a hand-tuned silhouette, not a hashed generic body */
 const VEHICLE_KINDS={
@@ -8297,7 +8404,12 @@ const VEHICLE_KINDS={
   ferr488:  {kind:'ferr488',bodyW:2.3,bodyH:0.58,bodyL:5.6,noseL:2.0,spoiler:true, finH:0.45,asym:0,  chrome:false,ground:true},
   lapd:     {kind:'lapd',   bodyW:2.2,bodyH:0.82,bodyL:5.6,noseL:1.2,spoiler:false,finH:0.4, asym:0,  chrome:false,ground:true},
 };
-const CHASSIS_GLB_MAP={porsche930:'car_porsche930',rx7:'car_rx7',ferr488:'car_ferr488',lapd:'car_lapd'};
+const CHASSIS_GLB_MAP={porsche930:'porsche_930',rx7:'car_rx7',ferr488:'car_ferr488',lapd:'car_lapd'};
+function r3dVehicleHoverY(chassisId){
+  const entry=vehicleManifestForChassis(VEHICLE_MANIFEST,chassisId);
+  if(entry&&Number.isFinite(entry.yOffset))return entry.yOffset;
+  return chassisIsGroundOnly(chassisId)?0.42:1.0;
+}
 const NPC_AVATAR_MAP={lila:'npc_lila',knight:'npc_knight'};
 const WEAPON_GLB_MAP={rifle:'weapon_bullpup',pistol:'weapon_pistol'};
 function vehicleParams(chassisId){
@@ -8436,6 +8548,7 @@ window.__boot3D=function(THREE){
     const warm=new THREE.PointLight(0xffc878,140,90);warm.position.set(0,14,4);R3D.aptScene.add(warm);
     const cool=new THREE.PointLight(0x3df2ff,60,80);cool.position.set(18,8,-20);R3D.aptScene.add(cool);
     R3D.ready=true;
+    r3dFetchVehicleManifest();
     r3dResize();
     window.addEventListener('resize',r3dResize);
   }catch(e){R3D.failed=true;console.warn('3D unavailable — classic renderer stays active',e);}
@@ -9027,7 +9140,7 @@ function r3dBuildGarageBay(){
   const T=R3D.T;
   if(R3D.garageScene)R3D.garageScene=null;
   r3dLoadHeroShip();
-  r3dLoadPorsche();
+  r3dLoadGameGlbs();
   r3dBuildAvatar();
   const sc=new T.Scene();
   sc.background=new T.Color(0x07060d);
@@ -9072,54 +9185,51 @@ function r3dBuildParkedVehicle(){
   if(!parkedVehicle||cityPresent!=='foot')return;
   const T=R3D.T;
   if(R3D.parkedMesh){R3D.scene.remove(R3D.parkedMesh);R3D.parkedMesh=null;}
-  r3dLoadPorsche();
   r3dLoadHeroShip();
+  r3dLoadGameGlbs();
   const id=parkedVehicle.chassis,tr=parkedVehicle.trail;
   let mesh;
   const pc=SAVE.garage.chassis,pt=SAVE.garage.trail;
   SAVE.garage.chassis=id;SAVE.garage.trail=tr;
   mesh=r3dBuildChassisMesh(id,'player');
   SAVE.garage.chassis=pc;SAVE.garage.trail=pt;
-  const py=chassisIsGroundOnly(id)?0.42:1.0;
+  const py=r3dVehicleHoverY(id);
   mesh.position.set(parkedVehicle.x*S3,py,parkedVehicle.y*S3);
   mesh.rotation.y=Math.PI/2-parkedVehicle.aim;
   R3D.parkedMesh=mesh;
   R3D.scene.add(mesh);
 }
-/* ---------- hero ship: license-verified GLB swap-in ----------
-   "Space Fighter" by Comrade1280 (CC-BY-4.0, ~17.7k tris) — attribution embedded
-   in the GLB and recorded in ASSET_CREDITS.md. Loaded once from the local
-   assets/ folder (same-origin, no CDN). If the loader or file is unavailable
-   (file://, headless, old browser) the procedural wedge stays in place. */
+function r3dOnGlbAssetReady(key){
+  if(key==='space_fighter'){
+    R3D.heroShipTpl=R3D.glbAssets[key].tpl;
+    R3D.heroState='ready';
+    if(use3D())r3dBuildVehicle();
+    if(R3D.showroom){R3D.showroom=false;r3dBuildShowroom();}
+  }
+  if(key.startsWith('car_')||key==='porsche_930'){
+    if(use3D())r3dBuildVehicle();
+    if(R3D.garageScene)r3dBuildGarageBay();
+    if(R3D.showroom){R3D.showroom=false;r3dBuildShowroom();}
+  }
+}
 function r3dLoadHeroShip(){
   if(R3D.heroState)return;
+  if(R3D.forceProceduralHero){R3D.heroState='failed';return;}
   if(!window.__GLTFLoader){R3D.heroState='unavailable';return;}
+  const a=R3D.glbAssets&&R3D.glbAssets.space_fighter;
+  if(a&&a.state==='ready'){R3D.heroShipTpl=a.tpl;R3D.heroState='ready';return;}
+  if(a&&a.state==='failed'){R3D.heroState='failed';return;}
   R3D.heroState='loading';
-  try{
-    new window.__GLTFLoader().load('assets/space_fighter.glb',gltf=>{
-      const T=R3D.T;
-      const tpl=gltf.scene;
-      /* normalize: center at origin, nose down +Z, ~7 world units long */
-      const box=new T.Box3().setFromObject(tpl);
-      const size=box.getSize(new T.Vector3()),ctr=box.getCenter(new T.Vector3());
-      const longest=Math.max(size.x,size.y,size.z)||1;
-      const wrap=new T.Group();
-      tpl.position.sub(ctr);
-      wrap.add(tpl);
-      wrap.scale.setScalar(8.5/longest);
-      R3D.heroShipTpl=wrap;
-      R3D.heroState='ready';
-      if(use3D())r3dBuildVehicle(); /* hot-swap the placeholder */
-      if(R3D.showroom){R3D.showroom=false;r3dBuildShowroom();} /* refresh lineup */
-    },undefined,()=>{R3D.heroState='failed';});
-  }catch(e){R3D.heroState='failed';}
+  r3dLoadGlbAsset('space_fighter');
 }
-/* ---------- generic local GLB assets (CC-BY-4.0 — see ASSET_CREDITS.md) ---------- */
+/* ---------- local GLB assets (CC-BY-4.0 — see ASSET_CREDITS.md + assets/vehicles/manifest.json) ---------- */
 const GLB_ASSET_SPECS={
-  car_porsche930:{path:'assets/porsche_930.glb',scale:5.8,rotY:Math.PI},
-  car_rx7:{path:'assets/car_rx7.glb',scale:5.6,rotY:Math.PI},
-  car_ferr488:{path:'assets/car_ferr488.glb',scale:5.8,rotY:Math.PI},
-  car_lapd:{path:'assets/car_lapd.glb',scale:5.4,rotY:Math.PI},
+  space_fighter:{path:'assets/space_fighter.glb',scale:8.5,scaleMode:'longest',rotY:0},
+  porsche_930:{path:'assets/porsche_930.glb',scale:5.8,scaleMode:'longest',rotY:Math.PI},
+  car_rx7:{path:'assets/car_rx7.glb',scale:5.6,scaleMode:'longest',rotY:Math.PI},
+  car_ferr488:{path:'assets/car_ferr488.glb',scale:5.8,scaleMode:'longest',rotY:Math.PI},
+  car_lapd:{path:'assets/car_lapd.glb',scale:5.4,scaleMode:'longest',rotY:Math.PI},
+  car_delivery:{path:'assets/car_delivery.glb',scale:5.2,scaleMode:'longest',rotY:Math.PI},
   npc_lila:{path:'assets/npc_lila.glb',h:1.75},
   npc_knight:{path:'assets/npc_knight.glb',h:1.85},
   weapon_pistol:{path:'assets/weapon_pistol.glb',scale:0.35},
@@ -9130,8 +9240,8 @@ function r3dLoadGlbAsset(key){
   if(!spec)return;
   R3D.glbAssets=R3D.glbAssets||{};
   const cur=R3D.glbAssets[key];
-  if(cur&&cur.state)return;
-  if(!window.__GLTFLoader){R3D.glbAssets[key]={state:'unavailable'};return;}
+  if(cur&&(cur.state==='ready'||cur.state==='loading'||cur.state==='failed'))return;
+  if(!window.__GLTFLoader){R3D.glbAssets[key]={state:'unavailable'};if(key==='space_fighter')R3D.heroState='unavailable';return;}
   R3D.glbAssets[key]={state:'loading'};
   try{
     new window.__GLTFLoader().load(spec.path,gltf=>{
@@ -9142,13 +9252,21 @@ function r3dLoadGlbAsset(key){
       tpl.position.sub(ctr);
       wrap.add(tpl);
       if(spec.h)wrap.scale.setScalar(spec.h/Math.max(size.y,0.01));
-      else wrap.scale.setScalar(spec.scale||1);
-      if(spec.rotY)wrap.rotation.y=spec.rotY;
+      else if(spec.scaleMode==='longest'){
+        const longest=Math.max(size.x,size.y,size.z)||1;
+        wrap.scale.setScalar((spec.scale||1)/longest);
+      }else wrap.scale.setScalar(spec.scale||1);
+      if(spec.rotY!=null)wrap.rotation.y=spec.rotY;
       R3D.glbAssets[key]={state:'ready',tpl:wrap};
-      if(key.startsWith('car_')&&use3D())r3dBuildVehicle();
-      if(R3D.garageScene)r3dBuildGarageBay();
-    },undefined,()=>{R3D.glbAssets[key]={state:'failed'};});
-  }catch(e){R3D.glbAssets[key]={state:'failed'};}
+      r3dOnGlbAssetReady(key);
+    },undefined,()=>{
+      R3D.glbAssets[key]={state:'failed'};
+      if(key==='space_fighter')R3D.heroState='failed';
+    });
+  }catch(e){
+    R3D.glbAssets[key]={state:'failed'};
+    if(key==='space_fighter')R3D.heroState='failed';
+  }
 }
 function r3dLoadGameGlbs(){
   for(const k in GLB_ASSET_SPECS)r3dLoadGlbAsset(k);
@@ -9157,12 +9275,13 @@ function r3dBuildGlbCar(key,role){
   const a=R3D.glbAssets&&R3D.glbAssets[key];
   if(!a||a.state!=='ready')return null;
   const cid=Object.keys(CHASSIS_GLB_MAP).find(id=>CHASSIS_GLB_MAP[id]===key)||'porsche930';
+  const entry=vehicleManifestById(VEHICLE_MANIFEST,key);
   const v=heroShipVariant(role||'player',
     parseInt((CHASSIS_DEFS[cid]||selectedChassis()).color.slice(1),16),
     parseInt(selectedTrail().color.slice(1),16));
   const inner=a.tpl.clone(true);
-  inner.position.y=-0.05;
-  const g=new T.Group();g.add(inner);g.userData.ground=true;
+  inner.position.y=(entry&&entry.yOffset!=null)?entry.yOffset-0.05:-0.05;
+  const g=new R3D.T.Group();g.add(inner);g.userData.ground=true;
   g.traverse(o=>{
     if(o.isMesh&&o.material){
       const std=o.material;
@@ -9193,55 +9312,6 @@ function r3dBuildProceduralTrooper(role){
 }
 /* ---------- 930 Turbo: CC-BY-4.0 GLB (Lionsharp Studios) — ground street hull only.
    See ASSET_CREDITS.md. Procedural whale-tail wedge if loader/file unavailable. */
-function r3dLoadPorsche(){
-  if(R3D.porscheState)return;
-  if(!window.__GLTFLoader){R3D.porscheState='unavailable';return;}
-  R3D.porscheState='loading';
-  try{
-    new window.__GLTFLoader().load('assets/porsche_930.glb',gltf=>{
-      const T=R3D.T,tpl=gltf.scene;
-      const box=new T.Box3().setFromObject(tpl);
-      const size=box.getSize(new T.Vector3()),ctr=box.getCenter(new T.Vector3());
-      const wrap=new T.Group();
-      tpl.position.sub(ctr);
-      wrap.add(tpl);
-      const longest=Math.max(size.x,size.y,size.z)||1;
-      wrap.scale.setScalar(5.8/longest);
-      wrap.rotation.y=Math.PI; /* nose to game +Z */
-      R3D.porscheTpl=wrap;
-      R3D.porscheState='ready';
-      if(use3D())r3dBuildVehicle();
-      if(R3D.garageScene)r3dBuildGarageBay();
-      if(R3D.showroom){R3D.showroom=false;r3dBuildShowroom();}
-    },undefined,()=>{R3D.porscheState='failed';});
-  }catch(e){R3D.porscheState='failed';}
-}
-function r3dBuildPorsche(role){
-  const T=R3D.T;
-  const v=heroShipVariant(role,
-    parseInt((CHASSIS_DEFS.porsche930||selectedChassis()).color.slice(1),16),
-    parseInt(selectedTrail().color.slice(1),16));
-  const inner=R3D.porscheTpl.clone(true);
-  inner.position.y=-0.05;
-  const g=new T.Group();
-  g.add(inner);
-  g.userData.ground=true;
-  const meshes=[];
-  g.traverse(o=>{if(o.isMesh&&o.material)meshes.push(o);});
-  for(const o of meshes){
-    const std=o.material;
-    o.material=new T.MeshBasicMaterial({map:std.map||null,
-      color:new T.Color(0xffffff).lerp(new T.Color(v.tint),0.15)});
-    if(std.emissiveMap){
-      const glow=new T.Mesh(o.geometry,new T.MeshBasicMaterial({
-        map:std.emissiveMap,color:v.emissive,
-        blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
-      glow.material.opacity=Math.min(1,v.intensity*0.35);
-      o.add(glow);
-    }
-  }
-  return g;
-}
 function r3dBuildChassisMesh(id,role){
   const col=parseInt((CHASSIS_DEFS[id]||CHASSIS_DEFS.skiff).color.slice(1),16);
   const trail=parseInt(selectedTrail().color.slice(1),16);
@@ -9251,20 +9321,17 @@ function r3dBuildChassisMesh(id,role){
     const glb=r3dBuildGlbCar(gkey,role||'player');
     if(glb)return glb;
   }
-  if(id==='porsche930'&&R3D.porscheState==='ready')return r3dBuildPorsche(role||'player');
   if(!chassisIsGroundOnly(id)&&R3D.heroState==='ready')return r3dBuildHeroShip(role||'player');
   return r3dBuildVehicleMesh(vehicleSpec(id,0),r3dVehiclePalette(col,trail));
-}
-function r3dVehicleHoverY(chassisId){
-  return chassisIsGroundOnly(chassisId)?0.42:1.0;
 }
 function r3dBuildHeroShip(role){
   const T=R3D.T;
   const v=heroShipVariant(role,
     parseInt(selectedChassis().color.slice(1),16),
     parseInt(selectedTrail().color.slice(1),16));
+  const entry=vehicleManifestForChassis(VEHICLE_MANIFEST,SAVE.garage.chassis);
   const inner=R3D.heroShipTpl.clone(true);
-  inner.position.y=1.25; /* lift: tpl is bbox-centered; clear the road surface */
+  inner.position.y=entry&&entry.yOffset!=null?entry.yOffset:1.25;
   const g=new T.Group();
   g.add(inner);
   g.userData.petals=[];
@@ -9320,11 +9387,10 @@ function r3dBuildVehicle(){
   const gkey=CHASSIS_GLB_MAP[cid];
   R3D.vehicleIsHero=!ground&&R3D.heroState==='ready';
   R3D.vehicleIsGlb=!!(gkey&&R3D.glbAssets&&R3D.glbAssets[gkey]&&R3D.glbAssets[gkey].state==='ready');
-  R3D.vehicleIsPorsche=cid==='porsche930'&&(R3D.vehicleIsGlb||R3D.porscheState==='ready');
-  if(R3D.vehicleIsHero||R3D.vehicleIsGlb||R3D.vehicleIsPorsche)g.position.y=0;
-  const tailZ=R3D.vehicleIsHero?-4.35:(R3D.vehicleIsGlb||R3D.vehicleIsPorsche?-2.85:-vp.bodyL/2-0.45);
-  const glowY=R3D.vehicleIsHero?1.35:(R3D.vehicleIsPorsche?0.55:0.85);
-  const glowX=R3D.vehicleIsHero?0.9:(R3D.vehicleIsPorsche?0.55:vp.bodyW*0.28);
+  if(R3D.vehicleIsHero||R3D.vehicleIsGlb)g.position.y=0;
+  const tailZ=R3D.vehicleIsHero?-4.35:(R3D.vehicleIsGlb?-2.85:-vp.bodyL/2-0.45);
+  const glowY=R3D.vehicleIsHero?1.35:(R3D.vehicleIsGlb?0.55:0.85);
+  const glowX=R3D.vehicleIsHero?0.9:(R3D.vehicleIsGlb?0.55:vp.bodyW*0.28);
   R3D.engineGlows=[];
   for(const sx of [-glowX,glowX]){
     const s=new T.Sprite(new T.SpriteMaterial({map:r3dGlowTex(selectedTrail().color),transparent:true,opacity:ground?0.55:0.9,depthWrite:false}));
@@ -9920,16 +9986,9 @@ function r3dBuildShowroom(){
   const pcol=parseInt(selectedChassis().color.slice(1),16);
   const tcol=parseInt(selectedTrail().color.slice(1),16);
   r3dLoadHeroShip();
-  r3dLoadPorsche();
+  r3dLoadGameGlbs();
   const cid=SAVE.garage.chassis;
-  if(cid==='porsche930'&&R3D.porscheState==='ready'){
-    const p=r3dBuildPorsche('player');
-    p.position.set(0,0.12,0);
-    sc.add(p);
-    const lbl=r3dLabelSprite('930 TURBO · STREET GLB',CHASSIS_DEFS.porsche930.color);
-    lbl.scale.set(9,1.2,1);lbl.position.set(0,4.8,0);sc.add(lbl);
-    R3D.showItems.push({mesh:p,porsche:true});
-  }else if(R3D.heroState==='ready'&&cid!=='porsche930'){
+  if(!chassisIsGroundOnly(cid)&&R3D.heroState==='ready'){
     const hero=r3dBuildHeroShip('player');
     hero.position.set(0,1.4,0);
     sc.add(hero);
@@ -10041,7 +10100,7 @@ function r3dFrame(dt){
   while(dAim<-Math.PI)dAim+=Math.PI*2;
   const turnRate=clamp(dAim/Math.max(dt,1e-4),-6,6);
   R3D.prevAim=aim;
-  R3D.bank=lerp(R3D.bank||0,clamp(-turnRate*0.16,-0.5,0.5),1-Math.exp(-dt*7));
+  R3D.bank=lerp(R3D.bank||0,clamp(-turnRate*0.12,-0.35,0.35),1-Math.exp(-dt*7));
   if(R3D.vehicle){
     const hy=r3dVehicleHoverY(SAVE.garage.chassis);
     R3D.vehicle.position.set(px,hy+Math.sin(menuT*2.2)*0.04,pz);
@@ -10120,9 +10179,12 @@ function r3dFrame(dt){
   r3dUpdateStreetTraffic();
   r3dUpdateRain(dt,px,pz);
   /* camera: on-foot first/third, cockpit, or spring-damped chase */
-  const boostK=clamp(R3D.spd/650,0,1);
+  const vEntry=vehicleManifestForChassis(VEHICLE_MANIFEST,SAVE.garage.chassis);
+  const chaseOff=(vEntry&&vEntry.chaseCameraOffset)||{};
+  const cockOff=(vEntry&&vEntry.cockpitCameraOffset)||{};
   const wantFov=cityPresent==='foot'?(footCam==='first'?72:68)
-    :(R3D.cam==='cockpit'?70:62)+(boostState.active?13:5)*boostK;
+    :R3D.cam==='cockpit'?70
+    :(chaseOff.fovBase==null?58:chaseOff.fovBase)+(boostState.active&&R3D.cam!=='cockpit'?(chaseOff.fovBoost==null?14:chaseOff.fovBoost):0);
   if(Math.abs(R3D.camera.fov-wantFov)>0.1){
     R3D.camera.fov=lerp(R3D.camera.fov,wantFov,1-Math.exp(-dt*4));
     R3D.camera.updateProjectionMatrix();
@@ -10138,13 +10200,11 @@ function r3dFrame(dt){
     R3D.camera.rotation.z=0;
   }else if(R3D.cam==='cockpit'){
     const sway=Math.sin(menuT*1.7)*0.04;
-    /* seated just behind the nose, inside the canopy line */
-    R3D.camera.position.set(px+dx*0.9-dz*R3D.bank*0.6,2.05+sway,pz+dz*0.9+dx*R3D.bank*0.6);
-    /* look ahead into the turn so corners are readable */
-    const lead=turnRate*0.12;
-    const lx=Math.cos(aim+lead),lz=Math.sin(aim+lead);
-    R3D.camera.lookAt(px+lx*50,1.6,pz+lz*50);
-    R3D.camera.rotation.z=R3D.bank*0.45;
+    const cp=cockpitCameraPose(px,pz,aim,turnRate,R3D.bank||0,cockOff);
+    cp.camY+=sway;
+    R3D.camera.position.set(cp.camX,cp.camY,cp.camZ);
+    R3D.camera.lookAt(cp.lookX,cp.lookY,cp.lookZ);
+    R3D.camera.rotation.z=cp.bankRoll;
     if(R3D.cockpitGroup){
       R3D.cockpitGroup.visible=true;
       /* micro-shake scales with speed; the whole frame banks with the ship */
@@ -10159,15 +10219,17 @@ function r3dFrame(dt){
     }
   }else{
     if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
-    const back=16+boostK*4.5;
-    const want=new T.Vector3(px-dx*back-dz*R3D.bank*5,13+boostK*1.5,pz-dz*back+dx*R3D.bank*5);
+    const pose=chaseCameraPose(px,pz,aim,turnRate,R3D.bank||0,!!boostState.active,chaseOff);
+    let camY=pose.camY;
+    if(cityPresent==='vehicle'&&hitsBuilding(pose.camX/S3,pose.camZ/S3,10))camY=Math.max(camY,9);
+    const want=new T.Vector3(pose.camX,camY,pose.camZ);
     R3D.camVel=R3D.camVel||new T.Vector3();
     if(R3D.camera.position.distanceTo(want)>70){
       R3D.camera.position.copy(want);
       R3D.camVel.set(0,0,0);
     }else{
       /* critically-damped spring follow */
-      const kSpring=34,cDamp=11;
+      const kSpring=38,cDamp=12;
       const ax=(want.x-R3D.camera.position.x)*kSpring-R3D.camVel.x*cDamp;
       const ay=(want.y-R3D.camera.position.y)*kSpring-R3D.camVel.y*cDamp;
       const az=(want.z-R3D.camera.position.z)*kSpring-R3D.camVel.z*cDamp;
@@ -10176,8 +10238,8 @@ function r3dFrame(dt){
       R3D.camera.position.y+=R3D.camVel.y*dt;
       R3D.camera.position.z+=R3D.camVel.z*dt;
     }
-    R3D.camera.lookAt(px+dx*9,1.4,pz+dz*9);
-    R3D.camera.rotation.z+=R3D.bank*0.12;
+    R3D.camera.lookAt(pose.lookX,pose.lookY,pose.lookZ);
+    R3D.camera.rotation.z=pose.bankRoll;
   }
   r3dPerfGuard(dt);
   r3dMinimap();
@@ -10445,6 +10507,31 @@ if(HASH==='#hostiles'){
     footWeaponMode='rifle';
     notify('HOSTILE PATROL — [Space] rifle · [G] katana · trooper + knight');
   },700);
+}
+if(HASH==='#3dvehicle'){
+  SAVE.settings.sound=false;
+  SAVE.settings.visualMode='3d';
+  R3D.forceProceduralHero=false;
+  enterCity(2);
+  SAVE.garage.chassis='hypercar';
+  SAVE.cores=Math.max(SAVE.cores,9999);
+  for(const id of CHASSIS_IDS)if(SAVE.garage.owned.indexOf(id)<0)SAVE.garage.owned.push(id);
+  setTimeout(()=>{
+    if(state!=='city')return;
+    notify('3D VEHICLE — W/S throttle · A/D steer · Shift boost · [C] cockpit');
+  },600);
+}
+if(HASH==='#3dvehicle-fallback'){
+  SAVE.settings.sound=false;
+  SAVE.settings.visualMode='3d';
+  R3D.forceProceduralHero=true;
+  enterCity(2);
+  SAVE.garage.chassis='hypercar';
+  SAVE.cores=Math.max(SAVE.cores,9999);
+  setTimeout(()=>{
+    if(state!=='city')return;
+    notify('PROCEDURAL FALLBACK — manifest GLB forced offline');
+  },600);
 }
 if(HASH==='#3dapartment'){
   SAVE.settings.sound=false;
@@ -10741,6 +10828,9 @@ window.__TEST={
   getCityPresent:()=>cityPresent,getFootCam:()=>footCam,getParkedVehicle:()=>parkedVehicle,
   getCityMode:()=>cityMode,
   disembarkVehicle,embarkVehicle,enterGarageBay,exitGarageBay,footAttack,
+  validateVehicleManifest,vehicleManifestById,vehicleManifestForChassis,chassisVehicleManifestId,
+  VEHICLE_MANIFEST_FIELDS,vehicleDriveMove,chaseCameraPose,cockpitCameraPose,
+  getVehicleManifest:()=>VEHICLE_MANIFEST,applyVehicleManifest:m=>{VEHICLE_MANIFEST=m;r3dApplyManifestSpecs();},
   stepBoostEnergy,boostSpeedMul,sanitizeVisualMode,damageVisualTier,chassisDamageAccent,
   BOOST_MAX,BOOST_DRAIN,BOOST_RECHARGE,BOOST_SPEED_MUL,
 };

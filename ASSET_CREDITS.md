@@ -35,6 +35,14 @@ keep the game fully playable.
 
 Attribution is also embedded in the GLB metadata where the author provided it. Vehicle design trademarks remain with Porsche AG; the 3D mesh is a separate CC-licensed work by the artist.
 
+## Vehicle manifest (`assets/vehicles/manifest.json`)
+
+Imported vehicles load through a single manifest instead of hardcoded paths. Each entry records:
+
+`id`, `label`, `path`, `source_url`, `author`, `license`, `scale`, `rotation`, `yOffset`, `colliderRadius`, `cockpitCameraOffset`, `chaseCameraOffset`.
+
+The runtime fetches this file on 3D boot and falls back to inline `GLB_ASSET_SPECS` defaults if fetch fails (headless tests, offline). Procedural wedges remain the canonical fallback when a GLB cannot load.
+
 ## Skipped downloads (reference only — not committed)
 
 These were supplied locally or linked during design but **not** imported:
