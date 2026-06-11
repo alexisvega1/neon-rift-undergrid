@@ -1825,11 +1825,11 @@ t('vehicleParams builds deterministic modular bodies for every chassis', () => {
   for (const id of ['skiff', 'hypercar', 'retro88', 'interceptor', 'lightcycle']) {
     const a = T.vehicleParams(id), b = T.vehicleParams(id);
     assert(a.kind === b.kind && a.bodyL === b.bodyL, 'vehicleParams not deterministic for ' + id);
-    assert(['sport', 'racer', 'luxury', 'cargo'].includes(a.kind), 'unknown body kind ' + a.kind);
+    assert(['sport', 'racer', 'luxury', 'fighter', 'blade'].includes(a.kind), 'unknown body kind ' + a.kind);
     assert(a.bodyW > 0 && a.bodyH > 0 && a.bodyL > 0 && a.noseL > 0, 'degenerate body dims for ' + id);
     kinds.add(a.kind);
   }
-  assert(kinds.size >= 2, 'chassis variety should map to multiple body kinds');
+  assert(kinds.size === 5, 'every chassis must have its own distinct silhouette kind');
 });
 
 t('drawPortrait renders every archetype bust without throwing', () => {
