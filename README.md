@@ -107,9 +107,29 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
 - **Your ship** is a modular 3D vehicle (hull, nose wedge, canopy, light strips,
   spoiler, engine glows, underglow) generated per chassis as a sport, racer, luxury,
   or cargo body, painted in your chassis and trail colors.
-- **Cameras:** a third-person chase cam follows you by default. Press **C** to drop
-  into the **cockpit camera**, which adds a yellow cockpit HUD (speed, boost bar,
-  mission feed, account). Press **C** again to pull back out.
+- **Cameras:** a spring-damped third-person chase cam follows you by default, with
+  speed-based FOV kick, banking into turns, and a slight pitch under acceleration.
+  Press **C** to drop into the **cockpit camera**, which adds a yellow cockpit HUD
+  (speed, boost bar, district + bearing, mission feed, account, and a mirrored
+  interact / objective prompt with distance and bearing to the next race ring or
+  courier drop-off). Press **C** again to pull back out.
+- **Readability:** every interaction target is marked in 3D — rift gates get spinning
+  rings with landing pads, activities get type-colored beams and arches, NPCs stand
+  as full citizen meshes with name plates and bobbing diamonds (gold when a quest
+  turn-in is ready), metro entrances get pylons, and your apartment tower is labeled.
+  Floating labels fade with distance, a pulsing ground ring snaps to whatever **E**
+  would interact with, and the classic minimap is mirrored into a DOM canvas so it
+  stays visible in 3D. Fog and sky color-grade toward each district's hue as you
+  cross borders, and fog density tracks district danger.
+- **Live objectives:** during a street race the checkpoint rings render as red torus
+  gates (the active one pulses and faces you) and rivals appear as colored vehicles;
+  courier runs project a yellow beacon over the drop-off.
+- **Boost feedback:** boosting leaves a fading trail of glow sprites and rushes thin
+  speed-line streaks past the camera; the engine glows scale up.
+- **Performance guard:** the renderer tracks a frame-time average and degrades
+  gracefully on slow machines — tier 1 drops rain and puddle glows, tier 2 also hides
+  the skyline ring and billboards, and crowd animation culls to a tighter radius.
+  It steps back up automatically when frames recover (`#3dperf` shows the live tier).
 - **Penthouse:** entering your apartment in 3D mode renders a furnished interior —
   glass wall with mullions, animated skyline traffic behind it, sunken leather
   lounge, holo table, pendant lights, trophy wall, workstation, and a rotating ship
@@ -117,6 +137,12 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
 - **Fallback:** the 3D layer is purely additive. If WebGL or the vendored module is
   unavailable (older browser, `file://`, headless tests), the game silently stays on
   the classic 2D renderer. Game state, saves, and all systems are unchanged either way.
+  Classic mode stays available on purpose: it is the canonical, fully-tested renderer
+  and the safety net for old hardware and `file://` launches.
+- **Known limitations:** there is no 3D collision — the camera and vehicle can pass
+  through buildings (the 2D simulation remains authoritative for movement). Rift
+  dives, garage flight tests, and the metro/dialog/garage panels intentionally
+  switch back to the classic renderer or DOM overlays.
 
 ### NPC portraits
 Every dialogue now opens with a **procedural portrait** — a head-and-shoulders bust
@@ -234,7 +260,7 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 
 ```sh
 node tests/pure.test.js    # 69 tests: migrations, citizen generation, property placement, metro nodes, boost math, cockpit combat math
-node tests/smoke.test.js   # 142 tests: cyberpunk sprites, 3D fallback, portraits, penthouse interior, district crowds, metro map, full RPG loop
+node tests/smoke.test.js   # 149 tests: cyberpunk sprites, 3D fallback + parity, portraits, penthouse interior, district crowds, metro map, full RPG loop
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -259,6 +285,9 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#cockpit` / `#cockpitdamage` open the isolated **cockpit POV prototype** (see below),
 `#3d` / `#3dcity` auto-drive the **3D city** with the chase camera, `#3dcockpit` does the
 same in the cockpit camera with the cockpit HUD, `#3dapartment` opens the **3D penthouse**,
+`#3dactivity` runs a looping 3D street race (rings, rivals, auto-drive),
+`#3dmetro` opens the Metro Map over the 3D city, `#3dperf` drives the 3D city with
+the live FPS / perf-tier overlay,
 and `#touchcity` shows the mobile touch HUD over the city.
 
 **QA sandbox:** every QA hash boots a storage-isolated session — demos can mutate

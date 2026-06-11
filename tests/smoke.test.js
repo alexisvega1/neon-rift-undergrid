@@ -1858,5 +1858,104 @@ t('opening an NPC dialog draws a portrait and keeps options working', () => {
   T.dlgChoose(0);
 });
 
+/* ---- 3D playability polish ---- */
+
+t('3D playability QA hashes are registered', () => {
+  for (const h of ['#3dactivity', '#3dmetro', '#3dperf'])
+    assert(T.isQAHash(h), h + ' missing from QA_HASHES');
+});
+
+t('poiList exposes every 3D interaction target with label + color', () => {
+  T.enterCity(0);
+  const c = T.getCity();
+  const pois = T.poiList(c);
+  const kinds = new Set(pois.map(p => p.kind));
+  assert(kinds.has('gate'), 'no rift gate POIs');
+  assert(kinds.has('npc'), 'no NPC POIs');
+  assert(kinds.has('metro'), 'no metro POIs');
+  assert((c.activities || []).every(a => kinds.has(a.type)), 'missing activity POIs');
+  assert(pois.filter(p => p.kind === 'gate').length === c.gates.length, 'gate POI count mismatch');
+  assert(pois.filter(p => p.kind === 'npc').length === c.npcs.length, 'NPC POI count mismatch');
+  assert(pois.filter(p => p.kind === 'metro').length === c.districts.length, 'metro POI count mismatch');
+  for (const p of pois) {
+    assert(typeof p.label === 'string' && p.label.length > 0, 'POI without a label');
+    assert(typeof p.color === 'string' && p.color[0] === '#', 'POI without a hex color: ' + p.color);
+    assert(isFinite(p.x) && isFinite(p.y), 'POI with bad coords');
+  }
+  assert(T.poiList(null).length === 0, 'poiList(null) must return an empty list');
+});
+
+t('POI_COLORS covers every activity type', () => {
+  for (const type of ['race', 'courier', 'hack', 'market', 'ambush', 'faction'])
+    assert(typeof T.POI_COLORS[type] === 'string', 'no POI color for activity ' + type);
+});
+
+t('city race progresses while visualMode is 3d', () => {
+  const save = T.getSave();
+  const prev = save.settings.visualMode;
+  save.settings.visualMode = '3d';
+  T.enterCity(2);
+  const spot = (T.getCity().activities || []).find(a => a.type === 'race') || { d: 2, type: 'race' };
+  T.startCityActivity(spot);
+  const act = T.getCityAct();
+  assert(act && act.type === 'race', 'race did not start in 3d mode');
+  const t0 = act.t;
+  cstep(12);
+  assert(act.t > t0, 'activity clock frozen in 3d mode');
+  /* drive through every ring to finish the race */
+  for (const ring of act.rings) { T.cityPos.x = ring.x; T.cityPos.y = ring.y; T.cityUpdate(1 / 60); }
+  if (T.getCityAct()) T.finishCityActivity(!!act.done);
+  assert(!T.getCityAct(), 'race did not resolve in 3d mode');
+  save.settings.visualMode = prev;
+});
+
+t('apartment entry and exit work while visualMode is 3d', () => {
+  const save = T.getSave();
+  const prev = save.settings.visualMode;
+  save.settings.visualMode = '3d';
+  T.enterCity(2);
+  save.cores = 99999;
+  if (!T.hasProperty('apartment')) T.buyProperty('apartment', 2);
+  T.enterApartment();
+  assert(T.getCityMode() === 'apartment', 'apartment did not open in 3d mode');
+  T.updateApartment(1 / 60);
+  T.renderApartment(); // classic fallback path must still render in Node
+  T.exitApartment();
+  assert(T.getCityMode() === 'street', 'apartment did not exit in 3d mode');
+  save.settings.visualMode = prev;
+});
+
+t('metro opens and travels from a 3d city', () => {
+  const save = T.getSave();
+  const prev = save.settings.visualMode;
+  save.settings.visualMode = '3d';
+  T.enterCity(0);
+  T.toggleMetro();
+  assert(T.getCityPanel() === 'metro', 'metro panel did not open in 3d mode');
+  save.cores = 9999;
+  const dest = T.getCity().districts.findIndex((d, i) => i !== T.cityPos.d && T.canMetroTravel(i));
+  if (dest >= 0) {
+    T.metroTravel(dest);
+    assert(T.cityPos.d === dest, 'metro travel failed in 3d mode');
+  }
+  if (T.getCityPanel()) T.closePanel();
+  save.settings.visualMode = prev;
+});
+
+t('rift entry from a 3d city starts a classic run', () => {
+  const save = T.getSave();
+  const prev = save.settings.visualMode;
+  save.settings.visualMode = '3d';
+  save.settings.party = 1;
+  T.enterCity(0);
+  const gate = T.getCity().gates[0];
+  T.startRun(T.getCity().districts[gate.d]);
+  assert(T.state === 'run', 'rift dive did not start from 3d city');
+  step(10);
+  T.endRun(false);
+  assert(T.state === 'over', 'run did not end cleanly');
+  save.settings.visualMode = prev;
+});
+
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
