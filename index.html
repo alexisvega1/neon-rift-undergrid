@@ -211,7 +211,14 @@
   .citypanel.on{display:flex;}
   #invGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));
     gap:10px;width:min(840px,92vw);max-height:40vh;overflow-y:auto;padding:4px;}
-  #metroGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:min(720px,94vw);}
+  #metroGrid{display:none;}
+  #metroLayout{display:flex;gap:18px;align-items:flex-start;justify-content:center;flex-wrap:wrap;width:min(920px,96vw);}
+  #metroCanvas{width:min(520px,92vw);height:auto;border:1px solid var(--line);border-radius:8px;
+    background:rgba(4,8,18,.95);cursor:pointer;box-shadow:0 0 24px rgba(61,242,255,.08);}
+  #metroSide{flex:1;min-width:240px;max-width:360px;text-align:left;}
+  #metroDetail{font-size:12.5px;line-height:1.65;color:#cfe0ff;margin-bottom:10px;padding:10px 12px;
+    background:rgba(8,12,26,.85);border:1px solid var(--line);border-radius:6px;}
+  .metrolegend{font-size:10px;letter-spacing:.14em;color:#8fa6d9;margin-top:6px;}
   .metrocell{min-height:74px;padding:8px 6px;font-size:9.5px;letter-spacing:.1em;
     border:1px solid var(--line);border-radius:6px;background:rgba(8,12,26,.92);cursor:pointer;
     color:#cfe0ff;text-align:center;line-height:1.35;}
@@ -474,10 +481,17 @@
 
 <div id="metro" class="citypanel">
   <h2>METRO MAP</h2>
-  <p class="dim"><span class="cores">⬡ <span id="metroCores">0</span></span> · fast travel to discovered districts · click a node</p>
-  <div id="metroGrid"></div>
-  <div id="metroDetail" class="dim"></div>
-  <div id="metroProps"></div>
+  <p class="dim"><span class="cores">⬡ <span id="metroCores">0</span></span> · transit lines · click a station · [M] close</p>
+  <div id="metroLayout">
+    <div>
+      <canvas id="metroCanvas" width="520" height="360"></canvas>
+      <p class="metrolegend">◉ discovered · ◌ locked · pulsing ring = you are here · ⌂ owned property</p>
+    </div>
+    <div id="metroSide">
+      <div id="metroDetail"></div>
+      <div id="metroProps"></div>
+    </div>
+  </div>
   <button id="btnMetroClose">Close [M]</button>
 </div>
 
@@ -767,6 +781,22 @@ function activitySpotPos(citySeed,dIdx){
   const cx=col*980+490,cy=(row-LEGACY_DISTRICT_ROW)*1150+40;
   const ang=rng()*Math.PI*2,rad=95+rng()*95;
   return {x:cx+Math.cos(ang)*rad,y:cy+Math.sin(ang)*rad};
+}
+function propertyWorldPos(citySeed,propId,dIdx){
+  const roster=genDistricts(citySeed||1);
+  const d=roster[clamp(Math.floor(dIdx)||0,0,roster.length-1)];
+  const rng=mulberry32(((citySeed^hashStr('prop'+propId))>>>0)+dIdx*131);
+  const cx=d.col*980+490,cy=(d.row-LEGACY_DISTRICT_ROW)*1150+40;
+  const ang=rng()*Math.PI*2,rad=130+rng()*70;
+  return {x:Math.round(cx+Math.cos(ang)*rad),y:Math.round(cy+Math.sin(ang)*rad)};
+}
+function metroNodePos(col,row){
+  return {x:56+col*100,y:48+row*78};
+}
+function metroNodeAt(px,py){
+  const col=clamp(Math.round((px-56)/100),0,DISTRICT_COLS-1);
+  const row=clamp(Math.round((py-48)/78),0,DISTRICT_ROWS-1);
+  return clamp(row*DISTRICT_COLS+col,0,DISTRICT_COUNT-1);
 }
 function buildRaceCheckpoints(seed,dIdx,n){
   const rng=mulberry32(seed||1),origin=activitySpotPos(seed,dIdx),pts=[];
@@ -1172,8 +1202,8 @@ function composeEnding(s){
    write to a real campaign. Every demo hash MUST be listed here — a smoke
    test extracts hash literals from the source and fails if one is missing. */
 const QA_HASHES=['#demo','#demo2','#city','#citydlg','#courier','#data','#cyber','#build',
-  '#garage','#highlevel','#map','#race','#ship','#shipdemo','#touch','#touchcity',
-  '#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d'];
+  '#garage','#highlevel','#map','#metromap','#apartment','#apartmentinside','#race','#ship','#shipdemo',
+  '#touch','#touchcity','#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d'];
 function isQAHash(h){return typeof h==='string'&&QA_HASHES.indexOf(h)>=0;}
 /* ---- cockpit combat math (pure) ----
    Coordinates: threats live in a normalized flight corridor — x,y in [-1,1]
@@ -1353,6 +1383,12 @@ window.addEventListener('keydown',e=>{
   }
   if(k==='escape'&&state==='build')closeBuild();
   if(state==='city'){
+    if(cityMode==='apartment'){
+      if(k==='e')apartmentInteract();
+      else if(k==='escape'&&!cityPanel)exitApartment();
+      else if(k==='i'&&!shopFromCity)togglePanel('inv');
+      else if(k==='escape'&&cityPanel)closePanel();
+    } else {
     if(cityPanel==='dialog'&&k>='1'&&k<='4')dlgChoose(+k-1);
     else if(k==='e')interact();
     else if(k==='i'&&!shopFromCity)togglePanel('inv');
@@ -1361,6 +1397,7 @@ window.addEventListener('keydown',e=>{
     else if(k==='escape'){
       if(shopFromCity){shopFromCity=false;show(null);$('cityhud').classList.add('on');}
       else if(cityPanel)closePanel();
+    }
     }
   }
 });
@@ -2093,34 +2130,13 @@ function metroTravel(dIdx){
 function renderMetro(){
   if(!city)return;
   $('metroCores').textContent=SAVE.cores;
-  let html='';
-  for(let i=0;i<city.districts.length;i++){
-    const d=city.districts[i],seen=SAVE.discovered.indexOf(d.id)>=0;
-    const owner=districtOwner(d.id),col=owner?FACTIONS[owner].color:'#3df2ff';
-    const ev=eventIn(i),here=i===cityPos.d;
-    let icons='⦿';
-    if(ev)icons+=EVENTS[ev.id].icon;
-    for(const id of PROPERTY_IDS){
-      const p=SAVE.properties[id];
-      if(p&&p.owned&&p.d===i)icons+=PROPERTY_DEFS[id].icon;
-    }
-    if(city.activities&&city.activities[i]&&city.activities[i].type==='race')icons+='◎';
-    html+='<button class="metrocell'+(seen?'':' locked')+(here?' here':'')+'" data-metro="'+i+'" '+
-      (seen?'':'disabled')+' style="border-color:'+(seen?col+'55':'#334')+'">'+
-      '<span style="color:'+(seen?col:'#556')+'">'+(seen?d.name:'???')+'</span>'+
-      '<span class="mic">'+icons+'</span></button>';
-  }
-  $('metroGrid').innerHTML=html;
-  const d=city.districts[cityPos.d],owner=districtOwner(d.id);
-  const standing=owner?factionStanding(SAVE.rep[owner]):null;
-  $('metroDetail').innerHTML='<b>'+d.name+'</b> · '+(owner?FACTIONS[owner].name:'contested')+
-    (standing?' · standing: <span style="color:'+FACTIONS[owner].color+'">'+standing.name+'</span>':'')+
-    '<br>Travel cost: ⬡ '+metroTravelCostTo(cityPos.d)+' · seen '+
-    SAVE.discovered.length+'/'+DISTRICT_COUNT+' districts';
+  if(metroSelectIdx==null||metroSelectIdx<0)metroSelectIdx=cityPos.d;
+  drawMetroMap();
+  renderMetroDetail(metroSelectIdx);
   let ph='';
   for(const id of PROPERTY_IDS){
     const def=PROPERTY_DEFS[id],p=SAVE.properties[id];
-    const listed=p.d===cityPos.d||(!p.owned&&def.defaultD===cityPos.d);
+    const listed=p.d===metroSelectIdx||(!p.owned&&def.defaultD===metroSelectIdx);
     if(!listed)continue;
     const upg=p.owned?propertyUpgradeCost(id,p.level):propertyBuyCost(id);
     ph+='<div class="metroprop" style="border-color:'+(p.owned?'#7dff8a55':'#445')+'">'+
@@ -2134,11 +2150,98 @@ function renderMetro(){
       (id==='workshop'&&p.owned?'<br><button class="sbuy" data-aptworkshop="1">Open Workshop</button>':'')+
       '</div>';
   }
-  $('metroProps').innerHTML=ph||'<p class="dim">No property listings in this district.</p>';
+  $('metroProps').innerHTML=ph||'<p class="dim">No property listings at this station.</p>';
+}
+function renderMetroDetail(dIdx){
+  if(!city||dIdx==null)return;
+  const d=city.districts[dIdx],seen=SAVE.discovered.indexOf(d.id)>=0;
+  const owner=districtOwner(d.id),col=owner?FACTIONS[owner].color:'#3df2ff';
+  const standing=owner?factionStanding(SAVE.rep[owner]):null;
+  const ev=eventIn(dIdx);
+  const act=city.activities&&city.activities[dIdx];
+  let props='';
+  for(const id of PROPERTY_IDS){
+    const p=SAVE.properties[id];
+    if(p&&p.owned&&p.d===dIdx)props+=PROPERTY_DEFS[id].icon+' '+PROPERTY_DEFS[id].name+' (tier '+p.level+') · ';
+  }
+  const travel=seen&&dIdx!==cityPos.d?'⬡ '+metroTravelCostTo(dIdx):'—';
+  $('metroDetail').innerHTML=(seen?'<b style="color:'+col+'">'+d.name+'</b>':'<b>???</b> (undiscovered)')+
+    '<br>'+(owner?FACTIONS[owner].name+' territory':'contested')+
+    (standing?' · <span style="color:'+col+'">'+standing.name+'</span>':'')+
+    (ev?'<br><span style="color:#ffe14d">'+EVENTS[ev.id].icon+' '+EVENTS[ev.id].name+'</span>':'')+
+    (act?'<br>Activity: '+ACTIVITY_LABELS[act.type]:'')+
+    (props?'<br>Owned: '+props:'')+
+    '<br>Travel: '+travel+
+    (dIdx===cityPos.d?'<br><span style="color:#ffe14d">YOU ARE HERE</span>':'');
+}
+function drawMetroMap(){
+  const mc=$('metroCanvas');if(!mc||!mc.getContext)return;
+  const g=mc.getContext('2d'),W=mc.width,H=mc.height;
+  g.setTransform(1,0,0,1,0,0);
+  g.fillStyle='#060912';g.fillRect(0,0,W,H);
+  const rowCols=['#3df2ff','#ff2bd6','#ffe14d','#7dff8a'];
+  const colCols=['#b96bff','#ff7ad9','#8fd6ff','#ff9b3d','#3df2ff'];
+  /* horizontal transit lines */
+  for(let row=0;row<DISTRICT_ROWS;row++){
+    const y=metroNodePos(0,row).y;
+    g.strokeStyle=rowCols[row%rowCols.length]+'88';g.lineWidth=5;g.lineCap='round';
+    g.beginPath();g.moveTo(metroNodePos(0,row).x,y);g.lineTo(metroNodePos(DISTRICT_COLS-1,row).x,y);g.stroke();
+    g.strokeStyle=rowCols[row%rowCols.length]+'33';g.lineWidth=9;
+    g.beginPath();g.moveTo(metroNodePos(0,row).x,y);g.lineTo(metroNodePos(DISTRICT_COLS-1,row).x,y);g.stroke();
+  }
+  /* vertical transit lines */
+  for(let col=0;col<DISTRICT_COLS;col++){
+    const x=metroNodePos(col,0).x;
+    g.strokeStyle=colCols[col%colCols.length]+'66';g.lineWidth=4;g.lineCap='round';
+    g.beginPath();g.moveTo(x,metroNodePos(col,0).y);g.lineTo(x,metroNodePos(col,DISTRICT_ROWS-1).y);g.stroke();
+  }
+  /* station nodes */
+  for(let i=0;i<city.districts.length;i++){
+    const d=city.districts[i],col=d.col,row=d.row;
+    const np=metroNodePos(col,row);
+    const seen=SAVE.discovered.indexOf(d.id)>=0;
+    const ownerF=districtOwner(d.id),ring=ownerF?FACTIONS[ownerF].color:'#3df2ff';
+    const here=i===cityPos.d,sel=i===metroSelectIdx;
+    const pulse=here?1+0.12*Math.sin(menuT*4):1;
+    if(here){
+      g.strokeStyle='#ffe14d';g.lineWidth=2;g.globalAlpha=0.45+0.25*Math.sin(menuT*5);
+      g.beginPath();g.arc(np.x,np.y,18*pulse,0,Math.PI*2);g.stroke();g.globalAlpha=1;
+    }
+    if(sel&&!here){g.strokeStyle='#ffffff55';g.lineWidth=2;g.beginPath();g.arc(np.x,np.y,14,0,Math.PI*2);g.stroke();}
+    g.fillStyle=seen?ring+'33':'#1a2038';
+    g.strokeStyle=seen?ring:'#445';
+    g.lineWidth=sel?3:2;
+    g.beginPath();g.arc(np.x,np.y,seen?10:8,0,Math.PI*2);g.fill();g.stroke();
+    g.fillStyle=seen?'#cfe0ff':'#556';
+    g.font='9px monospace';g.textAlign='center';
+    g.fillText(seen?d.name.split(' ')[0]:'???',np.x,np.y+22);
+    if(evIcon(i))g.fillText(EVENTS[eventIn(i).id].icon,np.x+14,np.y-12);
+    let px=np.x-10,py=np.y-18;
+    for(const id of PROPERTY_IDS){
+      const p=SAVE.properties[id];
+      if(p&&p.owned&&p.d===i){
+        g.fillStyle='#ffe14d';g.font='11px monospace';
+        g.fillText(PROPERTY_DEFS[id].icon,px,py);px+=12;
+      }
+    }
+  }
+  g.font='10px monospace';g.fillStyle='#8fa6d9';g.textAlign='left';
+  g.fillText('NEON RIFT TRANSIT',12,16);
+}
+function evIcon(i){return eventIn(i);}
+function metroCanvasClick(ev){
+  const mc=$('metroCanvas');if(!mc)return;
+  const r=mc.getBoundingClientRect(),sx=mc.width/r.width,sy=mc.height/r.height;
+  const x=(ev.clientX-r.left)*sx,y=(ev.clientY-r.top)*sy;
+  const idx=metroNodeAt(x,y);
+  metroSelectIdx=idx;
+  if(!canMetroTravel(idx)){notify('District not discovered — explore on foot first');drawMetroMap();renderMetroDetail(idx);return;}
+  if(idx!==cityPos.d)metroTravel(idx);
+  else{drawMetroMap();renderMetroDetail(idx);renderMetro();}
 }
 function toggleMetro(){
   if(cityPanel==='metro'){closePanel();return;}
-  closePanel();cityPanel='metro';
+  closePanel();cityPanel='metro';metroSelectIdx=cityPos.d;
   renderMetro();$('metro').classList.add('on');SFX.click();
 }
 function materialText(m){return 'scrap '+m.scrap+' · circuits '+m.circuit+' · prisms '+m.prism;}
@@ -4049,6 +4152,7 @@ const DW=980,DH=1150;
 const SIGN_GLYPHS='ネオリフ電脳市場鋼雨光霊';
 let city=null,cityPanel=null,nearThing=null,lastDistrict=null,shopFromCity=false,cityAct=null,cityActVel={vx:0,vy:0};
 const cityPos={x:0,y:40,aim:0,d:2};
+let metroSelectIdx=2,cityMode='street',aptPlayer={x:400,y:480},aptReturn=null,aptNear=null;
 let dlg=null,vendorSold={};
 function hueHex(h){
   const f=n=>{
@@ -4142,7 +4246,7 @@ function enterCity(dIdx){
   const d=city.districts[clamp(dIdx==null?2:dIdx,0,DISTRICT_COUNT-1)];
   const st=d.station||{x:d.cx,y:d.cy+70};
   cityPos.x=st.x;cityPos.y=st.y;cityPos.d=d.i;
-  run=null;state='city';cityPanel=null;shopFromCity=false;
+  run=null;state='city';cityPanel=null;shopFromCity=false;cityMode='street';aptReturn=null;
   resetBoost();
   show(null);
   $('cityhud').classList.add('on');
@@ -4252,6 +4356,11 @@ function cityUpdate(dt){
     const d2=dist2(cityPos.x,cityPos.y,p.x,p.y);
     if(d2<bd*1.2&&d2<95*95){bd=d2;nearThing={kind:'activity',act:a};}
   }
+  const aptPos=ownedPropertyPos('apartment');
+  if(aptPos&&cityPos.d===SAVE.properties.apartment.d){
+    const d2=dist2(cityPos.x,cityPos.y,aptPos.x,aptPos.y);
+    if(d2<95*95&&d2<bd){bd=d2;nearThing={kind:'apartment',pos:aptPos};}
+  }
   const hint=$('interactHint');
   if(cityAct)hint.style.display='none';
   else if(nearThing){
@@ -4262,6 +4371,8 @@ function cityUpdate(dt){
       hint.textContent=(touchInput.enabled?'DIVE':'[E] DIVE')+(np>1?' ×'+np+' SQUAD':'')+' — '+d.mod.label+' · '+d.mod.desc;
     } else if(nearThing.kind==='activity'){
       hint.textContent=(touchInput.enabled?'START':'[E] START')+' — '+ACTIVITY_LABELS[nearThing.act.type];
+    } else if(nearThing.kind==='apartment'){
+      hint.textContent=(touchInput.enabled?'ENTER':'[E] ENTER')+' — Your Apartment (tier '+apartmentTier()+')';
     } else {
       const n=nearThing.npc;
       const ready=NPCQuestReady(n);
@@ -4278,11 +4389,13 @@ function NPCQuestReady(n){
   return false;
 }
 function interact(){
-  if(!nearThing||cityPanel||shopFromCity)return;
+  if(!nearThing||cityPanel||shopFromCity||cityMode==='apartment')return;
   if(nearThing.kind==='gate'){
     startRun(city.districts[nearThing.gate.d]);
   } else if(nearThing.kind==='activity'){
     startCityActivity(nearThing.act);
+  } else if(nearThing.kind==='apartment'){
+    enterApartment();
   } else openDialog(nearThing.npc);
 }
 const RIVAL_NAMES=['VANTA','ROOK','SPECTER','BLACKWIRE','HEX-7','NYX','JOLT','KESTREL'];
@@ -4387,6 +4500,182 @@ function finishCityActivity(success){
   }
   cityAct=null;
   updateActivityHUD();
+}
+/* ---------- apartment: exterior + interior ---------- */
+function ownedPropertyPos(id){
+  const p=SAVE.properties[id];
+  if(!p||!p.owned||p.d==null)return null;
+  return propertyWorldPos(SAVE.citySeed,id,p.d);
+}
+function apartmentTier(){const p=SAVE.properties.apartment;return p&&p.owned?p.level:0;}
+function apartmentZones(tier){
+  const z=[
+    {id:'exit',x:400,y:520,r:50,label:'Exit to City'},
+    {id:'stash',x:170,y:290,r:42,label:'Stash / Inventory'},
+    {id:'save',x:610,y:190,r:44,label:'Save Terminal'},
+    {id:'garage',x:610,y:410,r:48,label:'Garage Display'},
+    {id:'rest',x:400,y:310,r:44,label:'Rest & Repair'},
+    {id:'trophy',x:120,y:170,r:52,label:'Trophy Wall'},
+  ];
+  if(tier>=2)z.push({id:'lounge',x:280,y:380,r:55,label:'Lounge'});
+  if(tier>=3)z.push({id:'view',x:700,y:300,r:58,label:'Penthouse View'});
+  return z;
+}
+function enterApartment(){
+  if(!hasProperty('apartment')||cityMode==='apartment')return;
+  const pos=ownedPropertyPos('apartment');
+  if(!pos)return;
+  aptReturn={x:cityPos.x,y:cityPos.y,d:cityPos.d,aim:cityPos.aim};
+  cityMode='apartment';
+  aptPlayer={x:400,y:460};
+  closePanel();
+  $('cityhud').classList.remove('on');
+  notify('Entered your apartment — WASD walk · E interact · Esc exit door');
+  SFX.click();
+}
+function exitApartment(){
+  if(cityMode!=='apartment'||!aptReturn)return;
+  cityPos.x=aptReturn.x;cityPos.y=aptReturn.y;cityPos.d=aptReturn.d;cityPos.aim=aptReturn.aim;
+  cityMode='street';aptReturn=null;aptNear=null;
+  $('cityhud').classList.add('on');
+  SFX.click();
+}
+function updateApartment(dt){
+  const tier=apartmentTier(),sp=220;
+  let mx=0,my=0;
+  if(keys['w']||keys['arrowup'])my-=1;
+  if(keys['s']||keys['arrowdown'])my+=1;
+  if(keys['a']||keys['arrowleft'])mx-=1;
+  if(keys['d']||keys['arrowright'])mx+=1;
+  if(touchInput.enabled){mx+=touchInput.mx;my+=touchInput.my;}
+  if(mx||my){
+    const l=Math.hypot(mx,my);
+    aptPlayer.x=clamp(aptPlayer.x+mx/l*sp*dt,70,730);
+    aptPlayer.y=clamp(aptPlayer.y+my/l*sp*dt,90,560);
+  }
+  aptNear=null;
+  let bd=999999;
+  for(const z of apartmentZones(tier)){
+    const d2=dist2(aptPlayer.x,aptPlayer.y,z.x,z.y);
+    if(d2<(z.r*z.r)&&d2<bd){bd=d2;aptNear=z;}
+  }
+  const hint=$('interactHint');
+  if(aptNear){
+    hint.style.display='block';
+    hint.textContent=(touchInput.enabled?'USE':'[E]')+' — '+aptNear.label;
+  } else hint.style.display='none';
+}
+function apartmentInteract(){
+  if(!aptNear)return;
+  if(aptNear.id==='exit'){exitApartment();return;}
+  if(aptNear.id==='stash'){togglePanel('inv');return;}
+  if(aptNear.id==='save'){openDataPanel();return;}
+  if(aptNear.id==='garage'){openGarage();return;}
+  if(aptNear.id==='rest'){
+    if(run&&run.players)for(const pl of run.players)pl.hp=pl.maxhp;
+    notify('Hull synced · systems nominal');
+    SFX.levelup();return;
+  }
+  if(aptNear.id==='trophy'){
+    const st=SAVE.stats;
+    notify('Rifts sealed: '+(st.wins||0)+' · Races: '+(SAVE.cityStats.race||0)+
+      ' · Sorties: '+(SAVE.cityStats.cockpit||0));
+    return;
+  }
+  if(aptNear.id==='lounge'){notify('Sunken lounge — tier '+apartmentTier()+' comfort');return;}
+  if(aptNear.id==='view'){notify('Panoramic Undergrid view — neon rain on glass');return;}
+}
+function drawApartmentBuilding(x,y,tier){
+  const w=118+tier*8,h=52+tier*4,roof=18+tier*3;
+  ctx.fillStyle='rgba(0,0,0,0.35)';
+  ctx.beginPath();ctx.ellipse(x,y+h+16,42,14,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#c4a574';
+  ctx.fillRect(x-w/2,y-h/2,w,h);
+  ctx.fillStyle='#8b6914';
+  ctx.fillRect(x-w/2-roof,y-h/2-roof,w+roof*2,roof);
+  ctx.strokeStyle='#ffe14d88';ctx.lineWidth=1.5;
+  ctx.strokeRect(x-w/2-roof+2,y-h/2-roof+2,w+roof*2-4,roof-4);
+  ctx.fillStyle='rgba(255,220,140,0.55)';
+  for(let wx=x-w/2+10;wx<x+w/2-14;wx+=18)ctx.fillRect(wx,y-h/2+8,10,8);
+  ctx.fillStyle='rgba(180,220,255,0.25)';
+  ctx.fillRect(x+w/2-22,y-h/2+6,14,h-12);
+  ctx.strokeStyle='#3df2ff';ctx.lineWidth=1.2;
+  ctx.strokeRect(x+w/2-22,y-h/2+6,14,h-12);
+  ctx.globalCompositeOperation='lighter';
+  drawGlow(x,y,28,'#ffb347',0.35);
+  ctx.globalCompositeOperation='source-over';
+  ctx.font='700 11px monospace';ctx.textAlign='center';ctx.fillStyle='#ffe14d';
+  ctx.fillText('APT · T'+tier,x,y-h/2-roof-8);
+  ctx.strokeStyle='#3df2ff55';ctx.lineWidth=2;
+  ctx.beginPath();ctx.ellipse(x,y+h+10,34,12,0,0,Math.PI*2);ctx.stroke();
+}
+function renderApartment(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  const tier=apartmentTier(),Wc=W,Hc=H;
+  const bg=ctx.createLinearGradient(0,0,Wc,Hc);
+  bg.addColorStop(0,'#1a120c');bg.addColorStop(0.45,'#2a1f16');bg.addColorStop(1,'#120e18');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,Wc,Hc);
+  /* wood panels */
+  ctx.fillStyle='rgba(90,62,38,0.55)';
+  for(let i=0;i<8;i++)ctx.fillRect(0,i*90,Wc*0.55,4);
+  /* penthouse glass wall tier 3+ */
+  if(tier>=3){
+    const gv=ctx.createLinearGradient(Wc*0.62,0,Wc,0);
+    gv.addColorStop(0,'rgba(80,140,200,0.08)');gv.addColorStop(1,'rgba(61,242,255,0.18)');
+    ctx.fillStyle=gv;ctx.fillRect(Wc*0.58,40,Wc*0.4,Hc-80);
+    ctx.strokeStyle='rgba(61,242,255,0.35)';ctx.lineWidth=2;
+    for(let gy=50;gy<Hc-60;gy+=40){ctx.beginPath();ctx.moveTo(Wc*0.58,gy);ctx.lineTo(Wc-20,gy);ctx.stroke();}
+    ctx.fillStyle='rgba(61,242,255,0.12)';
+    for(let i=0;i<12;i++){
+      const bx=Wc*0.62+hash(i,2,tier)*Wc*0.34,by=60+hash(i,3,tier)*(Hc-140);
+      ctx.fillRect(bx,by,8,14+hash(i,4,tier)*40);
+    }
+  }
+  /* sunken lounge */
+  ctx.fillStyle='rgba(20,14,10,0.75)';
+  ctx.beginPath();
+  ctx.ellipse(400,340,180+(tier>=2?40:0),90+(tier>=2?20:0),0,0,Math.PI*2);
+  ctx.fill();
+  ctx.strokeStyle='rgba(196,165,116,0.45)';ctx.lineWidth=2;ctx.stroke();
+  /* low sofa */
+  ctx.fillStyle='#5c4030';
+  ctx.fillRect(320,300,160,28);ctx.fillRect(300,328,200,18);
+  /* holo workstation */
+  ctx.globalCompositeOperation='lighter';
+  drawGlow(610,190,40,'#3df2ff',0.5+0.2*Math.sin(menuT*3));
+  ctx.globalCompositeOperation='source-over';
+  ctx.strokeStyle='#3df2ff';ctx.lineWidth=1.5;
+  ctx.strokeRect(560,160,100,60);
+  ctx.fillStyle='rgba(61,242,255,0.15)';ctx.fillRect(562,162,96,56);
+  /* garage ship nook */
+  if(tier>=1){
+    ctx.save();ctx.translate(610,410);
+    drawInterceptor(0,0,-0.3,{color:selectedChassis().color,t:menuT,chassis:SAVE.garage.chassis,
+      trailColor:selectedTrail().color,scale:0.85,boost:0.35,
+      player:{weapons:[{id:'blaster',lvl:2}]}});
+    ctx.restore();
+  }
+  /* trophy wall */
+  if(tier>=1){
+    ctx.font='10px monospace';ctx.textAlign='left';ctx.fillStyle='#ffe14d';
+    ctx.fillText('⌂ RIFTS '+ (SAVE.stats.wins||0),90,150);
+    ctx.fillText('◎ RACES '+(SAVE.cityStats.race||0),90,168);
+    ctx.fillText('◈ SORTIES '+(SAVE.cityStats.cockpit||0),90,186);
+  }
+  /* player avatar dot */
+  ctx.fillStyle='#3df2ff';
+  ctx.beginPath();ctx.arc(aptPlayer.x,aptPlayer.y,8,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#ffffff';ctx.lineWidth=2;ctx.stroke();
+  for(const z of apartmentZones(tier)){
+    if(aptNear===z){
+      ctx.strokeStyle='#ffe14d';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(z.x,z.y,z.r,0,Math.PI*2);ctx.stroke();
+    }
+  }
+  ctx.font='700 14px monospace';ctx.textAlign='center';ctx.fillStyle='#c4a574';
+  ctx.fillText('APARTMENT · TIER '+tier,Wc/2,28);
+  ctx.font='10px monospace';ctx.fillStyle='#8fa6d9';
+  ctx.fillText('[WASD] walk · [E] interact · door to exit',Wc/2,Hc-18);
 }
 /* ---------- city: render ---------- */
 function cityRender2p5d(){
@@ -4683,6 +4972,18 @@ function cityRender(){
       ctx.fillText(r.name+(r.done?' ✓':' · '+Math.min(r.ring+1,cityAct.rings.length)+'/'+cityAct.rings.length),r.x,r.y-22);
     }
   }
+  /* owned apartment building */
+  const aptPos=ownedPropertyPos('apartment');
+  if(aptPos){
+    const ad=SAVE.properties.apartment.d;
+    if(aptPos.x>=camx-140&&aptPos.x<=camx+W+140){
+      drawApartmentBuilding(aptPos.x,aptPos.y,apartmentTier());
+      if(nearThing&&nearThing.kind==='apartment'){
+        ctx.font='11px monospace';ctx.textAlign='center';ctx.fillStyle='#ffe14d';
+        ctx.fillText('YOUR APARTMENT',aptPos.x,aptPos.y-48);
+      }
+    }
+  }
   /* player rig */
   ctx.globalCompositeOperation='lighter';
   drawGlow(cityPos.x,cityPos.y,30,'#3df2ff',0.5);
@@ -4723,6 +5024,10 @@ function cityRender(){
     ctx.fillStyle=seen?'#8fd6ff':'#3b4664';
     ctx.fillRect(x+cell/2-1,y+cell/2-1,2,2);
     if(i===cityPos.d){ctx.strokeStyle='#ffffff';ctx.lineWidth=1.5;ctx.strokeRect(x+0.5,y+0.5,cell-1,cell-1);}
+    if(SAVE.properties.apartment.owned&&SAVE.properties.apartment.d===i){
+      ctx.font='9px monospace';ctx.textAlign='right';ctx.fillStyle='#ffe14d';
+      ctx.fillText('⌂',x+cell-2,y+cell-3);
+    }
   });
 }
 /* ---------- dialogue ---------- */
@@ -5201,15 +5506,8 @@ $('btnSalvageAll').addEventListener('click',()=>{salvageAllLowerValue();renderIn
 $('btnWorkshop').addEventListener('click',openWorkshop);
 $('btnWsClose').addEventListener('click',closePanel);
 $('btnMetroClose').addEventListener('click',closePanel);
-$('metroGrid').addEventListener('click',e=>{
-  let n=e.target;
-  while(n&&n!==$('metroGrid')&&(!n.dataset||n.dataset.metro==null))n=n.parentNode;
-  if(!n||!n.dataset||n.dataset.metro==null)return;
-  const dIdx=+n.dataset.metro;
-  if(dIdx===cityPos.d)return;
-  if(!canMetroTravel(dIdx)){notify('District not discovered — explore on foot first');return;}
-  metroTravel(dIdx);
-});
+const metroCanvasEl=$('metroCanvas');
+if(metroCanvasEl)metroCanvasEl.addEventListener('click',metroCanvasClick);
 $('metroProps').addEventListener('click',e=>{
   const t=e.target;
   if(!t||!t.dataset)return;
@@ -6149,8 +6447,14 @@ function frame(ts){
     return;
   }
   if(state==='run')update(dt);
-  else if(state==='city'&&!cityInputBlocked())cityUpdate(dt);
-  if(state==='city')cityRender();else render();
+  else if(state==='city'&&cityMode==='apartment'){
+    if(!cityInputBlocked())updateApartment(dt);
+  } else if(state==='city'&&!cityInputBlocked())cityUpdate(dt);
+  if(state==='city'){
+    if(cityMode==='apartment')renderApartment();
+    else cityRender();
+    if(cityPanel==='metro')drawMetroMap();
+  } else render();
   updateHUD();
   refreshTouchHUD();
 }
@@ -6233,10 +6537,24 @@ if(HASH==='#garage'||HASH==='#shipdemo'){
   SAVE.settings.sound=false;SAVE.cores=Math.max(SAVE.cores,9999);
   renderGarage();show('garage');
 }
-if(HASH==='#map'){
+if(HASH==='#map'||HASH==='#metromap'){
   SAVE.settings.sound=false;enterCity(2);
   for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
   toggleMetro();
+}
+if(HASH==='#apartment'){
+  SAVE.settings.sound=false;enterCity(2);
+  SAVE.cores=Math.max(SAVE.cores,5000);
+  if(!SAVE.properties.apartment.owned)buyProperty('apartment',2);
+  else{SAVE.properties.apartment.d=2;SAVE.properties.apartment.owned=true;SAVE.properties.apartment.level=Math.max(1,SAVE.properties.apartment.level);}
+  const ap=ownedPropertyPos('apartment');
+  if(ap){cityPos.x=ap.x+36;cityPos.y=ap.y+24;cityPos.d=SAVE.properties.apartment.d;}
+}
+if(HASH==='#apartmentinside'){
+  SAVE.settings.sound=false;enterCity(2);
+  SAVE.cores=Math.max(SAVE.cores,5000);
+  if(!SAVE.properties.apartment.owned)buyProperty('apartment',2);
+  enterApartment();
 }
 if(HASH==='#workshop'){
   SAVE.settings.sound=false;enterCity(2);
@@ -6374,6 +6692,10 @@ window.__TEST={
 	  openWorkshop,renderWorkshop,rerollEquipped,upgradeWorkshopTier,buyPermit,buyInfluence,
 	  startCityActivity,finishCityActivity,getCityAct:()=>cityAct,
 	  cityInputBlocked,updateActivityHUD,initRaceRivals,stepRaceRivals,racePosition,
+	  propertyWorldPos,metroNodePos,metroNodeAt,ownedPropertyPos,drawMetroMap,renderMetroDetail,
+	  getCityMode:()=>cityMode,setCityMode:m=>{cityMode=m;},enterApartment,exitApartment,
+	  updateApartment,renderApartment,apartmentTier,apartmentZones,drawApartmentBuilding,
+	  getAptPlayer:()=>aptPlayer,apartmentInteract,
 	  createActivity,stepActivity,activityReward,activitySpotPos,activityTypeForDistrict,
 	  rerollAffix,rerollAffixCost,workshopTierCost,simulateDraftChoices,
 	  FACTION_STANDINGS,factionStanding,factionStandingIdx,factionPriceMul,patrolRiskMul,

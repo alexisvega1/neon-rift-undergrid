@@ -19,6 +19,7 @@ new Function(`${m[1]}
     defaultWorkshop, sanitizeWorkshop, defaultCityStats, sanitizeCityStats,
     rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
     activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS,
+    propertyWorldPos, metroNodePos, metroNodeAt,
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
@@ -37,6 +38,7 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   defaultWorkshop, sanitizeWorkshop, defaultCityStats, sanitizeCityStats,
   rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
   activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS,
+  propertyWorldPos, metroNodePos, metroNodeAt,
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
@@ -526,6 +528,23 @@ t('isQAHash recognizes all QA hashes and rejects everything else', () => {
   for (const h of list) assert(exported.isQAHash(h), h + ' not recognized');
   for (const bad of ['', '#', '#notahash', 'demo', null, 7])
     assert(!exported.isQAHash(bad), 'accepted: ' + bad);
+});
+t('propertyWorldPos is deterministic and inside the district bounds', () => {
+  const a = propertyWorldPos(42, 'apartment', 2);
+  const b = propertyWorldPos(42, 'apartment', 2);
+  const c = propertyWorldPos(43, 'apartment', 2);
+  assert(a.x === b.x && a.y === b.y, 'not deterministic');
+  assert(a.x !== c.x || a.y !== c.y, 'seed had no effect');
+  const roster = genDistricts(42);
+  for (let i = 0; i < DISTRICT_COUNT; i++) {
+    const p = propertyWorldPos(42, 'apartment', i), d = roster[i];
+    const cx = d.col * 980 + 490;
+    assert(Math.abs(p.x - cx) < 490, 'x outside district ' + i);
+  }
+});
+t('metroNodeAt maps canvas clicks to district indices', () => {
+  const n = metroNodeAt(metroNodePos(2, 1).x, metroNodePos(2, 1).y);
+  assert(n === 2 + 1 * DISTRICT_COLS, 'node index wrong: ' + n);
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);
