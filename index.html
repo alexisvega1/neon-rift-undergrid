@@ -196,6 +196,16 @@
   .citypanel.on{display:flex;}
   #invGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));
     gap:10px;width:min(840px,92vw);max-height:40vh;overflow-y:auto;padding:4px;}
+  #metroGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:min(720px,94vw);}
+  .metrocell{min-height:74px;padding:8px 6px;font-size:9.5px;letter-spacing:.1em;
+    border:1px solid var(--line);border-radius:6px;background:rgba(8,12,26,.92);cursor:pointer;
+    color:#cfe0ff;text-align:center;line-height:1.35;}
+  .metrocell.locked{opacity:.32;cursor:not-allowed;}
+  .metrocell.here{border-color:#ffe14d;box-shadow:0 0 14px rgba(255,225,77,.22);}
+  .metrocell .mic{font-size:13px;display:block;margin-top:3px;letter-spacing:.05em;}
+  #metroDetail{width:min(720px,94vw);text-align:left;font-size:12px;line-height:1.6;}
+  #metroProps{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:min(720px,94vw);}
+  .metroprop{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px;width:220px;text-align:left;font-size:11px;}
   .item{background:var(--panel);border:1px solid var(--ic,#445);border-radius:6px;
     padding:10px;font-size:12px;transition:transform .12s,box-shadow .12s;}
   .item:hover{transform:translateY(-3px);box-shadow:0 0 16px var(--ic);}
@@ -394,7 +404,7 @@
     <div class="line"><span class="hudlabel">Signal</span><span class="hudvalue" id="citySignal">CLEAR</span></div>
   </div>
   <div id="interactHint"></div>
-  <div id="cityHint">[WASD] move · [E] interact · [I] inventory · [J] journal</div>
+  <div id="cityHint">[WASD] move · [E] interact · [M] metro · [I] inventory · [J] journal</div>
 </div>
 <div id="touchhud" aria-hidden="true">
   <div id="touchJoy"><div id="touchKnob"></div></div>
@@ -438,6 +448,15 @@
   <div class="eqrow" id="wsEquip"></div>
   <div id="wsActions" class="eqrow"></div>
   <button id="btnWsClose">Close</button>
+</div>
+
+<div id="metro" class="citypanel">
+  <h2>METRO MAP</h2>
+  <p class="dim"><span class="cores">⬡ <span id="metroCores">0</span></span> · fast travel to discovered districts · click a node</p>
+  <div id="metroGrid"></div>
+  <div id="metroDetail" class="dim"></div>
+  <div id="metroProps"></div>
+  <button id="btnMetroClose">Close [M]</button>
 </div>
 
 <div id="journal" class="citypanel">
@@ -779,7 +798,8 @@ function stepActivity(act,dt,pos){
     if(act.t>act.limit)act.fail=true;
   } else if(act.type==='ambush'){
     const spd=Math.hypot(pos&&pos.vx||0,pos&&pos.vy||0);
-    act.chase=Math.max(0,(act.chase||0)+dt*0.07-spd*0.00035);
+    const patrol=(pos&&pos.patrol)||1;
+    act.chase=Math.max(0,(act.chase||0)+dt*0.07*patrol-spd*0.00035);
     if(act.t>=act.limit)act.done=true;
     if(act.chase>=1)act.fail=true;
   }
@@ -790,12 +810,75 @@ function simulateDraftChoices(lvl,rng){
   const opts=[{kind:'prestige'},{kind:'reroll'},{kind:'cores',amt:25+Math.floor(lvl)},{kind:'heal'}];
   return opts.slice(0,3);
 }
+const FACTION_STANDINGS=[
+  {id:'hated',at:-999,name:'Hated',price:1.45,patrol:1.35,permits:2},
+  {id:'hostile',at:-20,name:'Hostile',price:1.22,patrol:1.18,permits:1},
+  {id:'neutral',at:0,name:'Neutral',price:1.0,patrol:1.0,permits:0},
+  {id:'trusted',at:60,name:'Trusted',price:0.9,patrol:0.88,permits:0},
+  {id:'allied',at:150,name:'Allied',price:0.82,patrol:0.75,permits:0},
+];
+function factionStandingIdx(rep){let i=0;for(let j=0;j<FACTION_STANDINGS.length;j++)if(rep>=FACTION_STANDINGS[j].at)i=j;return i;}
+function factionStanding(rep){return FACTION_STANDINGS[factionStandingIdx(rep)];}
+function factionPriceMul(rep){return factionStanding(rep).price;}
+function patrolRiskMul(dIdx,repMap,getOwner){
+  const owner=getOwner?getOwner(dIdx):null;
+  if(!owner||!repMap)return 1;
+  const rep=typeof repMap[owner]==='number'?repMap[owner]:20;
+  return factionStanding(rep).patrol;
+}
+function businessPermitsNeeded(rep){return factionStanding(rep).permits;}
+const PROPERTY_IDS=['apartment','garage','workshop','salvage_yard','race_circuit','data_broker','black_market'];
+const PROPERTY_DEFS={
+  apartment:{name:'Apartment',icon:'⌂',desc:'stash · save hub · trophies',base:420,upg:170,max:5,passive:0,defaultD:2},
+  garage:{name:'Garage',icon:'▰',desc:'ship display · chassis bay',base:980,upg:280,max:4,passive:0,defaultD:3},
+  workshop:{name:'Workshop',icon:'⚙',desc:'gear tuning · salvage conversion',base:850,upg:240,max:5,passive:0,defaultD:3},
+  salvage_yard:{name:'Salvage Yard',icon:'♻',desc:'passive scrap · salvage hunts',base:1100,upg:320,max:4,passive:6,defaultD:null},
+  race_circuit:{name:'Race Circuit',icon:'◎',desc:'elite races · passive cores',base:1400,upg:400,max:3,passive:8,defaultD:null},
+  data_broker:{name:'Data Broker Stall',icon:'⎈',desc:'terminal hacks · passive cores',base:1250,upg:350,max:4,passive:5,defaultD:null},
+  black_market:{name:'Black Market Garage',icon:'◈',desc:'fence bonus · illegal parts',base:1600,upg:450,max:3,passive:10,defaultD:null},
+};
+function defaultProperties(){
+  const o={};
+  for(const id of PROPERTY_IDS)o[id]={owned:false,level:0,d:PROPERTY_DEFS[id].defaultD};
+  return o;
+}
+function sanitizeProperties(raw){
+  const o=defaultProperties();
+  if(raw&&typeof raw==='object')for(const id of PROPERTY_IDS){
+    const r=raw[id];
+    if(!r||typeof r!=='object')continue;
+    o[id].owned=!!r.owned;
+    o[id].level=(typeof r.level==='number'&&isFinite(r.level))?clamp(Math.floor(r.level),0,PROPERTY_DEFS[id].max):0;
+    if(o[id].owned&&o[id].level<1)o[id].level=1;
+    if(typeof r.d==='number'&&isFinite(r.d))o[id].d=clamp(Math.floor(r.d),0,DISTRICT_COUNT-1);
+  }
+  return o;
+}
+function propertyBuyCost(id){return PROPERTY_DEFS[id]?Math.round(PROPERTY_DEFS[id].base):0;}
+function propertyUpgradeCost(id,lvl){
+  const d=PROPERTY_DEFS[id];
+  if(!d||lvl>=d.max)return Infinity;
+  return Math.round(d.upg*Math.pow(1.32,lvl));
+}
+function propertyPassiveIncome(props){
+  let cores=0;
+  for(const id of PROPERTY_IDS){
+    const p=props[id],d=PROPERTY_DEFS[id];
+    if(p&&p.owned&&p.level>0&&d.passive)cores+=d.passive*p.level;
+  }
+  return cores;
+}
+function apartmentStashSlots(props){const p=props&&props.apartment;return p&&p.owned?4+(p.level-1)*3:0;}
+function propertyWorkshopDiscount(props){const p=props&&props.workshop;return p&&p.owned?0.05*p.level:0;}
+function districtIsDiscovered(discoveredIds,districtId){return discoveredIds.indexOf(districtId)>=0;}
+function metroTravelCostBase(permits,hasApartment){return hasApartment?Math.max(0,8-(permits||0)):Math.max(0,18-(permits||0)*2);}
+function eliteRaceEntryCost(raceLevel){return Math.max(60,220-(raceLevel||0)*25);}
 /* ---- save versioning & migration ----
    The contract: never break an old save. migrateSave() upgrades any older
    save step-by-step to the current version; mergeSave() then sanitizes
    field-by-field, filling anything missing with defaults. New features add
    fields and a migration step — they never remove or rename old fields. */
-const SAVE_VERSION=7;
+const SAVE_VERSION=8;
 const MIGRATIONS={
   /* v1 (arena era) -> v2 (city era): cores/meta/stats/settings carry over;
      the RPG fields (inventory, rep, quests, world…) are new and filled with
@@ -836,6 +919,12 @@ const MIGRATIONS={
     if(typeof s.meta.permits!=='number')s.meta.permits=0;
     return s;
   },
+  /* v7 -> v8 (metro/property): district properties and faction standing tiers. */
+  7:s=>{
+    s.v=8;
+    if(!s.properties||typeof s.properties!=='object')s.properties=defaultProperties();
+    return s;
+  },
 };
 const CYBER_IDS=['rift_parasite','glass_array','quantum_echo','ghost_protocol','blackout_core',
   'berserker_loop','vampiric_shunt','overclock','tractor_worm','chrono_stutter',
@@ -860,7 +949,7 @@ function defaultSave(){return {v:SAVE_VERSION,cores:0,meta:{},stats:{best:0,kill
   citySeed:0,uidc:1,rep:{kessler:0,aurora:0,forge:0},
   inventory:[],equip:{augment:null,shell:null,chip:null},
   materials:defaultMaterials(),consumables:defaultConsumables(),garage:defaultGarage(),
-  workshop:defaultWorkshop(),cityStats:defaultCityStats(),
+  workshop:defaultWorkshop(),cityStats:defaultCityStats(),properties:defaultProperties(),
   quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}},
   cyberOwned:[],cyberEquipped:[],
   discovered:['downtown'],
@@ -886,7 +975,7 @@ function mergeSave(raw){
   if(typeof raw.uidc==='number'&&isFinite(raw.uidc))s.uidc=Math.max(1,Math.floor(raw.uidc));
   if(raw.rep&&typeof raw.rep==='object')for(const k of FACTION_IDS){
     const v=raw.rep[k];
-    if(typeof v==='number'&&isFinite(v))s.rep[k]=Math.max(0,Math.floor(v));
+    if(typeof v==='number'&&isFinite(v))s.rep[k]=clamp(Math.floor(v),-100,99999);
   }
   if(Array.isArray(raw.inventory))for(const it of raw.inventory.slice(0,300)){
     const c=sanitizeItem(it);if(c)s.inventory.push(c);
@@ -904,6 +993,7 @@ function mergeSave(raw){
   s.garage=sanitizeGarage(raw.garage);
   s.workshop=sanitizeWorkshop(raw.workshop);
   s.cityStats=sanitizeCityStats(raw.cityStats);
+  s.properties=sanitizeProperties(raw.properties);
   if(Array.isArray(raw.discovered)){
     s.discovered=[];
     for(const id of raw.discovered.slice(0,DISTRICT_COUNT))
@@ -1168,6 +1258,7 @@ window.addEventListener('keydown',e=>{
     else if(k==='e')interact();
     else if(k==='i'&&!shopFromCity)togglePanel('inv');
     else if(k==='j'&&!shopFromCity)togglePanel('journal');
+    else if(k==='m'&&!shopFromCity)toggleMetro();
     else if(k==='escape'){
       if(shopFromCity){shopFromCity=false;show(null);$('cityhud').classList.add('on');}
       else if(cityPanel)closePanel();
@@ -1738,13 +1829,127 @@ function genItem(rarity,rng){
 	  return sanitizeItem({uid:SAVE.uidc++,name:adj+' '+SLOT_INFO[slot].noun,slot,rarity:rar,
 	    mods,price:Math.round(RARITIES[rar].price*(0.85+rng()*0.4))});
 }
-function invCapacity(){return inventoryCapacity(SAVE.meta);}
+function invCapacity(){return inventoryCapacity(SAVE.meta)+apartmentStashSlots(SAVE.properties);}
+function costAfterWorkshop(cost){
+  const disc=propertyWorkshopDiscount(SAVE.properties);
+  return {cores:Math.round(cost.cores*(1-disc)),materials:Object.assign({},cost.materials||{})};
+}
+function patrolRiskForDistrict(dIdx){
+  const d=cityRoster()[dIdx];
+  if(!d)return 1;
+  const owner=districtOwner(d.id);
+  if(!owner)return 1;
+  return patrolRiskMul(dIdx,SAVE.rep,()=>owner);
+}
+function hasProperty(id){return !!(SAVE.properties[id]&&SAVE.properties[id].owned);}
+function buyProperty(id,dIdx){
+  const def=PROPERTY_DEFS[id],p=SAVE.properties[id];
+  if(!def||!p||p.owned)return false;
+  const owner=districtOwner(cityRoster()[dIdx].id);
+  if(owner){
+    const need=businessPermitsNeeded(SAVE.rep[owner]);
+    if(need>(SAVE.meta.permits||0)){
+      notify('Permit tier '+need+' required in '+FACTIONS[owner].name+' territory');
+      return false;
+    }
+  }
+  const cost=propertyBuyCost(id);
+  if(SAVE.cores<cost)return false;
+  SAVE.cores-=cost;p.owned=true;p.level=1;p.d=dIdx;
+  persist();notify('Purchased '+def.name+' in '+districtNameAt(dIdx));
+  SFX.buy();return true;
+}
+function upgradeProperty(id){
+  const def=PROPERTY_DEFS[id],p=SAVE.properties[id];
+  if(!def||!p||!p.owned||p.level>=def.max)return false;
+  const cost=propertyUpgradeCost(id,p.level);
+  if(SAVE.cores<cost)return false;
+  SAVE.cores-=cost;p.level++;
+  persist();notify(def.name+' upgraded to tier '+p.level);
+  SFX.buy();return true;
+}
+function canMetroTravel(dIdx){
+  if(!city||dIdx==null||dIdx<0||dIdx>=DISTRICT_COUNT)return false;
+  return districtIsDiscovered(SAVE.discovered,city.districts[dIdx].id);
+}
+function metroTravelCostTo(dIdx){
+  if(!canMetroTravel(dIdx))return Infinity;
+  let cost=metroTravelCostBase(SAVE.meta.permits||0,hasProperty('apartment'));
+  const owner=districtOwner(city.districts[dIdx].id);
+  if(owner&&factionStandingIdx(SAVE.rep[owner])>=3)cost=0;
+  return cost;
+}
+function metroTravel(dIdx){
+  if(!canMetroTravel(dIdx)||dIdx===cityPos.d)return false;
+  const cost=metroTravelCostTo(dIdx);
+  if(SAVE.cores<cost)return false;
+  SAVE.cores-=cost;
+  const d=city.districts[dIdx],st=d.station||{x:d.cx,y:d.cy+70};
+  cityPos.x=st.x;cityPos.y=st.y;cityPos.d=dIdx;
+  discoverDistrict(d);persist();refreshCityHUD();
+  if(cityPanel==='metro')renderMetro();
+  notify('Metro — '+d.name+(cost?' · ⬡ '+cost:''));
+  SFX.click();return true;
+}
+function renderMetro(){
+  if(!city)return;
+  $('metroCores').textContent=SAVE.cores;
+  let html='';
+  for(let i=0;i<city.districts.length;i++){
+    const d=city.districts[i],seen=SAVE.discovered.indexOf(d.id)>=0;
+    const owner=districtOwner(d.id),col=owner?FACTIONS[owner].color:'#3df2ff';
+    const ev=eventIn(i),here=i===cityPos.d;
+    let icons='⦿';
+    if(ev)icons+=EVENTS[ev.id].icon;
+    for(const id of PROPERTY_IDS){
+      const p=SAVE.properties[id];
+      if(p&&p.owned&&p.d===i)icons+=PROPERTY_DEFS[id].icon;
+    }
+    if(city.activities&&city.activities[i]&&city.activities[i].type==='race')icons+='◎';
+    html+='<button class="metrocell'+(seen?'':' locked')+(here?' here':'')+'" data-metro="'+i+'" '+
+      (seen?'':'disabled')+' style="border-color:'+(seen?col+'55':'#334')+'">'+
+      '<span style="color:'+(seen?col:'#556')+'">'+(seen?d.name:'???')+'</span>'+
+      '<span class="mic">'+icons+'</span></button>';
+  }
+  $('metroGrid').innerHTML=html;
+  const d=city.districts[cityPos.d],owner=districtOwner(d.id);
+  const standing=owner?factionStanding(SAVE.rep[owner]):null;
+  $('metroDetail').innerHTML='<b>'+d.name+'</b> · '+(owner?FACTIONS[owner].name:'contested')+
+    (standing?' · standing: <span style="color:'+FACTIONS[owner].color+'">'+standing.name+'</span>':'')+
+    '<br>Travel cost: ⬡ '+metroTravelCostTo(cityPos.d)+' · seen '+
+    SAVE.discovered.length+'/'+DISTRICT_COUNT+' districts';
+  let ph='';
+  for(const id of PROPERTY_IDS){
+    const def=PROPERTY_DEFS[id],p=SAVE.properties[id];
+    const listed=p.d===cityPos.d||(!p.owned&&def.defaultD===cityPos.d);
+    if(!listed)continue;
+    const upg=p.owned?propertyUpgradeCost(id,p.level):propertyBuyCost(id);
+    ph+='<div class="metroprop" style="border-color:'+(p.owned?'#7dff8a55':'#445')+'">'+
+      '<b>'+def.icon+' '+def.name+'</b>'+(p.owned?' · tier '+p.level:'')+
+      '<br><span class="dim">'+def.desc+'</span>'+
+      (p.owned?(p.level<def.max?'<br><button class="sbuy" data-propup="'+id+'" '+(SAVE.cores<upg?'disabled':'')+'>Upgrade · ⬡ '+upg+'</button>'
+        :'<br><span class="dim">MAX TIER</span>')
+        :'<br><button class="sbuy" data-propbuy="'+id+'" '+(SAVE.cores<upg?'disabled':'')+'>Buy · ⬡ '+upg+'</button>')+
+      (id==='apartment'&&p.owned?'<br><button class="sbuy" data-aptsave="1">Save Data</button>':'')+
+      (id==='garage'&&p.owned?'<br><button class="sbuy" data-aptgarage="1">Open Garage</button>':'')+
+      (id==='workshop'&&p.owned?'<br><button class="sbuy" data-aptworkshop="1">Open Workshop</button>':'')+
+      '</div>';
+  }
+  $('metroProps').innerHTML=ph||'<p class="dim">No property listings in this district.</p>';
+}
+function toggleMetro(){
+  if(cityPanel==='metro'){closePanel();return;}
+  closePanel();cityPanel='metro';
+  renderMetro();$('metro').classList.add('on');SFX.click();
+}
 function materialText(m){return 'scrap '+m.scrap+' · circuits '+m.circuit+' · prisms '+m.prism;}
 function canPayMaterials(cost){
+  cost=costAfterWorkshop(cost);
   for(const k of MATERIAL_NAMES)if((SAVE.materials[k]||0)<((cost.materials&&cost.materials[k])||0))return false;
   return SAVE.cores>=cost.cores;
 }
 function payMaterials(cost){
+  cost=costAfterWorkshop(cost);
   if(!canPayMaterials(cost))return false;
   SAVE.cores-=cost.cores;
   for(const k of MATERIAL_NAMES)SAVE.materials[k]-=(cost.materials&&cost.materials[k])||0;
@@ -1995,6 +2200,8 @@ function eventIn(dIdx,type){
 }
 function safetyLabel(dIdx){
   if(eventIn(dIdx,'gangwar')||eventIn(dIdx,'assassination'))return 'WARZONE';
+  const owner=districtOwner(cityRoster()[dIdx].id);
+  if(owner&&factionStandingIdx(SAVE.rep[owner])<=1)return 'HOSTILE';
   if(eventIn(dIdx)||W_().stability<40)return 'TENSE';
   return 'SECURE';
 }
@@ -2103,7 +2310,7 @@ function betrayTarget(ev){
   npcState(ev.target).status='dead';
   npcState(ev.target).flags.betrayed=true;
   if(owner){
-    SAVE.rep[owner]=Math.max(0,SAVE.rep[owner]-40);
+    SAVE.rep[owner]=clamp(SAVE.rep[owner]-40,-100,99999);
     w.power[owner]=clamp(w.power[owner]-6,0,100);
   }
   if(rival){
@@ -3071,7 +3278,8 @@ function endRun(won){
   const coreMul=((run.district&&run.district.mod.cores)||1)*(1+itemStat('cores')/100)
     *(cwHas('blackout_core')?1.6:1)*(cwHas('echo_wallet')?2:1);
   const earned=Math.round(coresEarned(run.kills,run.t,run.bossKills,SAVE.meta.greed||0,won)*coreMul);
-  SAVE.cores+=earned;
+  const passive=propertyPassiveIncome(SAVE.properties);
+  SAVE.cores+=earned+passive;
   SAVE.stats.runs++;
   SAVE.stats.kills+=run.kills;
   if(run.t>SAVE.stats.best)SAVE.stats.best=Math.floor(run.t);
@@ -3111,7 +3319,7 @@ function endRun(won){
 	    (salvageHtml?'<br><br>SALVAGE — '+salvageHtml.slice(0,-3):'')+
 	    autoLine+
 	    report;
-  $('overEarn').textContent='+ '+earned+' ⬡ cores';
+  $('overEarn').textContent='+ '+earned+' ⬡ cores'+(passive?(' · +'+passive+' business income'):'');
   show('over');
   won?SFX.win():SFX.die();
 }
@@ -3404,7 +3612,19 @@ function refreshShop(){
       '<div class="sdesc">Shift faction power in the city (+10 power, rival -4).</div>'+
       '<button class="sbuy" data-influence="'+f+'" '+(SAVE.cores<ic?'disabled':'')+'>⬡ '+ic+'</button></div>';
   }
+  const rc=SAVE.properties.race_circuit,rl=rc&&rc.owned?rc.level:0,erc=eliteRaceEntryCost(rl);
+  html+='<div class="scard"><div class="sicon">🏁</div><div class="sname">Elite Race Entry</div>'+
+    '<div class="sdesc">Next street race pays double cores'+(rl?' · circuit discount active':'')+'.</div>'+
+    '<button class="sbuy" data-eliterace="1" '+(SAVE.cores<erc?'disabled':'')+'>⬡ '+erc+'</button></div>';
   $('shopGrid').innerHTML=html;
+}
+function buyEliteRace(){
+  const rc=SAVE.properties.race_circuit,rl=rc&&rc.owned?rc.level:0;
+  const cost=eliteRaceEntryCost(rl);
+  if(SAVE.cores<cost||SAVE.meta.eliteRace)return false;
+  SAVE.cores-=cost;SAVE.meta.eliteRace=1;
+  persist();refreshShop();SFX.buy();notify('Elite race entry stocked');
+  return true;
 }
 function buyMeta(id){
   const it=META_ITEMS.find(x=>x.id===id);
@@ -3513,6 +3733,7 @@ $('shopGrid').addEventListener('click',e=>{
   else if(t&&t.dataset&&t.dataset.cons)buyConsumable(t.dataset.cons);
   else if(t&&t.dataset&&t.dataset.permit)buyPermit();
   else if(t&&t.dataset&&t.dataset.influence)buyInfluence(t.dataset.influence);
+  else if(t&&t.dataset&&t.dataset.eliterace)buyEliteRace();
 });
 $('garageGrid').addEventListener('click',e=>{
   const t=e.target;
@@ -3718,7 +3939,7 @@ function cityUpdate(dt){
     cityActVel.vx=(cityPos.x-(cityActVel.x||cityPos.x))/Math.max(dt,0.001);
     cityActVel.vy=(cityPos.y-(cityActVel.y||cityPos.y))/Math.max(dt,0.001);
     cityActVel.x=cityPos.x;cityActVel.y=cityPos.y;
-    stepActivity(cityAct,dt,{x:cityPos.x,y:cityPos.y,vx:cityActVel.vx,vy:cityActVel.vy});
+    stepActivity(cityAct,dt,{x:cityPos.x,y:cityPos.y,vx:cityActVel.vx,vy:cityActVel.vy,patrol:patrolRiskForDistrict(cityPos.d)});
     if(cityAct.done||cityAct.fail){
       finishCityActivity(!!cityAct.done&&!cityAct.fail);
       return;
@@ -3832,6 +4053,7 @@ function finishCityActivity(success){
   const type=cityAct.type;
   if(success){
     const rw=activityReward(type,cityAct.seed,cityAct.dIdx);
+    if(type==='race'&&SAVE.meta.eliteRace){rw.cores*=2;SAVE.meta.eliteRace=0;}
     SAVE.cores+=rw.cores;
     if(rw.repFaction&&rw.rep){
       SAVE.rep[rw.repFaction]=(SAVE.rep[rw.repFaction]||0)+rw.rep;
@@ -4143,6 +4365,11 @@ function giverNode(npc){
     const q=getQuest(qid);
     if(q&&q.giver===npc.id){activeQ=q;break;}
   }
+  if(!activeQ&&npc.faction&&factionStanding(SAVE.rep[npc.faction]).id==='hated'){
+    const st=factionStanding(SAVE.rep[npc.faction]);
+    return {text:FACTIONS[npc.faction].name+' has you marked '+st.name.toLowerCase()+'. Fixers here will not meet until you rebuild standing.',
+      opts:[{label:'Leave',act:'close'}]};
+  }
   if(activeQ){
     const a=SAVE.quests.active[activeQ.id];
     if(a.p>=activeQ.count)return {text:activeQ.done,opts:[
@@ -4314,10 +4541,10 @@ function renderJournal(){
   $('btnEpilogue').style.display=w.ending?'':'none';
   let rep='';
   for(const f of FACTION_IDS){
-    const fd=FACTIONS[f],v=SAVE.rep[f],t=repTier(v);
+    const fd=FACTIONS[f],v=SAVE.rep[f],st=factionStanding(v),t=repTier(v);
     const next=REP_TIERS[t+1];
     rep+='<div style="margin-bottom:6px"><span style="color:'+fd.color+'">'+fd.icon+' '+fd.name+'</span>'+
-      ' — '+REP_TIERS[t].name+' ('+v+(next?' / '+next.at:'')+' rep)'+
+      ' — <b>'+st.name+'</b> · '+REP_TIERS[t].name+' ('+v+(next?' / '+next.at:'')+' rep)'+
       '<div class="repbar"><div class="repfill" style="background:'+fd.color+';width:'+
       (next?clamp(v/next.at*100,0,100):100)+'%"></div></div></div>';
   }
@@ -4340,6 +4567,7 @@ function renderJournal(){
 function vendPrice(npc,it){
   const tier=npc.faction?repTier(SAVE.rep[npc.faction]):0;
   let m=1;
+  if(npc.faction)m*=factionPriceMul(SAVE.rep[npc.faction]);
   const dIdx=npcHome(npc.id);
   const owner=districtOwner(districtByIndex(dIdx).id);
   if(npc.faction&&owner===npc.faction)m*=0.92;          // home turf, friendly rates
@@ -4505,6 +4733,25 @@ $('inv').addEventListener('click',e=>{
 $('btnSalvageAll').addEventListener('click',()=>{salvageAllLowerValue();renderInv();refreshCityHUD();SFX.buy();});
 $('btnWorkshop').addEventListener('click',openWorkshop);
 $('btnWsClose').addEventListener('click',closePanel);
+$('btnMetroClose').addEventListener('click',closePanel);
+$('metroGrid').addEventListener('click',e=>{
+  let n=e.target;
+  while(n&&n!==$('metroGrid')&&(!n.dataset||n.dataset.metro==null))n=n.parentNode;
+  if(!n||!n.dataset||n.dataset.metro==null)return;
+  const dIdx=+n.dataset.metro;
+  if(dIdx===cityPos.d)return;
+  if(!canMetroTravel(dIdx)){notify('District not discovered — explore on foot first');return;}
+  metroTravel(dIdx);
+});
+$('metroProps').addEventListener('click',e=>{
+  const t=e.target;
+  if(!t||!t.dataset)return;
+  if(t.dataset.propbuy){buyProperty(t.dataset.propbuy,cityPos.d);renderMetro();refreshCityHUD();}
+  else if(t.dataset.propup){upgradeProperty(t.dataset.propup);renderMetro();refreshCityHUD();}
+  else if(t.dataset.aptsave){openDataPanel();}
+  else if(t.dataset.aptgarage){closePanel();openGarage();}
+  else if(t.dataset.aptworkshop){closePanel();openWorkshop();}
+});
 $('workshop').addEventListener('click',e=>{
   const t=e.target;if(!t||!t.dataset)return;
   if(t.dataset.wsup){upgradeEquipped(t.dataset.wsup);renderWorkshop();refreshCityHUD();SFX.buy();}
@@ -4667,6 +4914,11 @@ if(HASH==='#garage'||HASH==='#shipdemo'){
   SAVE.settings.sound=false;SAVE.cores=Math.max(SAVE.cores,9999);
   renderGarage();show('garage');
 }
+if(HASH==='#map'){
+  SAVE.settings.sound=false;enterCity(2);
+  for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
+  toggleMetro();
+}
 if(HASH==='#workshop'){
   SAVE.settings.sound=false;enterCity(2);
   SAVE.materials={scrap:999,circuit:999,prism:99};
@@ -4775,6 +5027,12 @@ window.__TEST={
 	  startCityActivity,finishCityActivity,getCityAct:()=>cityAct,
 	  createActivity,stepActivity,activityReward,activitySpotPos,activityTypeForDistrict,
 	  rerollAffix,rerollAffixCost,workshopTierCost,simulateDraftChoices,
+	  FACTION_STANDINGS,factionStanding,factionStandingIdx,factionPriceMul,patrolRiskMul,
+	  businessPermitsNeeded,PROPERTY_IDS,PROPERTY_DEFS,defaultProperties,sanitizeProperties,
+	  propertyBuyCost,propertyUpgradeCost,propertyPassiveIncome,apartmentStashSlots,
+	  propertyWorkshopDiscount,districtIsDiscovered,metroTravelCostBase,eliteRaceEntryCost,
+	  toggleMetro,renderMetro,metroTravel,canMetroTravel,metroTravelCostTo,
+	  buyProperty,upgradeProperty,hasProperty,patrolRiskForDistrict,buyEliteRace,
   npc:id=>city?city.npcs.find(n=>n.id===id):null,
   /* co-op */
   hurtPlayer,nearestPlayer,camCenter,playerInput,PLAYER_KEYS,PLAYER_COLORS,

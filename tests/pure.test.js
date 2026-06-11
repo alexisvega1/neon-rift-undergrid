@@ -18,7 +18,11 @@ new Function(`${m[1]}
     itemScore, applyAutosell, salvageYield, upgradeCost, upgradeItem,
     defaultWorkshop, sanitizeWorkshop, defaultCityStats, sanitizeCityStats,
     rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
-    activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS});
+    activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS,
+    FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
+    businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
+    propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
+    propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
   repTier, sanitizeItem, REP_TIERS, SLOT_NAMES, defaultWorld, sanitizeWorld, composeEnding,
@@ -28,7 +32,11 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   itemScore, applyAutosell, salvageYield, upgradeCost, upgradeItem,
   defaultWorkshop, sanitizeWorkshop, defaultCityStats, sanitizeCityStats,
   rerollAffix, rerollAffixCost, workshopTierCost, createActivity, stepActivity,
-  activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS } = exported;
+  activityReward, activitySpotPos, simulateDraftChoices, ACTIVITY_IDS,
+  FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
+  businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
+  propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
+  propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost } = exported;
 
 let passed = 0, failed = 0;
 function t(name, fn) {
@@ -129,7 +137,7 @@ t('mergeSave v2: filters corrupt items, wrong-slot equips, junk quests', () => {
   });
   assert(r.inventory.length === 1, 'corrupt items leaked');
   assert(r.equip.shell === null, 'wrong-slot equip leaked');
-  assert(r.rep.kessler === 0 && r.rep.aurora === 0);
+  assert(r.rep.kessler === -10 && r.rep.aurora === 0);
   assert(!r.quests.active.k1 && r.quests.active.a1.p === 5);
   assert(r.quests.done.length === 1, 'done dedupe/filter failed: ' + JSON.stringify(r.quests.done));
 });
@@ -182,6 +190,24 @@ t('mergeSave v7: workshop, cityStats, and permits sanitize safely', () => {
   assert(out.v === SAVE_VERSION && out.workshop.tier === 5, 'workshop tier not clamped');
   assert(out.cityStats.race === 3 && out.cityStats.hack === 0, 'cityStats bad');
   assert(out.meta.permits === 12, 'permits not preserved');
+});
+t('mergeSave v8: properties sanitize and default safely', () => {
+  const out = mergeSave(migrateSave({ v: 7, cores: 500, properties: { apartment: { owned: true, level: 9, d: 99 },
+    black_market: { owned: 'yes', level: -2, d: 1 } } }));
+  assert(out.v === SAVE_VERSION && out.properties.apartment.level === 5, 'apartment level clamped');
+  assert(out.properties.apartment.owned && out.properties.apartment.d === 19, 'district clamped');
+  assert(out.properties.garage.owned === false, 'garage default preserved');
+});
+t('faction standing tiers and price multipliers are monotonic', () => {
+  assert(factionStanding(-50).id === 'hated' && factionStanding(-10).id === 'hostile');
+  assert(factionStanding(0).id === 'neutral' && factionStanding(80).id === 'trusted');
+  assert(factionStanding(200).id === 'allied');
+  assert(factionPriceMul(200) < factionPriceMul(80) && factionPriceMul(80) < factionPriceMul(0));
+  assert(patrolRiskMul(0, { kessler: 10 }, () => 'kessler') > patrolRiskMul(0, { kessler: 200 }, () => 'kessler'));
+  assert(propertyPassiveIncome({ race_circuit: { owned: true, level: 2 } }) === 16);
+  assert(apartmentStashSlots({ apartment: { owned: true, level: 3 } }) === 10);
+  assert(!districtIsDiscovered(['downtown'], 'market'));
+  assert(metroTravelCostBase(2, true) < metroTravelCostBase(0, false));
 });
 t('rerollAffix changes one mod and workshop costs scale', () => {
   const it = { name: 'Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10, xp: 5 }, price: 120, lvl: 2 };

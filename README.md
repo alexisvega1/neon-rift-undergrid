@@ -96,11 +96,19 @@ upgrade equipped gear using salvage materials (scrap, circuits, prisms).
 ### City life
 Between dives the grid stays alive with seeded street activities — checkpoint
 races, courier runs, faction drops, black-market fencing, back-alley chases, and
-terminal hacks. Rig-Doc Mendel opens the Garage and Workshop; the Armory sells
-travel permits, faction influence, capacity upgrades, and late-game consumables.
+terminal hacks. Press **M** for the **Metro Map**: a 20-district overview showing
+faction control, events, rift gates, races, and owned property, with fast travel
+to discovered districts only.
+
+### Property and faction standing
+Buy and upgrade **properties** from the Metro Map — apartment (extra stash + save
+hub), garage, workshop, salvage yard, race circuit, data broker stall, and black
+market garage. Businesses generate passive cores between dives. Faction rep now
+maps to **Hated → Hostile → Neutral → Trusted → Allied**, changing vendor prices,
+patrol aggression, metro travel cost, business permits, and mission access.
 
 ### Controls
-City: **WASD** move · **E** interact (dives, NPCs, street activities) · **I** inventory · **J** journal · **1-4** dialogue ·
+City: **WASD** move · **E** interact (dives, NPCs, street activities) · **M** metro map · **I** inventory · **J** journal · **1-4** dialogue ·
 **Esc** close. Dive: **P1** WASD · **P2** arrows · **P3/P4** gamepads (left stick or d-pad) ·
 **1-3** draft picks · **R** reroll · **Esc** pause. Solo P1 can use WASD or arrows.
 The title screen opens the Garage directly; Rig-Doc Mendel opens the Garage and Workshop from the city.
@@ -120,7 +128,8 @@ bosses +50%). A downed pilot drops a revive ring — a teammate standing in it f
 Solo play is completely unchanged.
 
 ### Saves
-Everything — cores, armory, Garage chassis/trails, Workshop tier, materials, consumables,
+Everything — cores, armory, Garage chassis/trails, Workshop tier, **properties**,
+materials, consumables,
 inventory, equipment, reputation, quest state, bounty counts, world state, city activity stats,
 discovered districts, city seed — persists in `localStorage`, and saves are
 **forward-compatible by contract**:
@@ -140,8 +149,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 46 tests: curves, sanitizing, migrations, city data, economy, workshop, city activities
-node tests/smoke.test.js   # 85 tests: combat, RPG loop, garage, workshop, city activities, loot economy, co-op, living city
+node tests/pure.test.js    # 48 tests: migrations, faction tiers, property math, metro, economy
+node tests/smoke.test.js   # 88 tests: metro travel, property purchase, faction prices, full RPG loop
 ```
 
 The smoke test stubs the DOM and plays the real game in Node: it walks the city,
@@ -150,7 +159,8 @@ equips gear, verifies district modifiers, and checks persistence.
 
 QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#demo2` auto-plays a two-pilot squad dive, `#city` wanders the grid,
-`#citydlg` opens a quest dialogue, `#ship` showcases chassis variants in a dive,
+`#citydlg` opens a quest dialogue, `#map` opens the Metro Map with all districts revealed,
+`#ship` showcases chassis variants in a dive,
 `#garage` / `#shipdemo` open the Garage, `#workshop` opens the Workshop,
 `#race` auto-starts a street race, `#highlevel` opens a level-1420 draft screen,
 and `#touchcity` shows the mobile touch HUD over the city.

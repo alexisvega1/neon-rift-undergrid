@@ -550,6 +550,59 @@ t('city activity completes and persists stats', () => {
   assert(act.done, 'race simulation failed');
 });
 
+t('metro map opens and fast travel respects discovery', () => {
+  T.enterCity(2);
+  T.toggleMetro();
+  assert(T.getCityPanel() === 'metro', 'metro panel not open');
+  const save = T.getSave();
+  save.discovered = ['downtown'];
+  save.cores = 500;
+  const und = T.getCity().districts.findIndex(d => d.id === 'market');
+  assert(und >= 0 && !T.canMetroTravel(und), 'undiscovered travel allowed');
+  save.discovered.push('market');
+  assert(T.canMetroTravel(und), 'discovered travel blocked');
+  const d0 = T.cityPos.d;
+  assert(T.metroTravel(und), 'travel failed');
+  assert(T.cityPos.d === und && T.cityPos.d !== d0, 'did not move districts');
+  T.closePanel();
+});
+
+t('property purchase and upgrade persist with benefits', () => {
+  T.enterCity(2);
+  const save = T.getSave();
+  save.cores = 10000;
+  save.meta.permits = 2;
+  assert(T.buyProperty('apartment', 2), 'apartment buy failed');
+  assert(save.properties.apartment.owned && save.properties.apartment.level === 1);
+  const cap0 = T.inventoryCapacity();
+  assert(T.upgradeProperty('apartment'), 'upgrade failed');
+  assert(T.inventoryCapacity() > cap0, 'apartment stash did not expand');
+  save.properties.workshop = { owned: true, level: 2, d: 2 };
+  const cost = T.upgradeCost({ name: 'Chip', slot: 'chip', rarity: 'rare', mods: { dmg: 10 }, price: 120, lvl: 1 });
+  assert(T.propertyWorkshopDiscount(save.properties) === 0.1, 'workshop discount bad');
+  const raw = JSON.parse(store.get('neonrift_save_v1'));
+  assert(raw.properties.apartment.level === 2, 'property not persisted');
+});
+
+t('faction standing affects vendor prices and patrol risk', () => {
+  assert(T.factionStanding(150).id === 'allied');
+  assert(T.factionPriceMul(150) < T.factionPriceMul(10));
+  T.enterCity(0);
+  const save = T.getSave();
+  const repK0 = save.rep.kessler;
+  const hostile = T.patrolRiskForDistrict(0);
+  save.rep.kessler = 200;
+  const allied = T.patrolRiskForDistrict(0);
+  assert(hostile > allied, 'patrol risk did not drop with allied rep');
+  save.rep.kessler = 10;
+  const mama = T.npc('mama');
+  const priceLow = T.vendPrice(mama, { price: 100, slot: 'chip', rarity: 'common', mods: { dmg: 5 } });
+  save.rep.kessler = 200;
+  const priceHigh = T.vendPrice(mama, { price: 100, slot: 'chip', rarity: 'common', mods: { dmg: 5 } });
+  assert(priceHigh < priceLow, 'allied rep did not lower vendor price');
+  save.rep.kessler = repK0;
+});
+
 t('high-level drafts remain valid at level 200, 500, and 1420', () => {
   T.startRun();
   const r = T.getRun(), p = r.p;
