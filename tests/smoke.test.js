@@ -2042,6 +2042,12 @@ t('3d chase camera keeps level horizon while steering', () => {
     const ang = T.levelCameraAngles(pose.camX, pose.camY, pose.camZ, pose.lookX, pose.lookY, pose.lookZ);
     assert(Math.abs(ang.roll) < 0.001, 'chase cam rolled at step ' + step);
     assert(Math.abs(T.cameraHorizonRollRad(ang.pitch, ang.yaw)) < 0.001, 'horizon tilt at step ' + step);
+    const fx = Math.sin(ang.yaw), fz = -Math.cos(ang.yaw);
+    const dx = Math.cos(st.aim), dz = Math.sin(st.aim);
+    assert(Math.abs(fx - dx) < 0.02 && Math.abs(fz - dz) < 0.02,
+      'chase cam must follow hull heading at step ' + step);
+    assert(T.chaseCameraBehindDot(pose.camX, pose.camZ, 100, 100, st.aim) < -2,
+      'chase cam must stay behind the hull at step ' + step);
   }
 });
 
@@ -2579,6 +2585,37 @@ t('vehicle ship weapons neutralize foot patrol hostiles', () => {
     frames++;
   }
   assert(patrols[0].hp <= 0, 'patrol neutralized by ship weapons (hp=' + patrols[0].hp + ', frames=' + frames + ')');
+});
+
+t('city combat stays live after neutralizing patrols in district', () => {
+  T.setQAMode(true);
+  T.setTouchEnabled(false);
+  T.enterCity(4);
+  const city = T.getCity();
+  const patrols = city.footPatrols[4];
+  patrols.forEach(p => { p.hp = 8; });
+  T.cityPos.x = patrols[0].x + 22;
+  T.cityPos.y = patrols[0].y;
+  T.cityPos.d = 4;
+  T.toggleCityWeapons();
+  let frames = 0;
+  while (patrols.some(p => p.hp > 0) && frames < 800) {
+    T.stepCityCombat(0.05);
+    frames++;
+  }
+  assert(patrols.every(p => p.hp <= 0), 'all patrols neutralized');
+  const cc = T.getCityCombat();
+  for (let i = 0; i < 300; i++) T.stepCityCombat(0.05);
+  assert(cc.fx.length < 400, 'combat fx bounded after kills: ' + cc.fx.length);
+  assert(cc.parts.length <= 520, 'combat parts bounded');
+  const d3 = T.getDrive3d();
+  d3.spd = 0;
+  const x0 = T.cityPos.x;
+  T.keys['w'] = true;
+  for (let i = 0; i < 40; i++) T.cityUpdate(0.05);
+  T.keys['w'] = false;
+  assert(d3.spd > 40, 'throttle still works after neutralizing hostiles: ' + d3.spd);
+  assert(Math.abs(T.cityPos.x - x0) > 3 || d3.spd > 40, 'vehicle still moves in city after combat');
 });
 
 t('armed ship weapons populate combat HUD and spawn projectiles', () => {

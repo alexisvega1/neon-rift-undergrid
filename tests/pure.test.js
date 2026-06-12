@@ -1127,6 +1127,19 @@ t('chase camera stays behind the nose at cardinal headings', () => {
   }
 });
 
+t('chase camera yaw matches vehicle heading even under hard steer', () => {
+  for (const aim of [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4]) {
+    const px = Math.cos(aim) * 30, pz = Math.sin(aim) * 30;
+    const pose = chaseCameraPose(px, pz, aim, 4.2, 0.3, false,
+      { back: 11, lookAhead: 14, turnLead: 0.2 });
+    const ang = levelCameraAngles(pose.camX, pose.camY, pose.camZ, pose.lookX, pose.lookY, pose.lookZ);
+    const fx = Math.sin(ang.yaw), fz = -Math.cos(ang.yaw);
+    const dx = Math.cos(aim), dz = Math.sin(aim);
+    assert(Math.abs(fx - dx) < 0.02 && Math.abs(fz - dz) < 0.02,
+      'chase view must face the nose at aim ' + aim + ', not pan with turnLead');
+  }
+});
+
 t('level chase camera keeps horizon flat through a full 360° turn', () => {
   const px = 120, pz = 80, offsets = { back: 11, lookAhead: 14, height: 5.2 };
   for (let step = 0; step <= 72; step++) {

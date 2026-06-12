@@ -1406,16 +1406,17 @@ function chaseCameraPose(px,pz,aim,turnRate,bank,boostActive,offsets){
   offsets=offsets||{};
   const dx=Math.cos(aim),dz=Math.sin(aim);
   const back=(offsets.back||11)+((boostActive?offsets.backBoost:0)||0);
-  const lead=turnRate*((offsets.turnLead==null?0.12:offsets.turnLead)*0.65);
-  const lx=Math.cos(aim+lead),lz=Math.sin(aim+lead);
-  const lookA=offsets.lookAhead==null?14:offsets.lookAhead;
+  /* Vehicle-locked chase (GTA / NFS style): position and look-at share hull heading.
+     turnRate is ignored here — the hull turns via driveStep; the camera follows, never pans alone. */
+  const lookA=offsets.lookAhead==null?10:offsets.lookAhead;
+  const hullY=offsets.lookHeight==null?1.55:offsets.lookHeight;
   return {
     camX:px-dx*back,
     camY:(offsets.height==null?5.2:offsets.height)+((boostActive?(offsets.heightBoost||0):0)||0),
     camZ:pz-dz*back,
-    lookX:px+lx*lookA,
-    lookY:offsets.lookHeight==null?1.55:offsets.lookHeight,
-    lookZ:pz+lz*lookA,
+    lookX:px+dx*lookA,
+    lookY:hullY,
+    lookZ:pz+dz*lookA,
     fov:(offsets.fovBase==null?58:offsets.fovBase)+((boostActive?(offsets.fovBoost||0):0)||0),
     bankRoll:0, /* chase cam stays level — never roll the world */
   };
@@ -6546,7 +6547,7 @@ function initCityCombat(){
     armed:false,
     weapons:buildCityWeaponLoadout(SAVE.meta),
     passives:cityCombatPassives(SAVE.meta),
-    bullets:[],fx:[],rings:[],parts:[],targets:[],shake:0,
+    bullets:[],fx:[],rings:[],parts:[],targets:[],targetDistrict:null,shake:0,
   };
   cityWeaponPing=0;
 }
@@ -6595,15 +6596,46 @@ function damageCityTarget(e,dmg,kx,ky,src){
   syncCityTargetEntity(e);
   if(!e.dead&&typeof SFX!=='undefined'&&SFX.hit)SFX.hit();
 }
-function rebuildCityCombatTargets(){
+function syncCityCombatTargets(){
   if(!cityCombat||!city)return;
   const dIdx=cityPos.d;
+  if(cityCombat.targetDistrict!==dIdx){
+    cityCombat.targets=[];
+    cityCombat.targetDistrict=dIdx;
+    for(const w of (cityCombat.weapons||[]))if(w.chargeTgt)w.chargeTgt=null;
+  }
+  cityCombat.targets=cityCombat.targets||[];
   const patrols=(city.footPatrols&&city.footPatrols[dIdx])||[];
-  const targets=[];
+  const have=new Set();
+  for(const e of cityCombat.targets){
+    if(e.dead)continue;
+    if(e.kind==='patrol'){
+      const h=patrols[e.patrolIdx];
+      if(!h||h.hp<=0){e.dead=true;continue;}
+      e.x=h.x;e.y=h.y;e.hp=h.hp;
+      e.elite=h.role==='knight';
+      have.add('p:'+e.patrolIdx);
+    }else if(e.kind==='chaos_actor'){
+      const inc=e.inc;
+      if(!inc||inc.d!==dIdx||!chaosIncidentActive(inc)){e.dead=true;continue;}
+      const a=inc.actors[e.actorIdx];
+      if(!a||!chaosIsCriminalActor(a)||!a.alive||a.hp<=0){e.dead=true;continue;}
+      e.x=a.x;e.y=a.y;e.hp=a.hp;
+      have.add('a:'+inc.id+':'+e.actorIdx);
+    }else if(e.kind==='chaos_car'){
+      const inc=e.inc;
+      if(!inc||inc.d!==dIdx||!chaosIncidentActive(inc)){e.dead=true;continue;}
+      const c=inc.cars[e.carIdx];
+      if(!c||!chaosIsThreatCar(c)||c.hp<=0){e.dead=true;continue;}
+      e.x=c.x;e.y=c.y;e.hp=c.hp;
+      have.add('c:'+inc.id+':'+e.carIdx);
+    }
+  }
+  cityCombat.targets=cityCombat.targets.filter(e=>!e.dead);
   for(let i=0;i<patrols.length;i++){
     const h=patrols[i];
-    if(h.hp<=0)continue;
-    targets.push({
+    if(h.hp<=0||have.has('p:'+i))continue;
+    cityCombat.targets.push({
       kind:'patrol',patrolIdx:i,x:h.x,y:h.y,r:14,dead:false,
       elite:h.role==='knight',boss:false,hp:h.hp,orbT:0,flash:0,
       color:h.role==='knight'?'#9aa6b2':'#d8dce6',
@@ -6613,23 +6645,30 @@ function rebuildCityCombatTargets(){
     if(inc.d!==dIdx||!chaosIncidentActive(inc))continue;
     for(let i=0;i<(inc.actors||[]).length;i++){
       const a=inc.actors[i];
-      if(!chaosIsCriminalActor(a))continue;
-      targets.push({
+      if(!chaosIsCriminalActor(a)||!a.alive||a.hp<=0)continue;
+      const key='a:'+inc.id+':'+i;
+      if(have.has(key))continue;
+      cityCombat.targets.push({
         kind:'chaos_actor',inc,actorIdx:i,x:a.x,y:a.y,r:12,dead:false,
         elite:false,boss:false,hp:a.hp,orbT:0,flash:0,color:'#ff3b6b',
       });
     }
     for(let i=0;i<(inc.cars||[]).length;i++){
       const c=inc.cars[i];
-      if(!chaosIsThreatCar(c))continue;
-      targets.push({
+      if(!chaosIsThreatCar(c)||c.hp<=0)continue;
+      const key='c:'+inc.id+':'+i;
+      if(have.has(key))continue;
+      cityCombat.targets.push({
         kind:'chaos_car',inc,carIdx:i,x:c.x,y:c.y,r:22,dead:false,
         elite:false,boss:false,hp:c.hp,orbT:0,flash:0,color:'#ff9b3d',
       });
     }
   }
-  cityCombat.targets=targets;
+  const live=new Set(cityCombat.targets.filter(e=>!e.dead));
+  for(const w of (cityCombat.weapons||[]))
+    if(w.chargeTgt&&!live.has(w.chargeTgt))w.chargeTgt=null;
 }
+function rebuildCityCombatTargets(){syncCityCombatTargets();}
 function cityWeaponCtx(){
   return {
     enemies:cityCombat.targets,
@@ -6654,8 +6693,10 @@ function stepCityWeaponFx(dt){
   if(!cityCombat)return;
   for(const q of cityCombat.fx)q.t-=dt;
   cityCombat.fx=cityCombat.fx.filter(q=>q.t>0);
+  if(cityCombat.fx.length>320)cityCombat.fx.splice(0,cityCombat.fx.length-320);
   for(const q of cityCombat.parts){q.t-=dt;q.x+=q.vx*dt;q.y+=q.vy*dt;}
   cityCombat.parts=cityCombat.parts.filter(q=>q.t>0);
+  if(cityCombat.parts.length>520)cityCombat.parts.splice(0,cityCombat.parts.length-520);
   cityCombat.shake=Math.max(0,(cityCombat.shake||0)-dt*8);
 }
 function stepCityCombat(dt){
@@ -6665,7 +6706,9 @@ function stepCityCombat(dt){
     if(patrols[i].hp<=0)continue;
     patrols[i]=footHostileStep(patrols[i],cityPos.x,cityPos.y,dt);
   }
-  rebuildCityCombatTargets();
+  syncCityCombatTargets();
+  const ctx=cityWeaponCtx();
+  const liveTargets=cityCombat.targets.filter(e=>!e.dead);
   const near=cityHostilesNear(cityPos.x,cityPos.y,null,patrols,city.chaos,cityPos.d,520);
   if(near){
     cityWeaponPing=Math.max(cityWeaponPing,0.35);
@@ -6673,12 +6716,17 @@ function stepCityCombat(dt){
       notify('HOSTILES NEARBY — [Space] arm ship weapons');
   }
   cityWeaponPing=Math.max(0,cityWeaponPing-dt);
-  if(!cityCombat.armed||!cityCombat.targets.length){
+  if(!cityCombat.armed){
+    if(cityCombat.bullets.length||cityCombat.rings.length)stepWeaponProjectiles(dt,ctx);
+    stepCityWeaponFx(dt);
+    return;
+  }
+  if(!liveTargets.length){
+    if(cityCombat.bullets.length||cityCombat.rings.length)stepWeaponProjectiles(dt,ctx);
     stepCityWeaponFx(dt);
     return;
   }
   const pl=cityCombatPlayer();
-  const ctx=cityWeaponCtx();
   if(!weaponsJammed())fireWeaponsFor(pl,dt,ctx);
   stepWeaponProjectiles(dt,ctx);
   stepCityWeaponFx(dt);
@@ -12936,7 +12984,7 @@ function r3dFrame(dt){
   r3dUpdateStreetTraffic();
   r3dUpdateChaos();
   r3dUpdateRain(dt,px,pz);
-  /* camera: on-foot first/third, cockpit, or spring-damped chase */
+  /* camera: on-foot first/third, cockpit, or vehicle-locked chase */
   const vEntry=vehicleManifestForChassis(VEHICLE_MANIFEST,SAVE.garage.chassis);
   const chaseOff=(vEntry&&vEntry.chaseCameraOffset)||{};
   const cockOff=(vEntry&&vEntry.cockpitCameraOffset)||{};
@@ -13670,7 +13718,7 @@ window.__TEST={
   r3dVehicleCam,
   cycleVehicleCam,damageVisualTier,chassisDamageAccent,
   buildCityWeaponLoadout,cityWeaponUnlocked,cityWeaponLevel,cityCombatPassives,
-  cityHostilePool,cityHostilesNear,initCityCombat,toggleCityWeapons,stepCityCombat,
+  cityHostilePool,cityHostilesNear,initCityCombat,syncCityCombatTargets,toggleCityWeapons,stepCityCombat,
   getCityCombat:()=>cityCombat,fireWeaponsFor,stepWeaponProjectiles,updateCityCombatHUD,
   cityParkSteer,citySteerFromMouse,getCityMouseSteer:()=>cityMouseSteer,
   BOOST_MAX,BOOST_DRAIN,BOOST_RECHARGE,BOOST_SPEED_MUL,
