@@ -12986,6 +12986,12 @@ function r3dFrame(dt){
       for(const sp of it.mesh.userData.spinners||[])sp.rotation.y+=0.5;
       if(it.hero)r3dAnimateHeroShip(it.mesh,menuT,0.4);
     }
+    /* R3D.camera is parented to the CITY scene (cockpit rig rides it), and
+       three.js only auto-updates parentless cameras: rendering any OTHER
+       scene uses a stale camera matrixWorld frozen at the last street pose —
+       which reads as "the screen is just dark". Update explicitly before
+       every non-city-scene render. */
+    R3D.camera.updateMatrixWorld(true);
     R3D.renderer.render(R3D.showScene,R3D.camera);
     return;
   }
@@ -13001,6 +13007,7 @@ function r3dFrame(dt){
       R3D.camera.position.set(px-dx*back+dz*0.3,eye,pz-dz*back-dx*0.3);
       r3dCameraLookLevel(R3D.camera,px+dx*5,footCam==='first'?1.45:1.35,pz+dz*5);
       for(const p of R3D.garagePads||[])p.mesh.rotation.y+=dt*0.08;
+      R3D.camera.updateMatrixWorld(true); /* camera lives in the city scene — see showroom note */
       R3D.renderer.render(R3D.garageScene,R3D.camera);
       return;
     }
@@ -13030,6 +13037,7 @@ function r3dFrame(dt){
       else R3D.camera.position.lerp(wantA,1-Math.exp(-dt*3));
       r3dCameraLookLevel(R3D.camera,px,1.6,pz-4);
     }
+    R3D.camera.updateMatrixWorld(true); /* camera lives in the city scene — see showroom note */
     R3D.renderer.render(R3D.aptScene,R3D.camera);
     return;
   }
