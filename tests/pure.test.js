@@ -47,14 +47,18 @@ new Function(`${m[1]}
     chaosFootMeleeHits, chaosFootRifleHits, chaosVehicleRam, chaosVehicleScare, chaosIncidentHud,
     wantedEscalate, wantedTick, wantedLabel,
     buildCityWeaponLoadout, cityWeaponUnlocked, cityWeaponLevel, cityCombatPassives,
-    cityHostilePool, cityHostilesNear,
+    cityHostilePool, cityHostilesNear, cityParkSteer,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
+    FRONTIER_BIOME_IDS, defaultCityBounds, isInCityBounds, isInFrontier, frontierOutDist,
+    frontierBiomeAt, frontierBiomeLabel, frontierBiomeRoadColor, frontierBiomeFog,
+    frontierPoi, genFrontierProps, frontierSkyMoons, frontierChunkCoord,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
     propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
     propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost,
     QA_HASHES, isQAHash,
     VEHICLE_CAM_IDS, sanitizeVehicleCam, vehicleCamLabel, diveUsesCockpitSortie, firstPersonCameraPose,
+    vehicleCamShowsMesh,
     ckProject, ckSpawnX, ckPickClass, ckAutoTarget, ckApplyHit, CK_ENEMY_STATS, CK_ENEMY_IDS});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
@@ -94,13 +98,17 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   chaosFootMeleeHits, chaosFootRifleHits, chaosVehicleRam, chaosVehicleScare, chaosIncidentHud,
   wantedEscalate, wantedTick, wantedLabel,
   buildCityWeaponLoadout, cityWeaponUnlocked, cityWeaponLevel, cityCombatPassives,
-  cityHostilePool, cityHostilesNear,
+  cityHostilePool, cityHostilesNear, cityParkSteer,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
+  FRONTIER_BIOME_IDS, defaultCityBounds, isInCityBounds, isInFrontier, frontierOutDist,
+  frontierBiomeAt, frontierBiomeLabel, frontierBiomeRoadColor, frontierBiomeFog,
+  frontierPoi, genFrontierProps, frontierSkyMoons, frontierChunkCoord,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
   businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
   propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
   propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost,
-  VEHICLE_CAM_IDS, sanitizeVehicleCam, vehicleCamLabel, diveUsesCockpitSortie, firstPersonCameraPose } = exported;
+  VEHICLE_CAM_IDS, sanitizeVehicleCam, vehicleCamLabel, diveUsesCockpitSortie, firstPersonCameraPose,
+  vehicleCamShowsMesh } = exported;
 
 let passed = 0, failed = 0;
 function t(name, fn) {
@@ -1234,11 +1242,63 @@ t('chaos vehicle ram and scare mark criminal pressure', () => {
 t('vehicle camera modes sanitize and gate sortie routing', () => {
   assert(sanitizeVehicleCam('first') === 'first');
   assert(sanitizeVehicleCam('nope') === 'chase');
+  assert(vehicleCamShowsMesh('chase'));
+  assert(!vehicleCamShowsMesh('first'));
+  assert(!vehicleCamShowsMesh('cockpit'));
+  assert(vehicleCamShowsMesh(undefined));
   assert(diveUsesCockpitSortie('cockpit', 'skiff'));
   assert(!diveUsesCockpitSortie('first', 'skiff'));
   assert(!diveUsesCockpitSortie('cockpit', 'porsche930'));
   const fp = firstPersonCameraPose(10, 20, 0, 0, {});
   assert(fp.camX > 10 && fp.lookX > fp.camX, 'first person looks forward');
+});
+
+t('level camera yaw matches vehicle heading at cardinal directions', () => {
+  for (const aim of [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4]) {
+    const px = Math.cos(aim) * 30, pz = Math.sin(aim) * 30;
+    const fp = firstPersonCameraPose(px, pz, aim, 0, { forward: 0.42, lookAhead: 55 });
+    const ang = levelCameraAngles(fp.camX, fp.camY, fp.camZ, fp.lookX, fp.lookY, fp.lookZ);
+    const fx = Math.sin(ang.yaw), fz = -Math.cos(ang.yaw);
+    const dx = Math.cos(aim), dz = Math.sin(aim);
+    assert(Math.abs(fx - dx) < 0.001 && Math.abs(fz - dz) < 0.001,
+      'first-person view must face the nose at aim ' + aim);
+    const cp = cockpitCameraPose(px, pz, aim, 0, 0, { forward: 0.9, lookAhead: 50 });
+    const ang2 = levelCameraAngles(cp.camX, cp.camY, cp.camZ, cp.lookX, cp.lookY, cp.lookZ);
+    const fx2 = Math.sin(ang2.yaw), fz2 = -Math.cos(ang2.yaw);
+    assert(Math.abs(fx2 - dx) < 0.001 && Math.abs(fz2 - dz) < 0.001,
+      'cockpit view must face the nose at aim ' + aim);
+  }
+});
+
+t('cityParkSteer turns the hull while nearly stopped', () => {
+  const a0 = cityParkSteer(0.2, 0, 1, 0.1);
+  assert(a0 !== 0.2, 'park steer should rotate at standstill');
+  const a1 = cityParkSteer(0.2, 120, 1, 0.1);
+  assert(Math.abs(a1 - 0.2) < 0.001, 'park steer defers to driveStep at speed');
+});
+
+t('frontier biome selection is deterministic from world position', () => {
+  const b = defaultCityBounds();
+  const x = b.x1 + 600, y = (b.y0 + b.y1) / 2;
+  assert(!isInCityBounds(x, y, b), 'outside city bounds');
+  assert(isInFrontier(x, y, b), 'within frontier ring');
+  const a = frontierBiomeAt(x, y, 42, b);
+  const a2 = frontierBiomeAt(x, y, 42, b);
+  assert(a && a === a2, 'biome stable for same seed/pos');
+  assert(FRONTIER_BIOME_IDS.indexOf(a) >= 0, 'valid biome id');
+  assert(frontierBiomeAt(b.x0 + 100, b.y0 + 100, 42, b) === null, 'inside city returns null');
+});
+
+t('frontier props and POIs are deterministic per seed', () => {
+  const b = defaultCityBounds();
+  const p1 = genFrontierProps('forest', 7, 2, -1);
+  const p2 = genFrontierProps('forest', 7, 2, -1);
+  assert(JSON.stringify(p1) === JSON.stringify(p2), 'props match for same chunk');
+  assert(p1.length >= 4, 'forest chunk has props');
+  const poi = frontierPoi('beach', 7, b);
+  assert(poi && poi.label && isInFrontier(poi.x, poi.y, b), 'POI sits in frontier');
+  assert(frontierBiomeLabel('beach').indexOf('COAST') >= 0, 'beach label');
+  assert(frontierSkyMoons(7).length === 3, 'three sky bodies');
 });
 
 t('city ship weapon loadout respects armory unlocks', () => {

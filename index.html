@@ -125,6 +125,9 @@
   .wchip .wstat{font-size:8px;letter-spacing:.14em;opacity:.85;font-weight:700;}
   .wchip .wcd{display:block;height:2px;background:currentColor;border-radius:1px;
     transition:width .08s linear;box-shadow:0 0 6px currentColor;}
+  #hud.cityWeapons{display:block;}
+  #hud.cityWeapons #xpwrap,#hud.cityWeapons #lvltext,#hud.cityWeapons #topbar,
+  #hud.cityWeapons #runIntel,#hud.cityWeapons #cyberRow,#hud.cityWeapons #bosswrap{display:none!important;}
 
   /* level-up cards */
   #cards{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;margin:8px 0;}
@@ -683,6 +686,7 @@ const REP_TIERS=[{at:0,name:'Outsider'},{at:60,name:'Associate'},{at:150,name:'T
 const FACTION_IDS=['kessler','aurora','forge'];
 const LEGACY_DISTRICT_IDS=['market','stacks','downtown','forgeworks','undergrid'];
 const DISTRICT_COLS=5,DISTRICT_ROWS=4,DISTRICT_COUNT=DISTRICT_COLS*DISTRICT_ROWS,LEGACY_DISTRICT_COUNT=5,LEGACY_DISTRICT_ROW=1;
+const DW=980,DH=1150;
 const AUTHORED_DISTRICTS=[
   {id:'market',name:'NEON MARKET',faction:'kessler',
     mod:{label:'Syndicate Turf',desc:'+25% cores · darter packs',cores:1.25,bias:'darter'}},
@@ -1343,6 +1347,7 @@ function cockpitCameraPose(px,pz,aim,turnRate,bank,offsets){
 }
 const VEHICLE_CAM_IDS=['chase','first','cockpit'];
 function sanitizeVehicleCam(v){return VEHICLE_CAM_IDS.indexOf(v)>=0?v:'chase';}
+function vehicleCamShowsMesh(cam){return sanitizeVehicleCam(cam)==='chase';}
 function vehicleCamLabel(v){
   return {chase:'3RD PERSON',first:'1ST PERSON',cockpit:'COCKPIT'}[sanitizeVehicleCam(v)]||'3RD PERSON';
 }
@@ -1369,7 +1374,8 @@ function levelCameraAngles(camX,camY,camZ,lookX,lookY,lookZ,maxPitch){
   const dx=lookX-camX,dy=lookY-camY,dz=lookZ-camZ;
   const horiz=Math.max(Math.hypot(dx,dz),1e-6);
   const pitch=clamp(Math.atan2(dy,horiz),-maxPitch,maxPitch);
-  const yaw=Math.atan2(dx,dz);
+  /* Three.js cameras look down local -Z, so world forward maps to yaw=atan2(dx,-dz). */
+  const yaw=Math.atan2(dx,-dz);
   return {pitch,yaw,roll:0};
 }
 /* Horizon roll: zero when the view-right vector stays horizontal (buildings upright). */
@@ -2247,8 +2253,18 @@ function sanitizeVisualMode(v){return v==='2.5d-demo'||v==='3d'?v:'classic';}
 function syncVehicleCam(){
   const cam=sanitizeVehicleCam(SAVE&&SAVE.settings&&SAVE.settings.vehicleCam);
   if(SAVE&&SAVE.settings)SAVE.settings.vehicleCam=cam;
-  if(R3D&&R3D.ready)R3D.cam=cam;
+  if(R3D){
+    if(!R3D.cam)R3D.cam=cam;
+    if(R3D.ready){
+      R3D.cam=cam;
+      if(R3D.vehicle)R3D.vehicle.visible=cityPresent==='vehicle'&&vehicleCamShowsMesh(cam);
+    }
+  }
   return cam;
+}
+function r3dVehicleCam(){
+  if(!R3D)return sanitizeVehicleCam(SAVE&&SAVE.settings&&SAVE.settings.vehicleCam);
+  return sanitizeVehicleCam(R3D.cam||SAVE.settings.vehicleCam);
 }
 function setVehicleCam(mode,quiet){
   if(!SAVE||!SAVE.settings)return sanitizeVehicleCam(mode);
@@ -2258,9 +2274,12 @@ function setVehicleCam(mode,quiet){
   }
   mode=sanitizeVehicleCam(mode);
   SAVE.settings.vehicleCam=mode;
-  if(state==='city'&&use3D()&&cityPresent==='vehicle'&&R3D.ready){
+  if(R3D){
     R3D.cam=mode;
-    if(mode==='cockpit'&&!R3D.cockpitGroup)r3dBuildCockpit();
+    if(R3D.ready){
+      if(mode==='cockpit'&&!R3D.cockpitGroup)r3dBuildCockpit();
+      if(R3D.vehicle)R3D.vehicle.visible=vehicleCamShowsMesh(mode);
+    }
   }
   if(!quiet){
     const gateHint=mode==='cockpit'?' · rift gate launches cockpit sortie':' · rift gate launches classic dive';
@@ -2619,7 +2638,8 @@ const QA_HASHES=['#demo','#demo2','#city','#citydlg','#characters','#citizens','
   '#touch','#touchcity','#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d',
   '#3dcity','#3dcockpit','#3dapartment','#3dactivity','#3dmetro','#3dperf',
   '#airtraffic','#3dairtraffic','#penthouseairtraffic','#vfx','#3dvehicles','#onfoot','#porsche','#hostiles','#chaos',
-  '#robbery','#rampage','#shootout','#chasecrime','#wanted','#3dvehicle','#3dvehicle-fallback'];
+  '#robbery','#rampage','#shootout','#chasecrime','#wanted','#3dvehicle','#3dvehicle-fallback',
+  '#frontier','#oldcity','#mountain','#coast','#forest','#desert','#winter'];
 function isQAHash(h){return typeof h==='string'&&QA_HASHES.indexOf(h)>=0;}
 /* ---- cockpit combat math (pure) ----
    Coordinates: threats live in a normalized flight corridor — x,y in [-1,1]
@@ -2734,6 +2754,112 @@ function cityHostilesNear(px,py,pool,patrols,chaosIncidents,dIdx,range){
     if(Math.hypot(px-x,py-y)<=range)return true;
   }
   return false;
+}
+function cityParkSteer(aim,spd,steer,dt){
+  if(Math.abs(spd)>28||Math.abs(steer)<0.01)return aim;
+  let a=aim+steer*2.1*dt;
+  while(a>Math.PI)a-=2*Math.PI;
+  while(a<-Math.PI)a+=2*Math.PI;
+  return a;
+}
+/* ---- Outer World / Frontier biomes (pure, procedural, additive) ---- */
+const FRONTIER_BIOME_IDS=['oldcity','mountain','beach','forest','desert','winter'];
+const FRONTIER_CHUNK=980;
+const FRONTIER_MAX_OUT=3200;
+const FRONTIER_BIOME_ORDER=['oldcity','mountain','winter','forest','beach','desert'];
+const FRONTIER_BIOME_DEFS={
+  oldcity:{label:'OLD CITY RUINS',road:'#4a4558',fog:{h:268,s:0.22,l:0.06,d:0.0062},
+    poiLabel:'ABANDONED METRO HUB',propKinds:['ruin','sign','overpass']},
+  mountain:{label:'MOUNTAIN PASS',road:'#6a7078',fog:{h:210,s:0.18,l:0.08,d:0.0054},
+    poiLabel:'AVALANCHE TUNNEL',propKinds:['cliff','tunnel','snowcap','switchback']},
+  beach:{label:'COAST ROAD',road:'#3a5568',fog:{h:195,s:0.35,l:0.10,d:0.0048},
+    poiLabel:'NEON PIER',propKinds:['water','boardwalk','pier','wave']},
+  forest:{label:'DEEP FOREST',road:'#1a3028',fog:{h:140,s:0.42,l:0.05,d:0.0078},
+    poiLabel:'BIOLIGHT GROVE',propKinds:['tree','fog','glowplant']},
+  desert:{label:'SAND FRONTIER',road:'#8a6840',fog:{h:38,s:0.38,l:0.11,d:0.0050},
+    poiLabel:'DERELICT PYLON',propKinds:['dune','pylon','wreck','haze']},
+  winter:{label:'WINTER ZONE',road:'#8aa8c8',fog:{h:205,s:0.28,l:0.12,d:0.0068},
+    poiLabel:'AURORA OBSERVATORY',propKinds:['snow','ice','aurora','frost']},
+};
+function defaultCityBounds(){
+  return {x0:0,x1:DISTRICT_COLS*DW,y0:-LEGACY_DISTRICT_ROW*DH-DH/2,
+    y1:(DISTRICT_ROWS-1-LEGACY_DISTRICT_ROW)*DH+DH/2};
+}
+function isInCityBounds(x,y,bounds){
+  const b=bounds||defaultCityBounds();
+  return x>=b.x0&&x<=b.x1&&y>=b.y0&&y<=b.y1;
+}
+function frontierOutDist(x,y,bounds){
+  const b=bounds||defaultCityBounds();
+  const ox=x<b.x0?b.x0-x:x>b.x1?x-b.x1:0;
+  const oy=y<b.y0?b.y0-y:y>b.y1?y-b.y1:0;
+  return Math.hypot(ox,oy);
+}
+function isInFrontier(x,y,bounds){
+  if(isInCityBounds(x,y,bounds))return false;
+  return frontierOutDist(x,y,bounds)<=FRONTIER_MAX_OUT;
+}
+function frontierBiomeAt(x,y,seed,bounds){
+  if(!isInFrontier(x,y,bounds))return null;
+  const b=bounds||defaultCityBounds();
+  const cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2;
+  const ang=Math.atan2(y-cy,x-cx);
+  const sector=Math.floor(((ang+Math.PI)/(Math.PI*2))*6)%6;
+  const rot=Math.floor(((seed||1)*0.17)%6);
+  return FRONTIER_BIOME_ORDER[(sector+rot)%6];
+}
+function frontierBiomeLabel(id){
+  const d=FRONTIER_BIOME_DEFS[id];
+  return d?d.label:'FRONTIER';
+}
+function frontierBiomeRoadColor(id){
+  const d=FRONTIER_BIOME_DEFS[id];
+  return d?d.road:'#3a4050';
+}
+function frontierBiomeFog(id){
+  const d=FRONTIER_BIOME_DEFS[id];
+  return d?d.fog:{h:220,s:0.3,l:0.07,d:0.006};
+}
+function frontierChunkCoord(v){return Math.floor(v/FRONTIER_CHUNK);}
+function frontierPoi(biomeId,seed,bounds){
+  const b=bounds||defaultCityBounds();
+  const idx=FRONTIER_BIOME_IDS.indexOf(biomeId);
+  if(idx<0)return null;
+  const cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2;
+  const rng=mulberry32(hashStr('frontier-poi|'+biomeId+'|'+(seed||1)));
+  const def=FRONTIER_BIOME_DEFS[biomeId];
+  const baseDist=Math.max(b.x1-b.x0,b.y1-b.y0)*0.58;
+  for(let i=0;i<48;i++){
+    const ang=(i/48)*Math.PI*2-Math.PI/2;
+    const x=cx+Math.cos(ang)*baseDist+(rng()-0.5)*120;
+    const y=cy+Math.sin(ang)*baseDist+(rng()-0.5)*120;
+    if(frontierBiomeAt(x,y,seed,b)===biomeId)
+      return {x,y,label:def?def.poiLabel:'FRONTIER POI',biome:biomeId};
+  }
+  const ang=(idx/FRONTIER_BIOME_IDS.length)*Math.PI*2-Math.PI/2;
+  return {x:cx+Math.cos(ang)*baseDist,y:cy+Math.sin(ang)*baseDist,
+    label:def?def.poiLabel:'FRONTIER POI',biome:biomeId};
+}
+function genFrontierProps(biomeId,seed,cx,cy){
+  const def=FRONTIER_BIOME_DEFS[biomeId];
+  if(!def)return [];
+  const rng=mulberry32(hashStr('fprop|'+biomeId+'|'+(seed||1)+'|'+cx+'|'+cy));
+  const kinds=def.propKinds,n=4+Math.floor(rng()*5),out=[];
+  for(let i=0;i<n;i++){
+    const kind=kinds[Math.floor(rng()*kinds.length)];
+    out.push({kind,
+      x:cx*FRONTIER_CHUNK+40+rng()*(FRONTIER_CHUNK-80),
+      y:cy*FRONTIER_CHUNK+40+rng()*(FRONTIER_CHUNK-80),
+      w:30+rng()*120,h:20+rng()*90,rot:rng()*Math.PI*2,hue:def.fog.h+(rng()-0.5)*18});
+  }
+  return out;
+}
+function frontierSkyMoons(seed){
+  const rng=mulberry32(hashStr('frontier-moons|'+(seed||1)));
+  const moons=[];
+  for(let i=0;i<3;i++)
+    moons.push({x:0.12+rng()*0.76,y:0.08+rng()*0.28,r:28+rng()*90,hue:[220,320,40][i],alpha:0.35+rng()*0.25});
+  return moons;
 }
 /* ==== PURE END ==== */
 
@@ -2918,7 +3044,7 @@ window.addEventListener('keydown',e=>{
   }
 });
 window.addEventListener('keyup',e=>{keys[(e.key||'').toLowerCase()]=false;});
-window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false;touchInput.boost=false;});
+window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false;touchInput.boost=false;cityMouseSteer.down=false;});
 
 /* ---------- boost / stamina ---------- */
 const boostState={energy:BOOST_MAX,active:false,hitFlash:0,hudGlitch:0,knockT:0};
@@ -3039,6 +3165,19 @@ function bindTouchControls(){
   tb.addEventListener('pointerleave',boostUp);
   tb.addEventListener('pointercancel',boostUp);
 }
+window.addEventListener('pointerdown',e=>{
+  if(e.button!==0||!citySteerPointerOk(e.target))return;
+  if(!cityVehicleSteerActive())return;
+  cityMouseSteer.down=true;
+  cityMouseSteer.lastX=e.clientX;
+});
+window.addEventListener('pointermove',e=>{
+  if(!cityMouseSteer.down||!cityVehicleSteerActive())return;
+  cityMouseSteer.accum+=clamp((e.clientX-cityMouseSteer.lastX)*0.0045,-0.35,0.35);
+  cityMouseSteer.lastX=e.clientX;
+});
+window.addEventListener('pointerup',()=>{cityMouseSteer.down=false;});
+window.addEventListener('pointercancel',()=>{cityMouseSteer.down=false;});
 function refreshTouchHUD(force){
   if(!touchInput.enabled)return;
   const showPad=state==='city'||state==='run'||state==='pause'||state==='build';
@@ -5924,8 +6063,42 @@ $('trailGrid').addEventListener('click',e=>{
 });
 
 /* ---------- HUD ---------- */
+function updateCityCombatHUD(){
+  const armed=state==='city'&&cityMode==='street'&&cityPresent==='vehicle'&&cityCombat&&cityCombat.armed;
+  const hud=$('hud');
+  hud.classList.toggle('cityWeapons',armed);
+  if(!armed){
+    if(!run)hud.classList.remove('on');
+    return;
+  }
+  hud.classList.add('on');
+  const pl=cityCombatPlayer();
+  const seekersInFlight=cityCombat.bullets.reduce((n,b)=>n+(b.seeker?1:0),0);
+  $('weaponRack').innerHTML=pl.weapons.map(w=>{
+    const def=WEAPONS[w.id];
+    const st=weaponHudStatus(w,w.id==='seeker'?seekersInFlight:0);
+    const firing=st.label==='READY'&&(w.id==='blaster'||w.id==='orbit');
+    return '<span class="wchip armed" title="'+def.name+'" style="color:'+def.color+'">'+
+      '<span>'+def.icon+' '+def.name.split(' ')[0].toUpperCase()+' <b>L'+w.lvl+'</b></span>'+
+      '<span class="wstat">'+(firing?'FIRING':st.label)+'</span>'+
+      '<i class="wcd" style="width:'+Math.round(st.frac*100)+'%"></i></span>';
+  }).join('');
+  $('runRadarSweep').style.transform='rotate('+(menuT*95%360)+'deg)';
+  const range=520;
+  let dots='';
+  for(const e of (cityCombat.targets||[]).slice(0,18)){
+    if(e.dead)continue;
+    const dx=clamp((e.x-cityPos.x)/range,-1,1),dy=clamp((e.y-cityPos.y)/range,-1,1);
+    if(Math.abs(dx)>=1||Math.abs(dy)>=1)continue;
+    dots+='<i style="position:absolute;left:'+(50+dx*38)+'%;top:'+(50+dy*38)+'%;width:'+(e.elite?5:4)+'px;height:'+(e.elite?5:4)+
+      'px;margin:-2px 0 0 -2px;border-radius:50%;background:'+(e.elite?'#ffe14d':'#ff3b6b')+
+      ';box-shadow:0 0 8px currentColor;color:'+(e.elite?'#ffe14d':'#ff3b6b')+'"></i>';
+  }
+  $('runRadarDots').innerHTML=dots;
+}
 function updateHUD(){
   if(state==='city'||state==='run')updateBoostHUD();
+  if(state==='city'){updateCityCombatHUD();if(!run){$('vignette').style.opacity=0;return;}}
   if(!run){$('vignette').style.opacity=0;return;}
   const p=run.p;
   if(run.party>1){
@@ -5987,12 +6160,25 @@ function updateHUD(){
 }
 
 /* ---------- city: generation ---------- */
-const DW=980,DH=1150;
 const SIGN_GLYPHS='ネオリフ電脳市場鋼雨光霊';
 let city=null,cityPanel=null,nearThing=null,lastDistrict=null,shopFromCity=false,cityAct=null,cityActVel={vx:0,vy:0},cityChaosTimer=11;
 let sessionWanted={level:0,timer:0,flags:[]};
 const cityPos={x:0,y:40,aim:0,d:2};
 const drive3d={spd:0}; /* vehicle-relative driving state (3D street mode only) */
+const cityMouseSteer={down:false,lastX:0,accum:0};
+function cityVehicleSteerActive(){
+  return state==='city'&&cityMode==='street'&&cityPresent==='vehicle'&&!cityInputBlocked();
+}
+function citySteerPointerOk(el){
+  return el&&(el.id==='cv'||el.id==='gl3d');
+}
+function citySteerFromMouse(dt){
+  if(!cityVehicleSteerActive()){cityMouseSteer.accum=0;return 0;}
+  const s=cityMouseSteer.accum;
+  cityMouseSteer.accum*=Math.exp(-10*dt);
+  if(Math.abs(cityMouseSteer.accum)<0.001)cityMouseSteer.accum=0;
+  return clamp(s,-1,1);
+}
 let metroSelectIdx=2,cityMode='street',cityPresent='vehicle',footCam='third',
   parkedVehicle=null,footCombat={cd:0,swing:0,burst:0,flash:0},footWeaponMode='katana',footHostilePing=0,
   cityCombat=null,cityWeaponPing=0,
@@ -6323,6 +6509,19 @@ function toggleCityWeapons(){
   }else notify('SHIP WEAPONS SAFE');
   SFX.click();
 }
+function drawTargetLock(ctx,tgt,color){
+  if(!tgt||tgt.dead)return;
+  const tr=tgt.r+9;
+  ctx.strokeStyle=color||'#ff3b5d';ctx.lineWidth=1.4;ctx.globalAlpha=0.85;
+  for(const sx of [-1,1])for(const sy of [-1,1]){
+    ctx.beginPath();
+    ctx.moveTo(tgt.x+sx*tr,tgt.y+sy*tr-sy*6);
+    ctx.lineTo(tgt.x+sx*tr,tgt.y+sy*tr);
+    ctx.lineTo(tgt.x+sx*tr-sx*6,tgt.y+sy*tr);
+    ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+}
 function drawCityWeaponVfx(camx,camy,t){
   if(!cityCombat||cityPresent!=='vehicle')return;
   const shake=cityCombat.shake||0;
@@ -6347,6 +6546,7 @@ function drawCityWeaponVfx(camx,camy,t){
       ctx.beginPath();ctx.moveTo(7,0);ctx.lineTo(-5,3);ctx.lineTo(-5,-3);ctx.closePath();ctx.fill();
       ctx.restore();
       drawGlow(b.x-Math.cos(a)*6,b.y-Math.sin(a)*6,7,b.color,0.95);
+      if(b.target)drawTargetLock(ctx,b.target);
     }else drawGlow(b.x,b.y,b.r*3.2,b.color,1);
   }
   for(const ring of cityCombat.rings){
@@ -6360,19 +6560,58 @@ function drawCityWeaponVfx(camx,camy,t){
     const k=clamp(q.t/(q.life||0.22),0,1);
     ctx.globalAlpha=k;
     if(q.type==='bolt'){
+      const flick=0.65+0.35*Math.sin(t*70+q.t*40);
+      ctx.globalAlpha=k*flick;
       const geo=q.path||boltChainPath(q.pts,mulberry32(7));
-      ctx.lineCap='round';ctx.strokeStyle=q.color;ctx.lineWidth=2.4;
+      ctx.lineCap='round';ctx.lineJoin='round';
+      ctx.strokeStyle=q.color;ctx.lineWidth=7;ctx.globalAlpha=k*flick*0.3;
       for(const seg of geo.segs)fxPath(seg);
+      ctx.lineWidth=2.4;ctx.globalAlpha=k*flick;
+      for(const seg of geo.segs)fxPath(seg);
+      ctx.strokeStyle='#ffffff';ctx.lineWidth=1;
+      for(const seg of geo.segs)fxPath(seg);
+      ctx.lineCap='butt';ctx.lineJoin='miter';
+      for(const p2 of q.pts)drawGlow(p2.x,p2.y,14,q.color,k*flick*0.8);
     }else if(q.type==='beam'){
-      ctx.strokeStyle=q.color;ctx.lineWidth=q.w||8;
+      ctx.strokeStyle=q.color;ctx.lineWidth=q.w*k;
+      ctx.beginPath();ctx.moveTo(q.x1,q.y1);ctx.lineTo(q.x2,q.y2);ctx.stroke();
+      ctx.lineWidth=Math.max(2,q.w*0.25*k);ctx.strokeStyle='#ffffff';
+      ctx.beginPath();ctx.moveTo(q.x1,q.y1);ctx.lineTo(q.x2,q.y2);ctx.stroke();
+      drawGlow(q.x1,q.y1,26,q.color,k);
+    }else if(q.type==='beamtrail'){
+      ctx.strokeStyle=q.color;ctx.lineWidth=Math.max(1,q.w*k);
+      ctx.globalAlpha=k*0.55;
       ctx.beginPath();ctx.moveTo(q.x1,q.y1);ctx.lineTo(q.x2,q.y2);ctx.stroke();
     }else if(q.type==='muzzle'){
-      drawGlow(q.x,q.y,14,q.color,0.85);
+      ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.a||0);
+      ctx.fillStyle='#ffffff';
+      ctx.beginPath();ctx.moveTo(2,0);ctx.lineTo(13*k,4.5*k);ctx.lineTo(9*k,0);ctx.lineTo(13*k,-4.5*k);ctx.closePath();ctx.fill();
+      ctx.restore();
+      drawGlow(q.x,q.y,12,q.color,k);
+    }else if(q.type==='impact'){
+      drawGlow(q.x,q.y,30*(1-k)+10,q.color,k);
     }else if(q.type==='boomring'){
-      ctx.strokeStyle=q.color;ctx.lineWidth=3;
-      ctx.beginPath();ctx.arc(q.x,q.y,(q.maxR||80)*k,0,Math.PI*2);ctx.stroke();
+      const r=(1-k)*(q.maxR||80)+8;
+      ctx.strokeStyle=q.color;ctx.lineWidth=3.5*k+0.5;
+      ctx.beginPath();ctx.arc(q.x,q.y,r,0,Math.PI*2);ctx.stroke();
+      drawGlow(q.x,q.y,r*0.7,'#ffffff',k*0.7);
+      drawGlow(q.x,q.y,r,q.color,k*0.5);
     }
     ctx.globalAlpha=1;
+  }
+  if(cityCombat.armed){
+    const pl=cityCombatPlayer();
+    for(const w of pl.weapons){
+      if(w.id==='rail'&&w.charge>0&&w.chargeTgt&&!w.chargeTgt.dead){
+        const cv=railChargeVfx(w.charge/VFX_RAIL_CHARGE);
+        drawGlow(pl.x,pl.y,14+26*cv.glow,WEAPONS.rail.color,0.35+0.6*cv.glow);
+        drawGlow(pl.x,pl.y,7,'#ffffff',cv.glow);
+        const t2=w.chargeTgt,rr=(t2.r+26)*cv.reticle+6;
+        ctx.strokeStyle=WEAPONS.rail.color;ctx.lineWidth=1.2;ctx.globalAlpha=0.55+cv.glow*0.35;
+        ctx.beginPath();ctx.arc(t2.x,t2.y,rr,0,Math.PI*2);ctx.stroke();
+        drawTargetLock(ctx,t2,WEAPONS.rail.color);
+      }
+    }
   }
   ctx.restore();
 }
@@ -6558,11 +6797,14 @@ function districtAtWorld(x,y){
   return idx>=0?idx:2;
 }
 function clampCityCamera(){
-  if(cityMode==='garage')return; /* garage bay uses local floor coords centered at 0,0 */
-  cityPos.x=clamp(cityPos.x,city.bounds.x0+24,city.bounds.x1-24);
-  cityPos.y=clamp(cityPos.y,city.bounds.y0+24,city.bounds.y1-24);
+  if(cityMode==='garage')return;
+  const b=city.bounds||defaultCityBounds();
+  const pad=24,out=FRONTIER_MAX_OUT;
+  cityPos.x=clamp(cityPos.x,b.x0+pad-out,b.x1-pad+out);
+  cityPos.y=clamp(cityPos.y,b.y0+pad-out,b.y1-pad+out);
 }
 function onCityRoad(x,y){
+  if(city&&isInFrontier(x,y,city.bounds))return true;
   const col=clamp(Math.floor(x/DW),0,DISTRICT_COLS-1);
   const row=clamp(Math.floor((y+DH/2)/DH)+LEGACY_DISTRICT_ROW,0,DISTRICT_ROWS-1);
   const avenueX=col*DW+DW/2;
@@ -6570,6 +6812,8 @@ function onCityRoad(x,y){
   return Math.abs(x-avenueX)<72||Math.abs(y-rowY)<72;
 }
 function hitsBuilding(x,y,radius){
+  if(!city)return false;
+  if(isInFrontier(x,y,city.bounds))return false;
   radius=radius||0;
   if(onCityRoad(x,y))return false;
   const pad=14+radius;
@@ -6604,6 +6848,7 @@ function enterCity(dIdx){
   sessionWanted={level:0,timer:0,flags:[]};
   initCityCombat();
   syncVehicleCam();
+  if(SAVE.settings.visualMode==='3d')setVehicleCam('chase',true);
   if(city)city.chaos=[];
   resetBoost();
   show(null);
@@ -6615,6 +6860,7 @@ function enterCity(dIdx){
 }
 function r3dPrimeCityView(){
   if(!R3D.ready||!SAVE||SAVE.settings.visualMode!=='3d'||state!=='city')return;
+  syncVehicleCam();
   r3dLoadHeroShip();
   r3dLoadGameGlbs();
   if(cityMode==='garage'&&use3D())r3dBuildGarageBay();
@@ -6632,18 +6878,33 @@ function exitToTitle(){
 }
 function refreshCityHUD(){
   if(!city)return;
+  const frontier=isInFrontier(cityPos.x,cityPos.y,city.bounds);
+  const biome=frontier?frontierBiomeAt(cityPos.x,cityPos.y,city.seed,city.bounds):null;
   const d=city.districts[cityPos.d];
   const ownerF=districtOwner(d.id);
   const f=ownerF?FACTIONS[ownerF]:null;
-  $('dnName').textContent=d.name;
-  $('dnName').style.color=f?f.color:'#3df2ff';
-  const ev=eventIn(d.i);
-  $('dnFaction').textContent=(f?f.name+' territory':'CONTESTED')+' · '+safetyLabel(d.i)+' · '+d.mod.label
-    +(ev?' · '+EVENTS[ev.id].icon+' '+EVENTS[ev.id].name.toUpperCase():'');
+  if(frontier&&biome){
+    $('dnName').textContent='FRONTIER: '+frontierBiomeLabel(biome);
+    $('dnName').style.color=frontierBiomeRoadColor(biome);
+    $('dnFaction').textContent='OUTER WORLD · procedural biome · '+Math.round(frontierOutDist(cityPos.x,cityPos.y,city.bounds))+'m beyond grid';
+  }else{
+    $('dnName').textContent=d.name;
+    $('dnName').style.color=f?f.color:'#3df2ff';
+    const ev=eventIn(d.i);
+    $('dnFaction').textContent=(f?f.name+' territory':'CONTESTED')+' · '+safetyLabel(d.i)+' · '+d.mod.label
+      +(ev?' · '+EVENTS[ev.id].icon+' '+EVENTS[ev.id].name.toUpperCase():'');
+  }
   $('cityCores').textContent='⬡ '+SAVE.cores;
-  $('cityGridTag').textContent='R'+(d.row+1)+' / C'+(d.col+1);
-  $('citySeen').textContent=SAVE.discovered.filter(id=>districtById(id)).length+'/'+DISTRICT_COUNT;
-  $('citySignal').textContent=ev?EVENTS[ev.id].name.toUpperCase():safetyLabel(d.i).toUpperCase();
+  if(frontier){
+    $('cityGridTag').textContent='FRONTIER';
+    $('citySignal').textContent=frontierBiomeLabel(biome).split(' ')[0];
+  }else{
+    $('cityGridTag').textContent='R'+(d.row+1)+' / C'+(d.col+1);
+    const ev=eventIn(d.i);
+    $('citySignal').textContent=ev?EVENTS[ev.id].name.toUpperCase():safetyLabel(d.i).toUpperCase();
+  }
+  $('citySeen').textContent=SAVE.discovered.filter(id=>districtById(id)).length+'/'+DISTRICT_COUNT
+    +(frontier?' · frontier':'' );
   $('cityBearing').textContent=bearingLabel(cityPos.aim);
   const ch=$('cityHint');
   if(ch)ch.textContent=cityControlHint();
@@ -6660,11 +6921,11 @@ function cityControlHint(){
   if(use3D()&&cityPresent==='vehicle'){
     const cam=sanitizeVehicleCam(SAVE.settings.vehicleCam);
     const arm=cityCombat&&cityCombat.armed?' · [Space] weapons ON':' · [Space] arm weapons';
-    return '[1] 3rd · [2] 1st · [3] cockpit ('+vehicleCamLabel(cam).toLowerCase()+') · [W/S] throttle · [A/D] steer · [Shift] boost · [F] disembark · [E] interact · [M] metro'+arm;
+    return '[1] 3rd · [2] 1st · [3] cockpit ('+vehicleCamLabel(cam).toLowerCase()+') · [W/↑] forward · [S/↓] reverse · [A/D or ←/→] steer · drag mouse turn · [Shift] boost · [F] disembark · [E] interact · [M] metro'+arm;
   }
   if(cityPresent==='vehicle'){
     const arm=cityCombat&&cityCombat.armed?' · [Space] weapons ON':' · [Space] arm weapons';
-    return '[WASD] drive · [Shift] boost · [E] interact · [M] metro · [I] inventory · [J] journal'+arm;
+    return '[W/↑] throttle · [S/↓] reverse · [A/D or ←/→] steer · drag mouse turn · [Shift] boost · [E] interact · [M] metro · [I] inventory · [J] journal'+arm;
   }
   return '[WASD] move · [Shift] boost · [E] interact · [M] metro · [I] inventory · [J] journal';
 }
@@ -6749,18 +7010,21 @@ function cityUpdate(dt){
   if(keys['d']||keys['arrowright'])mx+=1;
   if(touchInput.enabled){mx+=touchInput.mx;my+=touchInput.my;}
   const pads=(typeof navigator!=='undefined'&&navigator.getGamepads)?(navigator.getGamepads()||[]):[];
-  /* drive3d.force lets headless tests exercise this path without WebGL */
-  const drive=(use3D()||drive3d.force)&&cityMode==='street'&&cityPresent==='vehicle'&&!touchInput.enabled;
+  /* vehicle-relative driving in street mode (classic + 3D); drive3d.force for headless tests */
+  const drive=(drive3d.force||cityMode==='street'&&cityPresent==='vehicle');
   const onFoot=cityMode==='street'&&cityPresent==='foot';
-  const moving=drive?(my!==0||Math.abs(drive3d.spd)>10):onFoot?!!(mx||my):!!(mx||my);
+  const moving=drive?(my!==0||Math.abs(drive3d.spd)>10||Math.abs(mx)>0.01):onFoot?!!(mx||my):!!(mx||my);
   const boosting=wantBoost({i:0},pads,moving)&&boostState.energy>0;
   tickBoost(boosting,dt);
   const bMul=boostSpeedMul(boosting,boostState.energy);
   updateBoostHUD();
   if(drive){
-    /* vehicle-relative driving: throttle along the nose, A/D steer */
-    const st=driveStep({spd:drive3d.spd,aim:cityPos.aim||0},
-      {throttle:-my,steer:mx,boost:boosting},dt);
+    /* throttle along the nose, A/D or arrows steer, optional mouse yaw */
+    const mSteer=citySteerFromMouse(dt);
+    const steer=clamp(mx+mSteer,-1,1);
+    let aim=cityParkSteer(cityPos.aim||0,drive3d.spd,steer,dt);
+    const st=driveStep({spd:drive3d.spd,aim},
+      {throttle:-my,steer,boost:boosting},dt);
     drive3d.spd=st.spd;cityPos.aim=st.aim;
     if(st.spd!==0){
       const rad=vehicleColliderRadius();
@@ -6800,7 +7064,12 @@ function cityUpdate(dt){
     clampCityCamera();
   }
   const dIdx=districtAtWorld(cityPos.x,cityPos.y);
-  if(dIdx!==cityPos.d){cityPos.d=dIdx;discoverDistrict(city.districts[dIdx]);refreshCityHUD();}
+  if(!isInFrontier(cityPos.x,cityPos.y,city.bounds)&&dIdx!==cityPos.d){
+    cityPos.d=dIdx;discoverDistrict(city.districts[dIdx]);refreshCityHUD();
+  }else if(isInFrontier(cityPos.x,cityPos.y,city.bounds)){
+    const biome=frontierBiomeAt(cityPos.x,cityPos.y,city.seed,city.bounds);
+    if(biome&&$('dnName').textContent.indexOf('FRONTIER:')!==0)refreshCityHUD();
+  }
   stepCityCombat(dt);
   nearThing=null;
   let bd=85*85;
@@ -8024,6 +8293,87 @@ function cityRender2p5d(){
     if(i===cityPos.d){ctx.strokeStyle='#ffffff';ctx.lineWidth=1.5;ctx.strokeRect(x+0.5,y+0.5,cell-1,cell-1);}
   });
 }
+function drawFrontierClassic(camx,camy){
+  if(!city||!isInFrontier(cityPos.x,cityPos.y,city.bounds))return;
+  const biome=frontierBiomeAt(cityPos.x,cityPos.y,city.seed,city.bounds);
+  if(!biome)return;
+  const fog=frontierBiomeFog(biome);
+  const road=frontierBiomeRoadColor(biome);
+  const cx=Math.floor(cityPos.x/FRONTIER_CHUNK),cy=Math.floor(cityPos.y/FRONTIER_CHUNK);
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+    const props=genFrontierProps(biome,city.seed,cx+dx,cy+dy);
+    for(const p of props){
+      if(p.x+p.w<camx-80||p.x>camx+W+80||p.y+p.h<camy-80||p.y>camy+H+80)continue;
+      const col=hueHex(p.hue);
+      if(p.kind==='water'){
+        ctx.fillStyle='rgba(30,90,140,0.55)';ctx.fillRect(p.x-40,p.y,p.w+80,p.h+60);
+      }else if(p.kind==='tree'||p.kind==='fog'){
+        ctx.fillStyle='rgba(8,18,14,0.85)';ctx.fillRect(p.x,p.y,p.w*0.4,p.h);
+        if(p.kind==='glowplant')drawGlow(p.x+p.w*0.2,p.y+p.h*0.3,18,'#7dff8a',0.7);
+      }else if(p.kind==='dune'){
+        ctx.fillStyle='rgba(160,120,70,0.35)';ctx.beginPath();
+        ctx.ellipse(p.x+p.w/2,p.y+p.h/2,p.w/2,p.h/3,0,0,Math.PI*2);ctx.fill();
+      }else if(p.kind==='snow'||p.kind==='ice'){
+        ctx.fillStyle='rgba(210,230,255,0.45)';ctx.fillRect(p.x,p.y,p.w,p.h*0.35);
+      }else if(p.kind==='aurora'){
+        const g=ctx.createLinearGradient(p.x,p.y,p.x,p.y+p.h);
+        g.addColorStop(0,'rgba(125,255,138,0)');g.addColorStop(0.5,'rgba(61,242,255,0.35)');g.addColorStop(1,'rgba(185,107,255,0)');
+        ctx.fillStyle=g;ctx.fillRect(p.x,p.y-40,p.w,p.h+80);
+      }else{
+        ctx.fillStyle=col+'55';ctx.fillRect(p.x,p.y,p.w,p.h);
+        ctx.strokeStyle=col+'aa';ctx.strokeRect(p.x,p.y,p.w,p.h);
+      }
+    }
+  }
+  /* coast road ribbon */
+  ctx.strokeStyle=road+'88';ctx.lineWidth=46;ctx.setLineDash([]);
+  ctx.beginPath();ctx.moveTo(cityPos.x-Math.cos(cityPos.aim)*120,cityPos.y-Math.sin(cityPos.aim)*120);
+  ctx.lineTo(cityPos.x+Math.cos(cityPos.aim)*120,cityPos.y+Math.sin(cityPos.aim)*120);ctx.stroke();
+  /* distant city skyline toward grid center */
+  const b=city.bounds,ccx=(b.x0+b.x1)/2,ccy=(b.y0+b.y1)/2;
+  const ang=Math.atan2(ccy-cityPos.y,ccx-cityPos.x),dist=Math.hypot(ccx-cityPos.x,ccy-cityPos.y);
+  if(dist>400){
+    const sx=cityPos.x+Math.cos(ang)*Math.min(dist*0.55,2200),sy=cityPos.y+Math.sin(ang)*Math.min(dist*0.55,2200);
+    const rng=mulberry32(city.seed^0x5163);
+    for(let i=0;i<14;i++){
+      const off=(i-7)*55,h=120+rng()*220,w=40+rng()*70;
+      ctx.fillStyle='rgba(20,16,40,0.75)';ctx.fillRect(sx+off-w/2,sy-h,w,h);
+      ctx.fillStyle='rgba(61,242,255,0.25)';ctx.fillRect(sx+off-w/2,sy-h,w,4);
+    }
+  }
+  /* biome POI beacon */
+  const poi=frontierPoi(biome,city.seed,city.bounds);
+  if(poi&&Math.hypot(cityPos.x-poi.x,cityPos.y-poi.y)<900){
+    drawGlow(poi.x,poi.y,36,road,0.8);
+    ctx.font='10px monospace';ctx.textAlign='center';ctx.fillStyle=road;
+    ctx.fillText(poi.label,poi.x,poi.y-48);
+  }
+}
+function drawFrontierSky(){
+  if(!city||!isInFrontier(cityPos.x,cityPos.y,city.bounds))return;
+  for(const m of frontierSkyMoons(city.seed)){
+    const mx=m.x*W,my=m.y*H;
+    const g=ctx.createRadialGradient(mx,my,0,mx,my,m.r);
+    g.addColorStop(0,hueHex(m.hue)+Math.round(m.alpha*255).toString(16).padStart(2,'0'));
+    g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(mx,my,m.r,0,Math.PI*2);ctx.fill();
+  }
+}
+function drawMinimapFrontier(g,mx0,my0,mw,mh,cell){
+  if(!city||!isInFrontier(cityPos.x,cityPos.y,city.bounds))return;
+  const biome=frontierBiomeAt(cityPos.x,cityPos.y,city.seed,city.bounds);
+  if(!biome)return;
+  g.strokeStyle=frontierBiomeRoadColor(biome)+'aa';g.lineWidth=2;
+  g.setLineDash([4,4]);g.strokeRect(mx0-10,my0-10,mw+20,mh+20);g.setLineDash([]);
+  g.font='8px monospace';g.textAlign='left';g.fillStyle=frontierBiomeRoadColor(biome);
+  g.fillText('FRONTIER',mx0,my0-12);
+  const d=city.districts[cityPos.d];
+  if(d){
+    const fx=clamp((cityPos.x-d.x0)/DW,-0.35,1.35),fy=clamp((cityPos.y-(d.cy-DH/2))/DH,-0.35,1.35);
+    g.fillStyle='#ffffff';g.beginPath();
+    g.arc(mx0+d.col*cell+fx*cell,my0+d.row*cell+fy*cell,2.5,0,Math.PI*2);g.fill();
+  }
+}
 function cityRender(){
   if(use2p5dDemo()){cityRender2p5d();return;}
   ctx.setTransform(DPR,0,0,DPR,0,0);
@@ -8040,8 +8390,10 @@ function cityRender(){
     ctx.fillRect(((sx%W)+W)%W,sy,1.5,1.5);
   }
   ctx.globalAlpha=1;
+  drawFrontierSky();
   ctx.save();
   ctx.translate(-camx,-camy);
+  drawFrontierClassic(camx,camy);
   /* district grounds + plaza rings */
   for(const d of visibleDistricts()){
     if(d.x1<camx-60||d.x0>camx+W+60)continue;
@@ -8311,6 +8663,7 @@ function cityRender(){
       ctx.fillText('⌂',x+cell-2,y+cell-3);
     }
   });
+  drawMinimapFrontier(ctx,mx0,my0,mw,mh,cell);
 }
 /* ---------- dialogue ---------- */
 function roleLabel(r){
@@ -9814,13 +10167,25 @@ function r3dApplyManifestSpecs(){
 }
 function r3dFetchVehicleManifest(){
   if(typeof fetch!=='function')return;
-  fetch('assets/vehicles/manifest.json').then(r=>r.ok?r.json():null).then(j=>{
+  fetch(r3dAssetUrl('assets/vehicles/manifest.json')).then(r=>r.ok?r.json():null).then(j=>{
     if(!j)return;
     const val=validateVehicleManifest(j);
-    if(!val.ok){console.warn('vehicle manifest invalid',val.err);return;}
+    if(!val.ok){console.warn('[NEON RIFT] vehicle manifest invalid',val.err);return;}
     VEHICLE_MANIFEST=j;
     r3dApplyManifestSpecs();
-  }).catch(()=>{});
+  }).catch(e=>{console.warn('[NEON RIFT] vehicle manifest fetch failed — using baked GLB paths',e);});
+}
+function r3dAssetUrl(rel){
+  if(typeof rel!=='string'||!rel)return rel;
+  if(typeof document!=='undefined'&&document.baseURI)
+    return new URL(rel,document.baseURI).href;
+  return rel;
+}
+function r3dGlbLog(key,level,msg,extra){
+  const tag='[NEON RIFT GLB '+key+']';
+  if(level==='error')console.error(tag,msg,extra||'');
+  else if(level==='warn')console.warn(tag,msg,extra||'');
+  else console.info(tag,msg,extra||'');
 }
 function use3D(){return R3D.ready&&SAVE&&SAVE.settings&&SAVE.settings.visualMode==='3d'&&state==='city';}
 /* every garage chassis gets a hand-tuned silhouette, not a hashed generic body */
@@ -9983,6 +10348,8 @@ window.__boot3D=function(THREE){
     const warm=new THREE.PointLight(0xffc878,140,90);warm.position.set(0,14,4);R3D.aptScene.add(warm);
     const cool=new THREE.PointLight(0x3df2ff,60,80);cool.position.set(18,8,-20);R3D.aptScene.add(cool);
     R3D.ready=true;
+    R3D.cam='chase';
+    syncVehicleCam();
     r3dFetchVehicleManifest();
     r3dResize();
     window.addEventListener('resize',r3dResize);
@@ -10000,6 +10367,7 @@ function r3dShow(on){
   R3D.shown=on;
   R3D.canvas.style.display=on?'block':'none';
   cv.style.visibility=on?'hidden':'visible';
+  cv.style.pointerEvents=on?'none':'auto';
   const hud=$('hud3d');if(hud)hud.style.display=(on&&R3D.cam==='cockpit'&&cityMode==='street')?'block':'none';
   if(!on){
     const mm=$('mini3d');if(mm)mm.style.display='none';
@@ -10303,6 +10671,81 @@ function r3dBuildCityProps(parent){
   R3D.propsGroup=g;
   parent.add(g);
 }
+function r3dFrontierPropMesh(p,biome){
+  const T=R3D.T,col=parseInt(hueHex(p.hue).slice(1),16);
+  const g=new T.Group();
+  const sx=p.x*S3,sz=p.y*S3;
+  if(p.kind==='water'){
+    const plane=new T.Mesh(new T.PlaneGeometry(p.w*S3*1.4,p.h*S3*1.2),
+      new T.MeshLambertMaterial({color:0x1a5078,transparent:true,opacity:0.72}));
+    plane.rotation.x=-Math.PI/2;plane.position.set(sx,0.02,sz);g.add(plane);
+  }else if(p.kind==='tree'||p.kind==='fog'){
+    r3dBox(g,p.w*S3*0.15,p.h*S3,p.w*S3*0.12,0x0a1812,false,sx,p.h*S3*0.5,sz);
+    if(p.kind==='glowplant')r3dBox(g,0.4,0.4,0.4,0x7dff8a,true,sx,0.6,sz);
+  }else if(p.kind==='dune'){
+    const dune=new T.Mesh(new T.SphereGeometry(Math.max(p.w,p.h)*S3*0.25,8,6),
+      r3dMat(0x8a6840,false));
+    dune.scale.set(1.6,0.35,1.2);dune.position.set(sx,0.2,sz);g.add(dune);
+  }else if(p.kind==='snow'||p.kind==='ice'){
+    r3dBox(g,p.w*S3,p.h*S3*0.2,0.8,0xd8e8ff,false,sx,p.h*S3*0.1,sz);
+  }else if(p.kind==='aurora'){
+    const sheet=new T.Mesh(new T.PlaneGeometry(p.w*S3,p.h*S3*2),
+      new T.MeshBasicMaterial({color:0x3df2ff,transparent:true,opacity:0.28,side:T.DoubleSide}));
+    sheet.position.set(sx,p.h*S3*0.8,sz);g.add(sheet);
+  }else{
+    r3dBox(g,p.w*S3,p.h*S3,p.w*S3*0.5,col,false,sx,p.h*S3*0.5,sz);
+  }
+  return g;
+}
+function r3dSyncFrontier(force){
+  if(!R3D.ready||!city||cityMode!=='street')return;
+  const biome=frontierBiomeAt(cityPos.x,cityPos.y,city.seed,city.bounds);
+  if(!biome){
+    if(R3D.frontierGroup){R3D.scene.remove(R3D.frontierGroup);R3D.frontierGroup=null;R3D.frontierKey=null;}
+    return;
+  }
+  const cx=frontierChunkCoord(cityPos.x),cy=frontierChunkCoord(cityPos.y);
+  const key=biome+'|'+cx+'|'+cy+'|'+city.seed;
+  if(!force&&R3D.frontierKey===key&&R3D.frontierGroup)return;
+  if(R3D.frontierGroup)R3D.scene.remove(R3D.frontierGroup);
+  const T=R3D.T,g=new T.Group();
+  const b=city.bounds,x0=b.x0*S3,x1=b.x1*S3,z0=b.y0*S3,z1=b.y1*S3;
+  const road=parseInt(frontierBiomeRoadColor(biome).slice(1),16);
+  const ground=new T.Mesh(new T.PlaneGeometry((x1-x0)+FRONTIER_MAX_OUT*S3*2.4,(z1-z0)+FRONTIER_MAX_OUT*S3*2.4),
+    r3dMat(road,false));
+  ground.rotation.x=-Math.PI/2;ground.position.set((x0+x1)/2,-0.08,(z0+z1)/2);g.add(ground);
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+    const props=genFrontierProps(biome,city.seed,cx+dx,cy+dy);
+    for(const p of props)g.add(r3dFrontierPropMesh(p,biome));
+  }
+  /* city skyline silhouette when in frontier */
+  const ccx=(x0+x1)/2,ccz=(z0+z1)/2;
+  const rng=mulberry32(city.seed^0x5163);
+  for(let i=0;i<24;i++){
+    const off=(i-12)*18,h=35+rng()*110,w=8+rng()*16;
+    const tone=['#ff7ad9','#3df2ff','#b96bff','#ffe14d'][i%4];
+    const tower=r3dBox(g,w,h,w,parseInt(tone.slice(1),16),false,ccx+off,h/2,ccz-420-rng()*80);
+    tower.material=new T.MeshLambertMaterial({color:0x16142a,emissive:new T.Color(tone),emissiveIntensity:0.35});
+  }
+  /* distant moons / planets */
+  R3D.frontierMoons=R3D.frontierMoons||[];
+  for(const m of R3D.frontierMoons)R3D.scene.remove(m);
+  R3D.frontierMoons=[];
+  for(const m of frontierSkyMoons(city.seed)){
+    const sphere=new T.Mesh(new T.SphereGeometry(m.r*S3*0.35,12,12),
+      new T.MeshBasicMaterial({color:parseInt(hueHex(m.hue).slice(1),16),transparent:true,opacity:m.alpha}));
+    sphere.position.set(x0+(x1-x0)*m.x,80+m.r*S3*0.2,z0+(z1-z0)*m.y);
+    R3D.scene.add(sphere);R3D.frontierMoons.push(sphere);
+  }
+  const poi=frontierPoi(biome,city.seed,city.bounds);
+  if(poi){
+    const beam=r3dBox(g,0.6,12,0.6,road,true,poi.x*S3,6,poi.y*S3);
+    beam.userData.pulse=true;
+    r3dAddLabel(g,poi.label,frontierBiomeRoadColor(biome),poi.x*S3,14,poi.y*S3);
+  }
+  R3D.frontierGroup=g;R3D.frontierKey=key;
+  R3D.scene.add(g);
+}
 /* ---------- citizens (Phase B): low-poly meshes from the subculture schema ---------- */
 function r3dBuildCitizen(c,scale){
   if(c.avatarKey&&NPC_AVATAR_MAP[c.avatarKey]){
@@ -10507,7 +10950,7 @@ function r3dLoadAvatar(){
   if(!window.__GLTFLoader){R3D.avatarState='unavailable';return;}
   R3D.avatarState='loading';
   try{
-    new window.__GLTFLoader().load('assets/cyberpunk_character.glb',gltf=>{
+    new window.__GLTFLoader().load(r3dAssetUrl('assets/cyberpunk_character.glb'),gltf=>{
       const T=R3D.T,tpl=gltf.scene;
       const box=new T.Box3().setFromObject(tpl);
       const size=box.getSize(new T.Vector3()),ctr=box.getCenter(new T.Vector3());
@@ -10771,11 +11214,20 @@ function r3dLoadGlbAsset(key){
   if(cur&&(cur.state==='ready'||cur.state==='loading'||cur.state==='failed'))return;
   if(!window.__GLTFLoader){R3D.glbAssets[key]={state:'unavailable'};if(key==='space_fighter')R3D.heroState='unavailable';return;}
   R3D.glbAssets[key]={state:'loading'};
+  const url=r3dAssetUrl(spec.path);
+  r3dGlbLog(key,'info','loading',url);
   try{
-    new window.__GLTFLoader().load(spec.path,gltf=>{
+    new window.__GLTFLoader().load(url,gltf=>{
       const T=R3D.T,tpl=gltf.scene;
       const box=new T.Box3().setFromObject(tpl);
       const size=box.getSize(new T.Vector3()),ctr=box.getCenter(new T.Vector3());
+      if(size.x+size.y+size.z<1e-4){
+        R3D.glbAssets[key]={state:'failed'};
+        r3dGlbLog(key,'warn','empty mesh — procedural fallback',url);
+        if(key==='space_fighter')R3D.heroState='failed';
+        r3dOnGlbAssetReady(key);
+        return;
+      }
       const wrap=new T.Group();
       tpl.position.sub(ctr);
       wrap.add(tpl);
@@ -10791,14 +11243,18 @@ function r3dLoadGlbAsset(key){
         wrap.scale.setScalar((spec.scale||1)/longest);
       }else wrap.scale.setScalar(spec.scale||1);
       if(spec.rotY!=null)wrap.rotation.y=spec.rotY;
-      R3D.glbAssets[key]={state:'ready',tpl:wrap};
+      R3D.glbAssets[key]={state:'ready',tpl:wrap,url};
+      r3dGlbLog(key,'info','ready',url);
       r3dOnGlbAssetReady(key);
-    },undefined,()=>{
-      R3D.glbAssets[key]={state:'failed'};
+    },undefined,err=>{
+      R3D.glbAssets[key]={state:'failed',url};
+      r3dGlbLog(key,'warn','load failed — procedural fallback',err&&err.message?err.message:url);
       if(key==='space_fighter')R3D.heroState='failed';
+      r3dOnGlbAssetReady(key);
     });
   }catch(e){
     R3D.glbAssets[key]={state:'failed'};
+    r3dGlbLog(key,'error','loader exception — procedural fallback',e);
     if(key==='space_fighter')R3D.heroState='failed';
   }
 }
@@ -10878,7 +11334,10 @@ function r3dBuildChassisMesh(id,role){
     const glb=r3dBuildGlbCar(gkey,role||'player');
     if(glb)return glb;
   }
-  if(!chassisIsGroundOnly(id)&&R3D.heroState==='ready')return r3dBuildHeroShip(role||'player');
+  if(!chassisIsGroundOnly(id)&&R3D.heroState==='ready'&&R3D.heroShipTpl){
+    try{return r3dBuildHeroShip(role||'player');}
+    catch(e){r3dGlbLog('space_fighter','warn','hero mesh build failed — procedural wedge',e);}
+  }
   return r3dBuildVehicleMesh(vehicleSpec(id,0),r3dVehiclePalette(col,trail));
 }
 function r3dBuildHeroShip(role){
@@ -10925,8 +11384,14 @@ function r3dBuildVehicle(){
   const ground=chassisIsGroundOnly(cid);
   let g=r3dBuildChassisMesh(cid,'player');
   const gkey=CHASSIS_GLB_MAP[cid];
-  R3D.vehicleIsHero=!ground&&R3D.heroState==='ready';
+  R3D.vehicleIsHero=!ground&&R3D.heroState==='ready'&&!!R3D.heroShipTpl;
   R3D.vehicleIsGlb=!!(gkey&&R3D.glbAssets&&R3D.glbAssets[gkey]&&R3D.glbAssets[gkey].state==='ready');
+  if(!R3D.vehicleIsHero&&!R3D.vehicleIsGlb&&!ground)
+    r3dGlbLog('space_fighter','info',R3D.heroState==='loading'?'hero GLB still loading — procedural wedge visible':
+      R3D.heroState==='failed'||R3D.heroState==='unavailable'?'using procedural wedge fallback':
+      'procedural wedge hull',{state:R3D.heroState,chassis:cid});
+  else if(R3D.vehicleIsHero)
+    r3dGlbLog('space_fighter','info','hero GLB mesh active in third-person',{chassis:cid});
   if(R3D.vehicleIsHero||R3D.vehicleIsGlb)g.position.y=0;
   const tailZ=R3D.vehicleIsHero?-4.35:(R3D.vehicleIsGlb?-2.85:-vp.bodyL/2-0.45);
   const glowY=R3D.vehicleIsHero?1.35:(R3D.vehicleIsGlb?0.55:0.85);
@@ -10946,6 +11411,8 @@ function r3dBuildVehicle(){
   head.position.set(0,ground?0.65:2.4,vp.bodyL/2+(ground?1.2:2));
   g.add(head);
   R3D.vehicle=g;R3D.vehChassis=SAVE.garage.chassis;R3D.vehTrail=SAVE.garage.trail;
+  g.traverse(o=>{o.frustumCulled=false;});
+  g.visible=vehicleCamShowsMesh(r3dVehicleCam());
   R3D.scene.add(g);
   r3dBuildTrailFX();
   r3dBuildCockpit();
@@ -10953,27 +11420,176 @@ function r3dBuildVehicle(){
 /* ---------- procedural cockpit interior ----------
    Parented to the camera so the frame, dash, and HUD glass can never clip
    through world geometry. Themed with the active chassis + trail colors. */
-function r3dCockpitScreenTex(hue){
-  R3D.texCache=R3D.texCache||{};
-  const key='ck'+hue;
-  if(R3D.texCache[key])return R3D.texCache[key];
-  const c=document.createElement('canvas');
-  c.width=64;c.height=40;
-  const x=c.getContext('2d');
-  x.fillStyle='#05070c';x.fillRect(0,0,64,40);
-  x.strokeStyle=hue;x.lineWidth=1;
-  x.globalAlpha=0.35;
-  for(let gy=6;gy<40;gy+=8){x.beginPath();x.moveTo(3,gy);x.lineTo(61,gy);x.stroke();}
-  x.globalAlpha=1;
-  x.fillStyle=hue;
-  /* fake instrument bars + trace */
-  for(let i=0;i<6;i++)x.fillRect(5+i*9,32-(i*7)%22,5,(i*7)%22+3);
-  x.beginPath();x.moveTo(3,14);
-  for(let px=3;px<62;px+=4)x.lineTo(px,14+Math.sin(px*0.7)*6);
-  x.stroke();
-  const tex=new R3D.T.CanvasTexture(c);
-  R3D.texCache[key]=tex;
-  return tex;
+function r3dCockpitScreenMake(type,hue,w,h){
+  const canvas=document.createElement('canvas');
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d');
+  ctx.imageSmoothingEnabled=true;
+  const tex=new R3D.T.CanvasTexture(canvas);
+  tex.generateMipmaps=false;
+  tex.minFilter=R3D.T.LinearFilter;
+  tex.magFilter=R3D.T.LinearFilter;
+  if(R3D.renderer&&R3D.renderer.capabilities)
+    tex.anisotropy=Math.min(8,R3D.renderer.capabilities.getMaxAnisotropy()||4);
+  return {type,hue,canvas,ctx,tex,w,h,phase:0};
+}
+function r3dCockpitScreenGrid(ctx,w,h,color,step){
+  ctx.strokeStyle=color;ctx.lineWidth=1;ctx.globalAlpha=0.14;
+  for(let y=step;y<h;y+=step){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+  for(let x=step;x<w;x+=step){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}
+  ctx.globalAlpha=1;
+}
+function r3dCockpitBar(ctx,x,y,w,h,pct,color,bg){
+  ctx.fillStyle=bg||'rgba(8,12,20,0.92)';ctx.fillRect(x,y,w,h);
+  ctx.fillStyle=color;ctx.fillRect(x,y,Math.max(2,Math.round(w*pct)),h);
+  ctx.strokeStyle=color;ctx.globalAlpha=0.55;ctx.strokeRect(x+0.5,y+0.5,w-1,h-1);ctx.globalAlpha=1;
+}
+function r3dCockpitHeadingTape(ctx,cx,cy,aim,w,color,t){
+  const tapeW=w-24,left=cx-tapeW/2;
+  ctx.fillStyle='rgba(4,8,14,0.85)';ctx.fillRect(left,cy-18,tapeW,36);
+  ctx.strokeStyle=color;ctx.lineWidth=1;ctx.strokeRect(left+0.5,cy-18.5,tapeW-1,35);
+  const dirs=['N','NE','E','SE','S','SW','W','NW'];
+  const pxPerRad=tapeW/(Math.PI/2);
+  ctx.font='600 13px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+  for(let i=-4;i<=4;i++){
+    const a=aim+i*(Math.PI/4);
+    let norm=((a%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
+    const idx=Math.round(norm/(Math.PI/4))%8;
+    const x=cx+(a-aim)*pxPerRad;
+    if(x<left+8||x>left+tapeW-8)continue;
+    ctx.globalAlpha=i===0?1:0.55;
+    ctx.fillStyle=i===0?'#ffffff':color;
+    ctx.fillText(dirs[idx],x,cy);
+  }
+  ctx.globalAlpha=1;ctx.textAlign='left';
+  ctx.fillStyle=color;ctx.fillRect(cx-1,cy-22,2,44);
+}
+function r3dDrawCockpitNavScreen(s,data){
+  const {ctx,w,h,hue}=s,acc=hue||'#3df2ff';
+  ctx.fillStyle='#030508';ctx.fillRect(0,0,w,h);
+  r3dCockpitScreenGrid(ctx,w,h,acc,24);
+  ctx.fillStyle=acc;ctx.font='700 16px monospace';ctx.fillText('NAV · PRIMARY',12,22);
+  ctx.font='700 64px monospace';ctx.fillStyle='#eefcff';
+  ctx.fillText(String(data.spdKmh),14,98);
+  ctx.font='500 14px monospace';ctx.globalAlpha=0.65;ctx.fillStyle=acc;
+  ctx.fillText('KM/H',14,118);ctx.globalAlpha=1;
+  ctx.font='600 20px monospace';ctx.fillStyle='#ffffff';
+  ctx.fillText(data.bearing+' · '+Math.round(((data.aim%(Math.PI*2))+Math.PI*2)%(Math.PI*2)*180/Math.PI)+'°',14,152);
+  ctx.font='500 13px monospace';ctx.fillStyle=acc;
+  ctx.fillText((data.dName||'—').toUpperCase(),14,176);
+  ctx.fillText('GRID R'+(data.row+1)+' / C'+(data.col+1),14,196);
+  r3dCockpitHeadingTape(ctx,w/2,248,data.aim,w,acc,data.t);
+  ctx.font='500 11px monospace';ctx.fillStyle=acc;ctx.globalAlpha=0.8;
+  ctx.fillText('THR '+Math.round(data.throttlePct*100)+'%',14,h-16);ctx.globalAlpha=1;
+  r3dCockpitBar(ctx,w-150,h-28,132,12,data.throttlePct,acc);
+}
+function r3dDrawCockpitSystemsScreen(s,data){
+  const {ctx,w,h,hue}=s,acc=hue||'#ffb347';
+  ctx.fillStyle='#080604';ctx.fillRect(0,0,w,h);
+  r3dCockpitScreenGrid(ctx,w,h,acc,20);
+  ctx.fillStyle=acc;ctx.font='700 14px monospace';ctx.fillText('SYSTEMS',10,18);
+  ctx.font='600 12px monospace';ctx.fillStyle='#ffdca8';
+  ctx.fillText((data.chassis||'SKIFF').toUpperCase(),10,38);
+  ctx.font='500 11px monospace';ctx.fillStyle=acc;ctx.fillText('DRIVE',10,62);
+  ctx.font='700 18px monospace';ctx.fillStyle=data.driveRev?'#ff6b6b':'#7dff8a';
+  ctx.fillText(data.driveLabel,10,84);
+  ctx.fillStyle=acc;ctx.font='500 11px monospace';ctx.fillText('BOOST RESERVE',10,112);
+  r3dCockpitBar(ctx,10,118,w-20,14,data.boostPct,acc);
+  ctx.font='600 11px monospace';ctx.fillStyle='#ffe8c8';
+  ctx.fillText(Math.round(data.boostPct*100)+'% · '+(data.boostActive?'BURN':'READY'),10,148);
+  ctx.fillStyle=acc;ctx.fillText('WEAPONS',10,172);
+  ctx.font='700 16px monospace';
+  ctx.fillStyle=data.weaponsArmed?'#ff5d5d':'#7dff8a';
+  ctx.fillText(data.weaponsArmed?'ARMED · AUTO':'SAFE',10,192);
+  /* boost recharge sparkline */
+  const hist=data.boostHist||[];
+  ctx.strokeStyle=acc;ctx.lineWidth=1.5;ctx.globalAlpha=0.85;
+  ctx.beginPath();
+  for(let i=0;i<hist.length;i++){
+    const x=10+i*((w-20)/Math.max(1,hist.length-1));
+    const y=218-(hist[i]||0)*36;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  }
+  ctx.stroke();ctx.globalAlpha=1;
+  ctx.font='500 10px monospace';ctx.fillStyle=acc;ctx.fillText('ENERGY TRACE',10,232);
+}
+function r3dDrawCockpitCommsScreen(s,data){
+  const {ctx,w,h,hue}=s,acc=hue||'#4d7dff';
+  ctx.fillStyle='#04060c';ctx.fillRect(0,0,w,h);
+  r3dCockpitScreenGrid(ctx,w,h,acc,20);
+  ctx.fillStyle=acc;ctx.font='700 14px monospace';ctx.fillText('COMMS · LINK',10,18);
+  ctx.font='600 11px monospace';ctx.fillStyle=data.wanted?'#ff5d5d':'#7dff8a';
+  ctx.fillText(data.wanted?('WANTED ×'+data.wanted):'HEAT · CLEAR',10,40);
+  ctx.fillStyle=acc;ctx.font='500 11px monospace';ctx.fillText('MISSION',10,64);
+  ctx.font='600 12px monospace';ctx.fillStyle='#d8e4ff';
+  const feed=data.feed||'NO ACTIVE CONTRACTS';
+  ctx.fillText(feed.length>28?feed.slice(0,27)+'…':feed,10,82);
+  ctx.fillStyle=acc;ctx.fillText('TARGET',10,108);
+  ctx.font='600 13px monospace';ctx.fillStyle='#ffffff';
+  ctx.fillText(data.target||'SCANNING…',10,128);
+  if(data.targetDist!=null){
+    ctx.font='500 11px monospace';ctx.fillStyle=acc;
+    ctx.fillText(data.targetDist+'m · '+data.targetBrg,10,148);
+  }
+  if(data.incident){
+    ctx.fillStyle='#ff3b6b';ctx.font='600 11px monospace';
+    ctx.fillText('INCIDENT · '+data.incident,10,176);
+    ctx.fillText(data.incidentStat||'ACTIVE',10,194);
+  }
+  ctx.font='500 10px monospace';ctx.fillStyle=acc;ctx.globalAlpha=0.75;
+  ctx.fillText('⬡ '+data.cores+' CORES',10,h-14);ctx.globalAlpha=1;
+}
+function r3dCockpitScreenPayload(){
+  const d=city&&city.districts[cityPos.d];
+  const spd=Math.abs(R3D.spd||0);
+  const throttlePct=clamp(spd/520,0,1);
+  const wanted=sessionWanted&&sessionWanted.level?sessionWanted.level:0;
+  let feed='NO ACTIVE CONTRACTS';
+  if(cityAct)feed=$('activityHUD')?$('activityHUD').textContent||'OBJECTIVE ACTIVE':'OBJECTIVE ACTIVE';
+  else if(eventIn(cityPos.d))feed='DISTRICT EVENT ACTIVE';
+  let target='SCANNING…',targetDist=null,targetBrg='—';
+  if(nearThing){
+    let tx=0,ty=0,label='TARGET';
+    if(nearThing.kind==='gate'){tx=nearThing.gate.x;ty=nearThing.gate.y;label='RIFT GATE';}
+    else if(nearThing.kind==='npc'){tx=nearThing.npc.x;ty=nearThing.npc.y;label=(nearThing.npc.name||'CONTACT').toUpperCase();}
+    else if(nearThing.kind==='activity'){tx=nearThing.act.x;ty=nearThing.act.y;label=(nearThing.act.type||'ACTIVITY').toUpperCase();}
+    else if(nearThing.kind==='garage'){tx=nearThing.spot.x;ty=nearThing.spot.y;label='GARAGE BAY';}
+    else if(nearThing.kind==='apartment'){tx=nearThing.pos.x;ty=nearThing.pos.y;label='APARTMENT';}
+    target=label;
+    targetDist=Math.round(Math.hypot(cityPos.x-tx,cityPos.y-ty));
+    targetBrg=bearingLabel(Math.atan2(ty-cityPos.y,tx-cityPos.x));
+  }
+  let incident=null,incidentStat=null;
+  if(city&&city.chaos){
+    const inc=chaosNearestIncident(city.chaos,cityPos.x,cityPos.y,cityPos.d,420);
+    if(inc&&chaosIncidentActive(inc)){
+      incident=CHAOS_CRIME_LABELS[inc.type]||inc.type;
+      const hud=chaosIncidentHud(inc,cityPos.x,cityPos.y);
+      incidentStat=hud?hud.status:'ACTIVE';
+    }
+  }
+  R3D.ckBoostHist=R3D.ckBoostHist||[];
+  R3D.ckBoostHist.push(boostState.energy/BOOST_MAX);
+  if(R3D.ckBoostHist.length>48)R3D.ckBoostHist.shift();
+  const cd=selectedChassis();
+  return {
+    spdKmh:Math.round(spd*0.6),bearing:bearingLabel(cityPos.aim),aim:cityPos.aim||0,
+    dName:d?d.name:'—',row:d?d.row:0,col:d?d.col:0,throttlePct,
+    chassis:cd?cd.name:'SKIFF',driveLabel:spd<12?'IDLE':drive3d.spd<0?'REV':'FWD',
+    driveRev:drive3d.spd<-12,boostPct:boostState.energy/BOOST_MAX,boostActive:!!boostState.active,
+    boostHist:R3D.ckBoostHist,weaponsArmed:!!(cityCombat&&cityCombat.armed),
+    wanted,feed,target,targetDist,targetBrg,incident,incidentStat,cores:SAVE.cores,t:menuT,
+  };
+}
+function r3dUpdateCockpitScreens(){
+  if(!R3D.ckScreenData||R3D.cam!=='cockpit'||!R3D.cockpitGroup||!R3D.cockpitGroup.visible)return;
+  const data=r3dCockpitScreenPayload();
+  for(const s of R3D.ckScreenData){
+    if(s.type==='nav')r3dDrawCockpitNavScreen(s,data);
+    else if(s.type==='systems')r3dDrawCockpitSystemsScreen(s,data);
+    else if(s.type==='comms')r3dDrawCockpitCommsScreen(s,data);
+    s.tex.needsUpdate=true;
+  }
 }
 function r3dBuildCockpit(){
   const T=R3D.T;
@@ -10996,18 +11612,21 @@ function r3dBuildCockpit(){
   const rc=r3dBox(g,0.5,0.26,1.1,panel,false,0.86,-0.52,-0.55);rc.rotation.z=-0.34;rc.rotation.y=-0.18;
   r3dBox(g,0.4,0.02,0.9,trail,true,-0.84,-0.38,-0.55).rotation.z=0.34;
   r3dBox(g,0.4,0.02,0.9,trail,true,0.84,-0.38,-0.55).rotation.z=-0.34;
-  /* instrument screens: cyan nav, orange systems, blue comms */
-  const mkScreen=(hue,w,h,x,y,z,ry)=>{
-    const m=new T.Mesh(new T.PlaneGeometry(w,h),
-      new T.MeshBasicMaterial({map:r3dCockpitScreenTex(hue),transparent:true,opacity:0.92}));
+  /* instrument screens: cyan nav, orange systems, blue comms — hi-res live canvases */
+  R3D.ckScreenData=[];
+  const mkScreen=(type,hue,tw,th,geomW,geomH,x,y,z,ry)=>{
+    const sd=r3dCockpitScreenMake(type,hue,tw,th);
+    const m=new T.Mesh(new T.PlaneGeometry(geomW,geomH),
+      new T.MeshBasicMaterial({map:sd.tex,transparent:true,opacity:0.96,depthWrite:false}));
     m.position.set(x,y,z);m.rotation.x=-0.35;if(ry)m.rotation.y=ry;
-    g.add(m);return m;
+    g.add(m);R3D.ckScreenData.push(sd);return m;
   };
   R3D.ckScreens=[
-    mkScreen('#3df2ff',0.5,0.3,0,-0.44,-1.04),
-    mkScreen('#ffb347',0.34,0.22,-0.62,-0.47,-0.98,0.3),
-    mkScreen('#4d7dff',0.34,0.22,0.62,-0.47,-0.98,-0.3),
+    mkScreen('nav','#3df2ff',512,320,0.5,0.3,0,-0.44,-1.04),
+    mkScreen('systems','#ffb347',384,240,0.34,0.22,-0.62,-0.47,-0.98,0.3),
+    mkScreen('comms','#4d7dff',384,240,0.34,0.22,0.62,-0.47,-0.98,-0.3),
   ];
+  r3dUpdateCockpitScreens();
   /* throttle + yoke silhouettes */
   r3dBox(g,0.05,0.16,0.05,0x0a0c12,false,-0.46,-0.5,-0.78).rotation.x=-0.5; /* throttle lever */
   r3dBox(g,0.08,0.04,0.04,trail,true,-0.46,-0.42,-0.82);
@@ -11295,6 +11914,7 @@ function r3dBuildTrailFX(){
 }
 function r3dUpdateTrailFX(dt,px,pz,dx,dz){
   const boosting=!!boostState.active&&R3D.spd>60;
+  const chaseFx=vehicleCamShowsMesh(R3D.cam); /* exhaust trails only in third person */
   /* trail sprites */
   for(const s of R3D.trailPool||[]){
     if(s.userData.life>0){
@@ -11304,7 +11924,7 @@ function r3dUpdateTrailFX(dt,px,pz,dx,dz){
       if(s.userData.life<=0)s.material.opacity=0;
     }
   }
-  if(boosting){
+  if(boosting&&chaseFx){
     R3D.trailEmitT-=dt;
     if(R3D.trailEmitT<=0){
       R3D.trailEmitT=0.035;
@@ -11317,10 +11937,10 @@ function r3dUpdateTrailFX(dt,px,pz,dx,dz){
       }
     }
   }
-  /* speed lines: streaks that rush past while boosting */
+  /* speed lines: streaks that rush past while boosting (chase cam only) */
   if(R3D.speedLines){
-    R3D.speedLines.visible=boosting;
-    if(boosting){
+    R3D.speedLines.visible=boosting&&chaseFx;
+    if(boosting&&chaseFx){
       R3D.speedLines.position.set(px,0,pz);
       R3D.speedLines.rotation.y=Math.PI/2-(cityPos.aim||0);
       for(const m of R3D.lineList){
@@ -11331,6 +11951,159 @@ function r3dUpdateTrailFX(dt,px,pz,dx,dz){
       }
     }
   }
+}
+/* ship weapons in 3D street mode — bullets, beams, locks, and impact rings */
+function r3dEnsureCityCombatFx(){
+  if(R3D.cityCombatFx)return;
+  const T=R3D.T;
+  const g=new T.Group();
+  g.name='cityCombatFx';
+  R3D.scene.add(g);
+  const fx={group:g,spr:[],lines:[],rings:[]};
+  for(let i=0;i<96;i++){
+    const s=new T.Sprite(new T.SpriteMaterial({map:r3dGlowTex('#3df2ff'),transparent:true,depthWrite:false}));
+    s.visible=false;g.add(s);fx.spr.push(s);
+  }
+  for(let i=0;i<56;i++){
+    const geo=new T.BufferGeometry().setFromPoints([new T.Vector3(),new T.Vector3()]);
+    const l=new T.Line(geo,new T.LineBasicMaterial({transparent:true,depthWrite:false}));
+    l.visible=false;g.add(l);fx.lines.push(l);
+  }
+  for(let i=0;i<18;i++){
+    const ring=new T.Mesh(new T.RingGeometry(0.72,1.08,32),
+      new T.MeshBasicMaterial({transparent:true,side:T.DoubleSide,depthWrite:false}));
+    ring.rotation.x=-Math.PI/2;ring.visible=false;g.add(ring);fx.rings.push(ring);
+  }
+  R3D.cityCombatFx=fx;
+}
+function r3dCityCombatLockLines(fx,li,tgt,color,op){
+  if(!tgt||tgt.dead)return li;
+  const tr=(tgt.r+9)*S3,y=1.55,tx=tgt.x*S3,tz=tgt.y*S3;
+  const use=(x1,z1,x2,z2)=>{
+    if(li>=fx.lines.length)return;
+    const l=fx.lines[li++];
+    l.visible=true;
+    l.geometry.setFromPoints([new T.Vector3(x1,y,z1),new T.Vector3(x2,y,z2)]);
+    l.material.color.set(color||'#ff3b5d');
+    l.material.opacity=op==null?0.85:op;
+  };
+  const arm=6*S3;
+  for(const sx of [-1,1])for(const sy of [-1,1]){
+    use(tx+sx*tr,tz+sy*tr, tx+sx*tr,tz+sy*tr-sy*arm);
+    use(tx+sx*tr,tz+sy*tr, tx+sx*tr-sx*arm,tz+sy*tr);
+  }
+  return li;
+}
+function r3dUpdateCityCombatVfx(dt){
+  if(!R3D.ready||!cityCombat||state!=='city'||cityMode!=='street')return;
+  const live=cityPresent==='vehicle'&&(cityCombat.armed||cityCombat.bullets.length||cityCombat.fx.length||
+    cityCombat.rings.length||cityCombat.parts.length);
+  r3dEnsureCityCombatFx();
+  const fx=R3D.cityCombatFx;
+  fx.group.visible=live;
+  if(!live){
+    for(const s of fx.spr)s.visible=false;
+    for(const l of fx.lines)l.visible=false;
+    for(const r of fx.rings)r.visible=false;
+    return;
+  }
+  let si=0,li=0,ri=0;
+  const useSpr=(x,y,z,col,sc,op)=>{
+    if(si>=fx.spr.length)return;
+    const s=fx.spr[si++];
+    s.visible=true;
+    s.position.set(x*S3,y,z*S3);
+    s.material.color.set(col);
+    s.material.opacity=op==null?0.92:op;
+    s.scale.setScalar(sc==null?1.6:sc);
+  };
+  const useLine=(x1,y1,z1,x2,y2,z2,col,op)=>{
+    if(li>=fx.lines.length)return;
+    const l=fx.lines[li++];
+    l.visible=true;
+    l.geometry.setFromPoints([new T.Vector3(x1,y1,z1),new T.Vector3(x2,y2,z2)]);
+    l.material.color.set(col);
+    l.material.opacity=op==null?0.95:op;
+  };
+  for(const q of cityCombat.parts)
+    useSpr(q.x,q.r*0.25+1.2,q.y,q.color,q.r*0.45,Math.max(0,q.t/q.life)*0.9);
+  for(const b of cityCombat.bullets){
+    if(b.plasma){
+      const sp=Math.hypot(b.vx,b.vy)||1,ux=b.vx/sp,uy=b.vy/sp,L=13;
+      useSpr(b.x,1.55,b.y,b.color,2.6,1);
+      useLine(b.x*S3,1.55,b.y*S3,(b.x-ux*L)*S3,1.55,(b.y-uy*L)*S3,b.color,0.85);
+      useLine(b.x*S3,1.55,b.y*S3,(b.x-ux*L)*S3,1.55,(b.y-uy*L)*S3,'#ffffff',0.55);
+    }else if(b.seeker){
+      const a=Math.atan2(b.vy,b.vx);
+      useSpr(b.x,1.65,b.y,'#dde6f2',1.9,1);
+      useSpr(b.x-Math.cos(a)*6,1.5,b.y-Math.sin(a)*6,b.color,1.5,0.95);
+      if(b.target)li=r3dCityCombatLockLines(fx,li,b.target);
+    }else useSpr(b.x,1.5,b.y,b.color,b.r*0.35+1.2,1);
+  }
+  for(const ring of cityCombat.rings){
+    if(ri>=fx.rings.length)break;
+    const m=fx.rings[ri++];
+    m.visible=true;
+    m.position.set(ring.x*S3,0.12,ring.y*S3);
+    const sc=ring.r*S3;
+    m.scale.set(sc,sc,1);
+    m.material.color.set(ring.color);
+    m.material.opacity=clamp(1-ring.r/ring.maxR,0,1)*0.9;
+  }
+  for(const q of cityCombat.fx){
+    const k=clamp(q.t/(q.life||0.22),0,1);
+    if(q.type==='beam'){
+      useLine(q.x1*S3,1.85,q.y1*S3,q.x2*S3,1.85,q.y2*S3,q.color,k);
+      useLine(q.x1*S3,1.85,q.y1*S3,q.x2*S3,1.85,q.y2*S3,'#ffffff',k*0.65);
+      useSpr(q.x1,1.85,q.y1,q.color,2.8,k);
+    }else if(q.type==='beamtrail'){
+      useLine(q.x1*S3,1.75,q.y1*S3,q.x2*S3,1.75,q.y2*S3,q.color,k*0.55);
+    }else if(q.type==='muzzle'){
+      useSpr(q.x,1.75,q.y,q.color,3.2,k*0.9);
+    }else if(q.type==='impact'){
+      useSpr(q.x,1.5,q.y,q.color,4.5*(1-k)+1.8,k);
+    }else if(q.type==='boomring'){
+      if(ri<fx.rings.length){
+        const m=fx.rings[ri++];
+        m.visible=true;
+        m.position.set(q.x*S3,0.14,q.y*S3);
+        const sc=((1-k)*(q.maxR||80)+8)*S3;
+        m.scale.set(sc,sc,1);
+        m.material.color.set(q.color);
+        m.material.opacity=k*0.85;
+      }
+    }else if(q.type==='bolt'){
+      const geo=q.path||boltChainPath(q.pts,mulberry32(7));
+      for(const seg of geo.segs){
+        for(let i=0;i<seg.length-1;i++){
+          useLine(seg[i].x*S3,1.9,seg[i].y*S3,seg[i+1].x*S3,1.9,seg[i+1].y*S3,q.color,k);
+          if(i%2===0)useSpr(seg[i].x,1.9,seg[i].y,q.color,1.8,k*0.75);
+        }
+      }
+    }
+  }
+  if(cityCombat.armed){
+    const pl=cityCombatPlayer();
+    for(const w of pl.weapons){
+      if(w.id!=='rail'||!(w.charge>0)||!w.chargeTgt||w.chargeTgt.dead)continue;
+      const cv=railChargeVfx(w.charge/VFX_RAIL_CHARGE);
+      useSpr(pl.x,1.85,pl.y,WEAPONS.rail.color,2.4+cv.glow*2.2,0.35+cv.glow*0.65);
+      useSpr(pl.x,1.85,pl.y,'#ffffff',1.2,cv.glow);
+      li=r3dCityCombatLockLines(fx,li,w.chargeTgt,WEAPONS.rail.color,0.55+cv.glow*0.35);
+      if(ri<fx.rings.length){
+        const m=fx.rings[ri++];
+        m.visible=true;
+        m.position.set(w.chargeTgt.x*S3,0.13,w.chargeTgt.y*S3);
+        const sc=((w.chargeTgt.r+26)*cv.reticle+6)*S3;
+        m.scale.set(sc,sc,1);
+        m.material.color.set(WEAPONS.rail.color);
+        m.material.opacity=0.45+cv.glow*0.35;
+      }
+    }
+  }
+  for(;si<fx.spr.length;si++)fx.spr[si].visible=false;
+  for(;li<fx.lines.length;li++)fx.lines[li].visible=false;
+  for(;ri<fx.rings.length;ri++)fx.rings[ri].visible=false;
 }
 /* ---------- rain ---------- */
 function r3dBuildRain(){
@@ -11615,13 +12388,14 @@ function r3dMinimap(){
       g.fillText('⌂',x+cell-2,y+cell-3);
     }
   });
-  /* player dot inside current district cell */
+  /* player dot — city cell or frontier overflow */
   const d=city.districts[cityPos.d];
   if(d){
-    const fx=clamp((cityPos.x-d.x0)/DW,0,1),fy=clamp((cityPos.y-(d.cy-DH/2))/DH,0,1);
+    const fx=clamp((cityPos.x-d.x0)/DW,-0.35,1.35),fy=clamp((cityPos.y-(d.cy-DH/2))/DH,-0.35,1.35);
     g.fillStyle='#ffffff';
-    g.beginPath();g.arc(4+d.col*cell+fx*cell,4+d.row*cell+fy*cell,2,0,Math.PI*2);g.fill();
+    g.beginPath();g.arc(4+d.col*cell+fx*cell,4+d.row*cell+fy*cell,isInFrontier(cityPos.x,cityPos.y,city.bounds)?2.5:2,0,Math.PI*2);g.fill();
   }
+  drawMinimapFrontier(g,4,4,mw,mh,cell);
 }
 /* ---------- vehicle showroom (#3dvehicles QA hash) ---------- */
 function r3dBuildShowroom(){
@@ -11753,6 +12527,7 @@ function r3dFrame(dt){
     return;
   }
   if(R3D.citySeedBuilt!==city.seed)r3dBuildCity();
+  r3dSyncFrontier();
   if(cityPresent==='vehicle'){
     if(R3D.parkedMesh)r3dClearParkedMesh();
     if(!R3D.vehicle||R3D.vehChassis!==SAVE.garage.chassis||R3D.vehTrail!==SAVE.garage.trail)
@@ -11779,6 +12554,8 @@ function r3dFrame(dt){
   const turnRate=clamp(dAim/Math.max(dt,1e-4),-6,6);
   R3D.prevAim=aim;
   R3D.bank=lerp(R3D.bank||0,clamp(-turnRate*0.12,-0.35,0.35),1-Math.exp(-dt*7));
+  const vCam=cityPresent==='vehicle'?r3dVehicleCam():sanitizeVehicleCam(R3D.cam);
+  if(cityPresent==='vehicle')R3D.cam=vCam;
   if(R3D.vehicle){
     const hy=r3dVehicleHoverY(SAVE.garage.chassis);
     R3D.vehicle.position.set(px,hy+Math.sin(menuT*2.2)*0.04,pz);
@@ -11789,7 +12566,7 @@ function r3dFrame(dt){
     for(const s of R3D.engineGlows||[])s.scale.setScalar(boosting+Math.sin(menuT*9)*0.15);
     if(R3D.vehicleIsHero)
       r3dAnimateHeroShip(R3D.vehicle,menuT,clamp(Math.abs(R3D.spd)/400,0,1)+(boostState.active?0.5:0));
-    R3D.vehicle.visible=cityPresent==='vehicle'&&R3D.cam==='chase';
+    R3D.vehicle.visible=cityPresent==='vehicle'&&vehicleCamShowsMesh(vCam);
   }
   if(cityPresent==='foot'&&R3D.avatar){
     r3dUpdateAvatar(dt,px,pz,aim);
@@ -11799,6 +12576,7 @@ function r3dFrame(dt){
   }
   if(cityPresent==='foot')r3dUpdateTrailFX(0,px,pz,dx,dz);
   else r3dUpdateTrailFX(dt,px,pz,dx,dz);
+  r3dUpdateCityCombatVfx(dt);
   /* spins + pulses + holo facing + bobbing markers */
   R3D.cityGroup.traverse(o=>{
     if(o.userData.spin){o.rotation.y+=dt*1.4;o.rotation.x=Math.sin(menuT*0.8)*0.4;}
@@ -11837,18 +12615,30 @@ function r3dFrame(dt){
       }else R3D.interactRing.visible=false;
     }
   }
-  /* district color grade: fog + sky drift toward the local hue */
+  /* district / frontier color grade: fog + sky drift toward local hue */
   const dHere=city.districts[cityPos.d];
-  if(dHere&&R3D.scene.fog){
+  const frontierHere=isInFrontier(cityPos.x,cityPos.y,city.bounds);
+  const biomeHere=frontierHere?frontierBiomeAt(cityPos.x,cityPos.y,city.seed,city.bounds):null;
+  if(R3D.scene.fog){
     R3D.fogCol=R3D.fogCol||new T.Color();
     R3D.bgCol=R3D.bgCol||new T.Color();
-    R3D.fogCol.setHSL(((dHere.hue||220)%360)/360,0.38,0.07);
-    R3D.bgCol.copy(R3D.fogCol); /* background must match fog or the horizon shows a seam */
-    const k=1-Math.exp(-dt*1.1);
-    R3D.scene.fog.color.lerp(R3D.fogCol,k);
-    if(R3D.scene.background&&R3D.scene.background.isColor)R3D.scene.background.lerp(R3D.bgCol,k);
-    const wantDensity=0.0058+(dHere.danger||1)*0.00055;
-    R3D.scene.fog.density=lerp(R3D.scene.fog.density,wantDensity,k);
+    if(biomeHere){
+      const fg=frontierBiomeFog(biomeHere);
+      R3D.fogCol.setHSL((fg.h%360)/360,fg.s,fg.l);
+      R3D.bgCol.copy(R3D.fogCol);
+      const k=1-Math.exp(-dt*0.9);
+      R3D.scene.fog.color.lerp(R3D.fogCol,k);
+      if(R3D.scene.background&&R3D.scene.background.isColor)R3D.scene.background.lerp(R3D.bgCol,k);
+      R3D.scene.fog.density=lerp(R3D.scene.fog.density,fg.d,k);
+    }else if(dHere){
+      R3D.fogCol.setHSL(((dHere.hue||220)%360)/360,0.38,0.07);
+      R3D.bgCol.copy(R3D.fogCol);
+      const k=1-Math.exp(-dt*1.1);
+      R3D.scene.fog.color.lerp(R3D.fogCol,k);
+      if(R3D.scene.background&&R3D.scene.background.isColor)R3D.scene.background.lerp(R3D.bgCol,k);
+      const wantDensity=0.0058+(dHere.danger||1)*0.00055;
+      R3D.scene.fog.density=lerp(R3D.scene.fog.density,wantDensity,k);
+    }
   }
   r3dSyncActivity();
   r3dUpdateActivity();
@@ -11862,9 +12652,9 @@ function r3dFrame(dt){
   const chaseOff=(vEntry&&vEntry.chaseCameraOffset)||{};
   const cockOff=(vEntry&&vEntry.cockpitCameraOffset)||{};
   const wantFov=cityPresent==='foot'?(footCam==='first'?72:68)
-    :R3D.cam==='cockpit'?70
-    :R3D.cam==='first'?78
-    :(chaseOff.fovBase==null?58:chaseOff.fovBase)+(boostState.active&&R3D.cam==='chase'?(chaseOff.fovBoost==null?14:chaseOff.fovBoost):0);
+    :vCam==='cockpit'?70
+    :vCam==='first'?78
+    :(chaseOff.fovBase==null?58:chaseOff.fovBase)+(boostState.active&&vCam==='chase'?(chaseOff.fovBoost==null?14:chaseOff.fovBoost):0);
   if(Math.abs(R3D.camera.fov-wantFov)>0.1){
     R3D.camera.fov=lerp(R3D.camera.fov,wantFov,1-Math.exp(-dt*4));
     R3D.camera.updateProjectionMatrix();
@@ -11882,12 +12672,12 @@ function r3dFrame(dt){
     }else{
       r3dCameraLookLevel(R3D.camera,px,1.05,pz);
     }
-  }else if(R3D.cam==='first'){
+  }else if(vCam==='first'){
     if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
     const fp=firstPersonCameraPose(px,pz,aim,R3D.bank||0,cockOff);
     R3D.camera.position.set(fp.camX,fp.camY,fp.camZ);
     r3dCameraLookLevel(R3D.camera,fp.lookX,fp.lookY,fp.lookZ);
-  }else if(R3D.cam==='cockpit'){
+  }else if(vCam==='cockpit'){
     const sway=Math.sin(menuT*1.7)*0.04;
     const cp=cockpitCameraPose(px,pz,aim,turnRate,R3D.bank||0,cockOff);
     cp.camY+=sway;
@@ -11903,7 +12693,8 @@ function r3dFrame(dt){
       for(let i=0;i<(R3D.ckWarn||[]).length;i++)
         R3D.ckWarn[i].material.opacity=0.25+0.6*Math.max(0,Math.sin(menuT*(2.2+i*1.7)+i*2));
       for(let i=0;i<(R3D.ckScreens||[]).length;i++)
-        R3D.ckScreens[i].material.opacity=0.85+0.1*Math.sin(menuT*9+i*2.6);
+        R3D.ckScreens[i].material.opacity=0.92+0.06*Math.sin(menuT*9+i*2.6);
+      r3dUpdateCockpitScreens();
     }
   }else{
     if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
@@ -12265,6 +13056,34 @@ if(HASH==='#3dvehicle-fallback'){
     notify('PROCEDURAL FALLBACK — manifest GLB forced offline');
   },600);
 }
+function qaFrontierTeleport(biomeId){
+  if(!city)city=genCity(SAVE.citySeed||1);
+  const b=city.bounds,poi=frontierPoi(biomeId,city.seed,b);
+  if(poi){cityPos.x=poi.x;cityPos.y=poi.y;cityPos.aim=Math.atan2((b.y0+b.y1)/2-poi.y,(b.x0+b.x1)/2-poi.x);}
+  refreshCityHUD();
+  if(R3D.ready)r3dSyncFrontier(true);
+}
+if(HASH==='#frontier'){
+  SAVE.settings.sound=false;
+  SAVE.settings.visualMode='3d';
+  R3D.forceProceduralHero=false;
+  enterCity(2);
+  SAVE.garage.chassis='hypercar';
+  SAVE.cores=Math.max(SAVE.cores,9999);
+  for(const id of CHASSIS_IDS)if(SAVE.garage.owned.indexOf(id)<0)SAVE.garage.owned.push(id);
+  cityPos.x=city.bounds.x1+420;cityPos.y=(city.bounds.y0+city.bounds.y1)/2;cityPos.aim=Math.PI;
+  refreshCityHUD();
+  setTimeout(()=>{
+    if(state!=='city')return;
+    notify('FRONTIER — drive beyond the grid · neon city skyline behind you');
+  },600);
+}
+if(HASH==='#oldcity'){SAVE.settings.sound=false;SAVE.settings.visualMode='3d';enterCity(2);qaFrontierTeleport('oldcity');}
+if(HASH==='#mountain'){SAVE.settings.sound=false;SAVE.settings.visualMode='3d';enterCity(2);qaFrontierTeleport('mountain');}
+if(HASH==='#coast'){SAVE.settings.sound=false;SAVE.settings.visualMode='3d';enterCity(2);qaFrontierTeleport('beach');}
+if(HASH==='#forest'){SAVE.settings.sound=false;SAVE.settings.visualMode='3d';enterCity(2);qaFrontierTeleport('forest');}
+if(HASH==='#desert'){SAVE.settings.sound=false;SAVE.settings.visualMode='3d';enterCity(2);qaFrontierTeleport('desert');}
+if(HASH==='#winter'){SAVE.settings.sound=false;SAVE.settings.visualMode='3d';enterCity(2);qaFrontierTeleport('winter');}
 if(HASH==='#3dapartment'){
   SAVE.settings.sound=false;
   SAVE.settings.visualMode='3d';
@@ -12575,12 +13394,18 @@ window.__TEST={
   levelCameraAngles,cameraHorizonRollRad,cameraUpWorldAlignment,clampChaseCameraY,CHASE_CAM_MAX_PITCH,
   getVehicleManifest:()=>VEHICLE_MANIFEST,applyVehicleManifest:m=>{VEHICLE_MANIFEST=m;r3dApplyManifestSpecs();},
   stepBoostEnergy,boostSpeedMul,sanitizeVisualMode,syncVehicleCam,setVehicleCam,
-  sanitizeVehicleCam,vehicleCamLabel,diveUsesCockpitSortie,firstPersonCameraPose,VEHICLE_CAM_IDS,
+  sanitizeVehicleCam,vehicleCamLabel,vehicleCamShowsMesh,diveUsesCockpitSortie,firstPersonCameraPose,VEHICLE_CAM_IDS,
+  r3dVehicleCam,
   cycleVehicleCam,damageVisualTier,chassisDamageAccent,
   buildCityWeaponLoadout,cityWeaponUnlocked,cityWeaponLevel,cityCombatPassives,
   cityHostilePool,cityHostilesNear,initCityCombat,toggleCityWeapons,stepCityCombat,
-  getCityCombat:()=>cityCombat,fireWeaponsFor,stepWeaponProjectiles,
+  getCityCombat:()=>cityCombat,fireWeaponsFor,stepWeaponProjectiles,updateCityCombatHUD,
+  cityParkSteer,citySteerFromMouse,getCityMouseSteer:()=>cityMouseSteer,
   BOOST_MAX,BOOST_DRAIN,BOOST_RECHARGE,BOOST_SPEED_MUL,
+  FRONTIER_BIOME_IDS,FRONTIER_BIOME_DEFS,FRONTIER_CHUNK,FRONTIER_MAX_OUT,
+  defaultCityBounds,isInCityBounds,isInFrontier,frontierOutDist,frontierBiomeAt,
+  frontierBiomeLabel,frontierBiomeRoadColor,frontierBiomeFog,frontierChunkCoord,
+  frontierPoi,genFrontierProps,frontierSkyMoons,qaFrontierTeleport,r3dAssetUrl,
 };
 </script>
 </body>

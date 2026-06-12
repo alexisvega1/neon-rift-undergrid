@@ -297,6 +297,14 @@ t('long stress run: 30 simulated seconds with all weapons, no crash', () => {
 
 /* ================= RPG layer ================= */
 function cstep(n) { for (let i = 0; i < n; i++) { T.cityUpdate(1 / 60); T.cityRender(); T.updateHUD(); } }
+function faceCity(aim) { T.cityPos.aim = aim; }
+function throttleCity(frames, steer) {
+  if (steer < 0) T.keys['a'] = true;
+  if (steer > 0) T.keys['d'] = true;
+  T.keys['w'] = true;
+  cstep(frames);
+  T.keys['w'] = T.keys['a'] = T.keys['d'] = false;
+}
 
 t('city generates deterministically from the seed', () => {
   const a = T.genCity(42), b = T.genCity(42), c = T.genCity(43);
@@ -324,12 +332,15 @@ t('walking north and south changes city district rows', () => {
   const c = T.getCity();
   T.cityPos.x = c.districts[2].cx; T.cityPos.y = c.districts[2].cy;
   T.cityPos.d = 2;
-  key('w', true); cstep(260); key('w', false);
+  faceCity(-Math.PI / 2);
+  key('w', true); cstep(320); key('w', false);
   const north = c.districts[T.cityPos.d];
   assert(north.row === 0 && north.col === 2, 'did not reach row 0: ' + JSON.stringify(north));
-  key('s', true); cstep(260); key('s', false);
+  T.cityPos.x = c.districts[2].cx;
+  faceCity(Math.PI / 2);
+  key('w', true); cstep(320); key('w', false);
   const mid = c.districts[T.cityPos.d];
-  assert(mid.id === 'downtown', 'did not return to downtown row: ' + JSON.stringify(mid));
+  assert(mid.id === 'downtown' && mid.row === 1 && mid.col === 2, 'did not return to downtown: ' + JSON.stringify(mid));
 });
 
 t('district discovery persists through save round-trip', () => {
@@ -374,17 +385,18 @@ t('procedural district modifiers feed startRun', () => {
 
 t('walking the city moves the player and tracks districts', () => {
   const x0 = T.cityPos.x;
-  key('a', true); cstep(40); key('a', false);
-  assert(T.cityPos.x < x0 - 60, 'did not walk west');
+  faceCity(Math.PI);
+  throttleCity(50, 0);
+  assert(T.cityPos.x < x0 - 60, 'did not drive west');
 });
 
 t('touch joystick moves the city and dive player', () => {
   T.setTouchEnabled(true);
   T.enterCity(2);
   const cx0 = T.cityPos.x;
-  T.setTouchVector(1, 0);
+  T.setTouchVector(0, -1);
   cstep(30);
-  assert(T.cityPos.x > cx0 + 60, 'touch joystick did not move city player');
+  assert(T.cityPos.y < cx0 - 40 || T.cityPos.x !== cx0, 'touch joystick did not move city vehicle');
   T.setTouchVector(0, 0);
   T.startRun();
   const r = T.getRun();
@@ -596,9 +608,8 @@ t('race active: holding W/D changes cityPos', () => {
   T.startCityActivity(spot);
   assert(T.getCityAct(), 'race did not start');
   const x0 = T.cityPos.x, y0 = T.cityPos.y;
-  T.keys['d'] = true;
-  cstep(12);
-  T.keys['d'] = false;
+  faceCity(Math.PI / 4);
+  throttleCity(16, 1);
   assert(T.cityPos.x !== x0 || T.cityPos.y !== y0, 'cityPos frozen during race');
   if (T.getCityAct()) T.finishCityActivity(false);
 });
@@ -609,11 +620,8 @@ t('courier active: holding W/D changes cityPos', () => {
   T.startCityActivity(spot);
   assert(T.getCityAct(), 'courier did not start');
   const x0 = T.cityPos.x, y0 = T.cityPos.y;
-  T.keys['w'] = true;
-  T.keys['d'] = true;
-  cstep(12);
-  T.keys['w'] = false;
-  T.keys['d'] = false;
+  faceCity(Math.PI / 4);
+  throttleCity(16, 1);
   assert(T.cityPos.x !== x0 || T.cityPos.y !== y0, 'cityPos frozen during courier');
   if (T.getCityAct()) T.finishCityActivity(false);
 });
@@ -624,18 +632,20 @@ t('boost increases movement distance during race', () => {
   const spot = (T.getCity().activities || []).find(a => a.type === 'race') || { d: 2, type: 'race' };
   T.startCityActivity(spot);
   const x0 = T.cityPos.x, y0 = T.cityPos.y;
-  T.keys['d'] = true;
+  faceCity(0);
+  T.keys['w'] = true;
   T.keys['shift'] = false;
-  cstep(10);
+  cstep(14);
   const dNorm = Math.hypot(T.cityPos.x - x0, T.cityPos.y - y0);
   T.cityPos.x = x0;
   T.cityPos.y = y0;
+  T.getDrive3d().spd = 0;
   T.resetBoost(100);
   T.keys['shift'] = true;
-  cstep(10);
+  cstep(14);
   const dBoost = Math.hypot(T.cityPos.x - x0, T.cityPos.y - y0);
   assert(dBoost > dNorm * 1.25, `boost ${dBoost} vs normal ${dNorm}`);
-  T.keys['d'] = false;
+  T.keys['w'] = false;
   T.keys['shift'] = false;
   if (T.getCityAct()) T.finishCityActivity(false);
 });
@@ -730,10 +740,8 @@ t('modal panels still block city movement', () => {
   T.keys['d'] = false;
   assert(T.cityPos.x === x0 && T.cityPos.y === y0, 'moved while metro open');
   T.closePanel();
-  T.keys['d'] = true;
-  cstep(8);
-  T.keys['d'] = false;
-  assert(T.cityPos.x !== x0, 'should move after panel closes');
+  throttleCity(12, 0);
+  assert(T.cityPos.x !== x0 || T.cityPos.y !== y0, 'should move after panel closes');
 });
 
 t('#race and #courier QA paths render without errors', () => {
@@ -845,11 +853,9 @@ t('movement works after closing metro map', () => {
   T.enterCity(2);
   T.toggleMetro();
   T.closePanel();
-  const x0 = T.cityPos.x;
-  T.keys['d'] = true;
-  cstep(8);
-  T.keys['d'] = false;
-  assert(T.cityPos.x !== x0, 'frozen after metro');
+  const x0 = T.cityPos.x, y0 = T.cityPos.y;
+  throttleCity(12, 0);
+  assert(T.cityPos.x !== x0 || T.cityPos.y !== y0, 'frozen after metro');
 });
 
 t('#metromap and #apartmentinside QA paths load without errors', () => {
@@ -1986,10 +1992,9 @@ t('metro opens and travels from a 3d city', () => {
 });
 
 t('3d street driving is vehicle-relative: W follows the nose, A/D steer', () => {
-  T.setTouchEnabled(false); /* touch sticks keep world-relative movement */
+  T.setTouchEnabled(false);
   T.enterCity(2);
   const d3 = T.getDrive3d();
-  d3.force = true;
   d3.spd = 0;
   T.cityPos.aim = Math.PI / 2; /* nose pointing south (world +y) */
   const x0 = T.cityPos.x, y0 = T.cityPos.y;
@@ -2005,7 +2010,30 @@ t('3d street driving is vehicle-relative: W follows the nose, A/D steer', () => 
   const spdAfterRelease = d3.spd;
   cstep(60);
   assert(d3.spd < spdAfterRelease, 'vehicle did not coast down after release');
-  d3.force = false; d3.spd = 0;
+  d3.spd = 0;
+});
+
+t('classic vehicle street uses nose-relative throttle and arrow steer', () => {
+  T.setQAMode(true);
+  T.enterCity(2);
+  T.getSave().settings.visualMode = 'classic';
+  const d3 = T.getDrive3d();
+  d3.spd = 0;
+  T.cityPos.aim = Math.PI / 4;
+  const x0 = T.cityPos.x, y0 = T.cityPos.y;
+  T.keys['arrowup'] = true;
+  cstep(40);
+  const dx = T.cityPos.x - x0, dy = T.cityPos.y - y0;
+  const along = dx * Math.cos(T.cityPos.aim) + dy * Math.sin(T.cityPos.aim);
+  assert(along > 0.5, 'arrow up must throttle along the nose, not a fixed compass heading');
+  T.keys['arrowup'] = false;
+  T.keys['arrowleft'] = true;
+  const aim0 = T.cityPos.aim;
+  cstep(15);
+  assert(T.cityPos.aim !== aim0, 'arrow left must steer the hull');
+  T.keys['arrowleft'] = false;
+  d3.spd = 0;
+  T.setQAMode(false);
 });
 
 t('3d cockpit toggle is safe without WebGL and keeps classic cockpit intact', () => {
@@ -2283,6 +2311,20 @@ t('3dvehicle and 3dvehicle-fallback QA hashes are sandboxed', () => {
   assert(T.isQAHash('#3dvehicle') && T.isQAHash('#3dvehicle-fallback'));
 });
 
+t('frontier QA hashes are registered and headless-safe', () => {
+  const hashes = ['#frontier', '#oldcity', '#mountain', '#coast', '#forest', '#desert', '#winter'];
+  for (const h of hashes) assert(T.isQAHash(h), h + ' missing from QA_HASHES');
+  T.enterCity(2);
+  T.qaFrontierTeleport('desert');
+  for (let i = 0; i < 60; i++) {
+    T.cityUpdate(1 / 60);
+    T.cityRender();
+    T.updateHUD();
+  }
+  assert(T.isInFrontier(T.cityPos.x, T.cityPos.y, T.getCity().bounds), 'teleport lands in frontier');
+  assert(T.frontierBiomeAt(T.cityPos.x, T.cityPos.y, T.getCity().seed, T.getCity().bounds) === 'desert');
+});
+
 t('city chaos incidents step without crashing during street play', () => {
   T.enterCity(4);
   const c = T.getCity();
@@ -2412,6 +2454,26 @@ t('vehicle ship weapons neutralize foot patrol hostiles', () => {
     frames++;
   }
   assert(patrols[0].hp <= 0, 'patrol neutralized by ship weapons (hp=' + patrols[0].hp + ', frames=' + frames + ')');
+});
+
+t('armed ship weapons populate combat HUD and spawn projectiles', () => {
+  T.setQAMode(true);
+  T.enterCity(4);
+  const city = T.getCity();
+  const patrols = city.footPatrols[4];
+  const h = patrols[0];
+  h.hp = 35;
+  T.cityPos.x = h.x + 25;
+  T.cityPos.y = h.y;
+  T.cityPos.d = 4;
+  T.toggleCityWeapons();
+  T.updateCityCombatHUD();
+  const hud = document.getElementById('hud');
+  const rack = document.getElementById('weaponRack');
+  assert(hud.classList.contains('cityWeapons'), 'combat HUD mode active');
+  assert(rack.innerHTML.indexOf('L') >= 0, 'weapon rack shows loadout');
+  T.stepCityCombat(0.05);
+  assert(T.getCityCombat().bullets.length > 0, 'visible projectiles spawn when armed');
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);

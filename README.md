@@ -152,7 +152,11 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
   mode, when the local **Space Fighter** GLB loads (`assets/space_fighter.glb`,
   CC-BY-4.0 — see `ASSET_CREDITS.md`), it hot-swaps the player hull and appears
   in the `#3dvehicles` showroom with faction recolors; procedural wedges remain
-  the fallback everywhere else.
+  the fallback everywhere else. GLB loads resolve through `r3dAssetUrl()` (same
+  path on GitHub Pages and local dev servers); the console logs
+  `[NEON RIFT GLB space_fighter]` lines for load/ready/fallback so a silent
+  invisible mesh never happens — third-person chase always shows either the GLB
+  or the procedural wedge.
 - **On foot:** press **F** to disembark when slowed — your ship parks on the
   street and you walk the boulevard as a cyberpunk avatar (local GLB when loaded,
   procedural citizen otherwise). **WASD** moves on foot; **V** toggles first ↔
@@ -166,8 +170,10 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
   (Undergrid and high-danger zones). They alert when you get close, chase on foot,
   and can be fought with katana or rifle on foot. From your ship, press **[Space]** to
   arm your dive loadout (blaster plus armory unlocks) — weapons auto-fire on patrols
-  and chaos criminals in range. Procedural white-armor troopers are the default; the
-  knight uses the CC-BY-4.0 medieval knight GLB when loaded. `#hostiles` QA hash drops
+  and chaos criminals in range. While armed you get the dive **weapon rack** and
+  **radar** (hostile dots + seeker lock brackets); bullets, missiles, pulse bolts,
+  rail beams, and lightning arcs render in both classic 2D and 3D street mode.
+  Procedural white-armor troopers are the default; the knight uses the CC-BY-4.0 medieval knight GLB when loaded. `#hostiles` QA hash drops
   you in the Undergrid on foot with rifle mode armed.
 - **Luxury ground garage:** eight purchasable **ground-only** street hulls swap in
   CC-BY-4.0 GLBs when loaded (930 Turbo, 911 Turbo 3.3 '77, RX-7, 488 Pista widebody,
@@ -204,7 +210,20 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
   cycles the same three modes. Your choice persists and controls the rift gate: camera **3**
   launches a **cockpit sortie** dive; **1** or **2** launch the classic top-down breach run.
   Spring-damped chase cam banks into turns; first person sits on the nose; cockpit view
-  parented to the camera never clips world geometry.
+  parented to the camera never clips world geometry. Cockpit dash screens are hi-res live
+  canvases (nav, systems, comms) showing speed, heading, boost, weapons status, wanted
+  heat, and nearest interact targets.
+- **Outer World / Frontier biomes:** drive past the 20-district grid into a
+  procedural **Outer World** ring (additive — the neon city stays canonical).
+  Six compass biomes unlock outside the city bounds: **Old City ruins**, **Mountain
+  pass**, **Coast road**, **Deep forest**, **Sand frontier**, and **Winter zone**.
+  Each biome gets its own fog tint, road material, procedural props (ruins, cliffs,
+  coast water, bioluminescent trees, dunes, aurora sheets…), distant moons/planets,
+  a labeled mission POI, and a skyline silhouette of the neon city behind you at
+  the boundary. HUD switches to labels like `FRONTIER: COAST ROAD`; the minimap
+  gains a dashed frontier ring. Classic 2D and 3D both render frontier terrain;
+  no save schema change. QA: `#frontier` (drive east beyond the grid),
+  `#oldcity`, `#mountain`, `#coast`, `#forest`, `#desert`, `#winter`.
 - **Ambient air traffic:** 8–24 ships per district fly elevated looping lanes
   above the streets — deterministic per city seed, with altitude, speed, heading,
   and banking variation. Nine classes (skiff, racer, luxury shuttle, cargo hauler,
@@ -373,8 +392,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 122 tests: city ship weapons, vehicle cameras, chaos intervention, …
-node tests/smoke.test.js   # 179 tests: vehicle weapons vs patrols, rift gate sortie routing, …
+node tests/pure.test.js    # 126 tests: frontier biomes, camera yaw, city ship weapons, …
+node tests/smoke.test.js   # 182 tests: frontier QA hashes, city combat HUD/VFX, …
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 
@@ -396,6 +415,8 @@ QA hashes (used with headless Chrome screenshots): `#demo` auto-plays a dive,
 `#3dvehicles` opens a 3D showroom — hero GLB (when loaded) or procedural chassis at center plus 10 traffic variants (taxis, racers, cargo vans, drones) on neon pads under a slow orbiting camera (falls back to the 2D city headless, no save writes),
 `#3dvehicle` drives the imported hero GLB in 3D with manifest-tuned scale, collision radius, and chase camera (W/S throttle, A/D steer, Shift boost),
 `#3dvehicle-fallback` forces the procedural wedge hull to verify fallback safety,
+`#frontier` drives east beyond the grid into the Outer World (3D chase, city skyline behind),
+`#oldcity` / `#mountain` / `#coast` / `#forest` / `#desert` / `#winter` teleport to each biome POI,
 `#onfoot` auto-disembarks in the 3D city for on-foot avatar, katana, and garage-bay screenshots,
 `#hostiles` drops into the Undergrid on foot with rifle mode for patrol-hostile screenshots,
 `#chaos` forces street crime + delayed police/ambulance response in the Undergrid,
