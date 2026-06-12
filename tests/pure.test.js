@@ -28,6 +28,7 @@ new Function(`${m[1]}
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     driveStep, DRIVE3D,
     validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
+    headingForward, headingToYaw,
     glbVehiclePlanAlign, glbVehicleForwardFlip, r3dVehicleFxLayout,
     VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, chaseCameraBehindDot, chaseCameraFollowStep,
     cockpitCameraPose, levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
@@ -80,6 +81,7 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   driveStep, DRIVE3D,
   validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
+  headingForward, headingToYaw,
   glbVehiclePlanAlign, glbVehicleForwardFlip, r3dVehicleFxLayout,
   VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, chaseCameraBehindDot, chaseCameraFollowStep,
   cockpitCameraPose, levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
@@ -1058,27 +1060,42 @@ t('vehicle manifest validates required fields', () => {
   assert(entry && entry.path.indexOf('space_fighter.glb') >= 0, 'hero path missing');
 });
 
+t('heading contract: headingToYaw and headingForward are locked together', () => {
+  for (const aim of [0, Math.PI / 4, Math.PI / 2, Math.PI, -Math.PI / 2, 3 * Math.PI / 2]) {
+    const f = headingForward(aim);
+    const yaw = headingToYaw(aim);
+    // a +Z-forward mesh under rotation.y=yaw points along (sin yaw, cos yaw)
+    assert(Math.abs(Math.sin(yaw) - f.x) < 1e-12, 'forward x must match mesh yaw at aim ' + aim);
+    assert(Math.abs(Math.cos(yaw) - f.z) < 1e-12, 'forward z must match mesh yaw at aim ' + aim);
+  }
+});
+
 t('glbVehiclePlanAlign maps wide exports to local +Z forward', () => {
   const wide = glbVehiclePlanAlign(5.8, 2.2);
   assert(wide.extraRotY < 0, 'widebody GLB should spin −π/2 so +X nose becomes +Z');
   assert(Math.abs(wide.halfLen - 2.9) < 0.01, 'length half preserved');
   const forced = glbVehiclePlanAlign(2.1, 5.6, { planForward: 'x' });
-  assert(forced.extraRotY < 0, 'planForward x should force −π/2');
+  assert(forced.extraRotY < 0, 'planForward x escape hatch should force −π/2');
   const long = glbVehiclePlanAlign(2.1, 5.6);
   assert(long.extraRotY === 0, 'already Z-long cars need no spin');
-  assert(!glbVehicleForwardFlip({ forward: '+z' }));
-  assert(glbVehicleForwardFlip({ forward: '-z' }));
 });
 
-t('vehicle manifest forward flips reversed ground imports', () => {
+t('glbVehicleForwardFlip derives nose from roof geometry, flags are escape hatches', () => {
+  assert(glbVehicleForwardFlip(null, 0.12), 'roof mass at +Z means nose at −Z: flip');
+  assert(!glbVehicleForwardFlip(null, -0.12), 'roof mass at −Z means nose already +Z');
+  assert(!glbVehicleForwardFlip({}, -0.2), 'no flags + roof toward −Z: stay');
+  assert(!glbVehicleForwardFlip({ forward: '+z' }, 0.5), 'explicit +z overrides geometry');
+  assert(glbVehicleForwardFlip({ forward: '-z' }, -0.5), 'explicit -z overrides geometry');
+});
+
+t('vehicle manifest carries NO per-model orientation patches', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'vehicles', 'manifest.json'), 'utf8'));
-  for (const id of ['porsche_930', 'car_rx7', 'car_lapd', 'car_p911turbo77', 'car_p918spyder', 'car_ferr488']) {
-    const e = vehicleManifestById(manifest, id);
-    assert(e && e.forward === '-z', id + ' should declare −z forward');
-    assert(glbVehicleForwardFlip(e), id + ' should flip');
+  for (const v of manifest.vehicles) {
+    assert(v.forward == null, v.id + ' must not declare forward — geometry decides (COORDINATES.md)');
+    assert(v.planForward == null, v.id + ' must not declare planForward — geometry decides');
+    if (v.id !== 'space_fighter')
+      assert(v.rotation === 0, v.id + ' load rotation must be 0 — normalization owns orientation');
   }
-  const ok = vehicleManifestById(manifest, 'car_laferrari');
-  assert(ok && !glbVehicleForwardFlip(ok), 'laferrari stays canonical +z');
 });
 
 t('r3dVehicleFxLayout places GLB headlights at the bbox nose', () => {
@@ -1133,7 +1150,9 @@ t('chase camera yaw matches vehicle heading even under hard steer', () => {
     const pose = chaseCameraPose(px, pz, aim, 4.2, 0.3, false,
       { back: 11, lookAhead: 14, turnLead: 0.2 });
     const ang = levelCameraAngles(pose.camX, pose.camY, pose.camZ, pose.lookX, pose.lookY, pose.lookZ);
-    const fx = Math.sin(ang.yaw), fz = -Math.cos(ang.yaw);
+    // three.js YXZ camera view direction is (-sin yaw, -cos yaw) — NOT (sin, -cos);
+    // the mirrored version of this very assertion is how the E/W camera bug shipped green
+    const fx = -Math.sin(ang.yaw), fz = -Math.cos(ang.yaw);
     const dx = Math.cos(aim), dz = Math.sin(aim);
     assert(Math.abs(fx - dx) < 0.02 && Math.abs(fz - dz) < 0.02,
       'chase view must face the nose at aim ' + aim + ', not pan with turnLead');
@@ -1330,13 +1349,14 @@ t('level camera yaw matches vehicle heading at cardinal directions', () => {
     const px = Math.cos(aim) * 30, pz = Math.sin(aim) * 30;
     const fp = firstPersonCameraPose(px, pz, aim, 0, { forward: 0.42, lookAhead: 55 });
     const ang = levelCameraAngles(fp.camX, fp.camY, fp.camZ, fp.lookX, fp.lookY, fp.lookZ);
-    const fx = Math.sin(ang.yaw), fz = -Math.cos(ang.yaw);
+    // three.js YXZ camera view direction is (-sin yaw, -cos yaw)
+    const fx = -Math.sin(ang.yaw), fz = -Math.cos(ang.yaw);
     const dx = Math.cos(aim), dz = Math.sin(aim);
     assert(Math.abs(fx - dx) < 0.001 && Math.abs(fz - dz) < 0.001,
       'first-person view must face the nose at aim ' + aim);
     const cp = cockpitCameraPose(px, pz, aim, 0, 0, { forward: 0.9, lookAhead: 50 });
     const ang2 = levelCameraAngles(cp.camX, cp.camY, cp.camZ, cp.lookX, cp.lookY, cp.lookZ);
-    const fx2 = Math.sin(ang2.yaw), fz2 = -Math.cos(ang2.yaw);
+    const fx2 = -Math.sin(ang2.yaw), fz2 = -Math.cos(ang2.yaw);
     assert(Math.abs(fx2 - dx) < 0.001 && Math.abs(fz2 - dz) < 0.001,
       'cockpit view must face the nose at aim ' + aim);
   }

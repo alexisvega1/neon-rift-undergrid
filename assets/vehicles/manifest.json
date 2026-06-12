@@ -13,7 +13,13 @@
       "rotation": 0,
       "yOffset": 1.25,
       "colliderRadius": 24,
-      "chassisIds": ["skiff", "hypercar", "retro88", "interceptor", "lightcycle"],
+      "chassisIds": [
+        "skiff",
+        "hypercar",
+        "retro88",
+        "interceptor",
+        "lightcycle"
+      ],
       "cockpitCameraOffset": {
         "forward": 0.9,
         "height": 2.05,
@@ -44,11 +50,12 @@
       "license": "CC-BY-4.0",
       "scale": 5.8,
       "scaleMode": "longest",
-      "rotation": 3.141592653589793,
-      "forward": "-z",
+      "rotation": 0,
       "yOffset": 0.42,
       "colliderRadius": 30,
-      "chassisIds": ["porsche930"],
+      "chassisIds": [
+        "porsche930"
+      ],
       "cockpitCameraOffset": {
         "forward": 0.6,
         "height": 1.35,
@@ -79,11 +86,12 @@
       "license": "CC-BY-4.0",
       "scale": 5.6,
       "scaleMode": "longest",
-      "rotation": 3.141592653589793,
-      "forward": "-z",
+      "rotation": 0,
       "yOffset": 0.42,
       "colliderRadius": 28,
-      "chassisIds": ["rx7"],
+      "chassisIds": [
+        "rx7"
+      ],
       "cockpitCameraOffset": {
         "forward": 0.6,
         "height": 1.32,
@@ -114,12 +122,12 @@
       "license": "CC-BY-4.0",
       "scale": 5.8,
       "scaleMode": "longest",
-      "rotation": 3.141592653589793,
-      "forward": "-z",
-      "planForward": "x",
+      "rotation": 0,
       "yOffset": 0.4,
       "colliderRadius": 30,
-      "chassisIds": ["ferr488"],
+      "chassisIds": [
+        "ferr488"
+      ],
       "cockpitCameraOffset": {
         "forward": 0.55,
         "height": 1.28,
@@ -146,15 +154,16 @@
       "label": "LAPD Cruiser",
       "path": "assets/car_lapd.glb",
       "source_url": "https://sketchfab.com/3d-models/los-angeles-police-department-car-795fa0620bc44db8afcb06720a4dadd7",
-      "author": "Mateusz Woliński (jeandiz)",
+      "author": "Mateusz Woli\u0144ski (jeandiz)",
       "license": "CC-BY-4.0",
       "scale": 5.4,
       "scaleMode": "longest",
-      "rotation": 3.141592653589793,
-      "forward": "-z",
+      "rotation": 0,
       "yOffset": 0.44,
       "colliderRadius": 32,
-      "chassisIds": ["lapd"],
+      "chassisIds": [
+        "lapd"
+      ],
       "cockpitCameraOffset": {
         "forward": 0.65,
         "height": 1.45,
@@ -185,7 +194,7 @@
       "license": "CC-BY-4.0",
       "scale": 5.2,
       "scaleMode": "longest",
-      "rotation": 3.141592653589793,
+      "rotation": 0,
       "yOffset": 0.48,
       "colliderRadius": 34,
       "chassisIds": [],
@@ -220,11 +229,12 @@
       "license": "CC-BY-4.0",
       "scale": 5.6,
       "scaleMode": "longest",
-      "rotation": 3.141592653589793,
-      "forward": "-z",
+      "rotation": 0,
       "yOffset": 0.42,
       "colliderRadius": 30,
-      "chassisIds": ["p911turbo77"],
+      "chassisIds": [
+        "p911turbo77"
+      ],
       "cockpitCameraOffset": {
         "forward": 0.6,
         "height": 1.34,
@@ -255,10 +265,12 @@
       "license": "CC-BY-4.0",
       "scale": 5.8,
       "scaleMode": "longest",
-      "rotation": 3.141592653589793,
+      "rotation": 0,
       "yOffset": 0.38,
       "colliderRadius": 30,
-      "chassisIds": ["laferrari"],
+      "chassisIds": [
+        "laferrari"
+      ],
       "cockpitCameraOffset": {
         "forward": 0.55,
         "height": 1.26,
@@ -289,10 +301,12 @@
       "license": "CC-BY-4.0",
       "scale": 5.8,
       "scaleMode": "longest",
-      "rotation": 3.141592653589793,
+      "rotation": 0,
       "yOffset": 0.4,
       "colliderRadius": 30,
-      "chassisIds": ["ferr296gt3"],
+      "chassisIds": [
+        "ferr296gt3"
+      ],
       "cockpitCameraOffset": {
         "forward": 0.55,
         "height": 1.28,
@@ -323,11 +337,12 @@
       "license": "CC-BY-4.0",
       "scale": 5.7,
       "scaleMode": "longest",
-      "rotation": 3.141592653589793,
-      "forward": "-z",
+      "rotation": 0,
       "yOffset": 0.36,
       "colliderRadius": 29,
-      "chassisIds": ["p918spyder"],
+      "chassisIds": [
+        "p918spyder"
+      ],
       "cockpitCameraOffset": {
         "forward": 0.52,
         "height": 1.22,

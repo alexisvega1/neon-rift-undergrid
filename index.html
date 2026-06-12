@@ -1308,20 +1308,28 @@ function vehicleManifestForChassis(manifest,chassisId){
   if(direct)return vehicleManifestById(manifest,direct);
   return null;
 }
-/* Align imported GLB cars: longest plan axis → local +Z (game forward), bbox nose/tail for FX. */
+/* Align imported GLB cars to the contract: nose → local +Z (COORDINATES.md).
+   Length axis = longest plan extent (true for every shipped model — verified
+   with scripts/analyze_glb_orientation.mjs). Manifest planForward ('x'|'z') is
+   a documented escape hatch for a genuinely pathological scene, normally absent. */
 function glbVehiclePlanAlign(sizeX,sizeZ,entry){
   const pf=entry&&entry.planForward;
   if(pf==='x'||pf==='+x')return {extraRotY:-Math.PI/2,halfLen:sizeX*0.5,halfW:sizeZ*0.5};
   if(pf==='z'||pf==='+z')return {extraRotY:0,halfLen:sizeZ*0.5,halfW:sizeX*0.5};
-  /* Sketchfab ground GLBs usually face ±X; map the longer plan axis to +Z. */
   if(sizeX>=sizeZ)return {extraRotY:-Math.PI/2,halfLen:sizeX*0.5,halfW:sizeZ*0.5};
   return {extraRotY:0,halfLen:sizeZ*0.5,halfW:sizeX*0.5};
 }
-function glbVehicleForwardFlip(entry){
+/* Nose sign after axis alignment, derived from GEOMETRY, not per-model flags:
+   a car's roof/cabin (plus any wing) mass sits over the tail half, so a
+   roof-band centroid at +Z means the nose is at -Z and the hull must flip π.
+   Validated against all 9 shipped cars (tests/orientation_lab.html renders +
+   scripts/analyze_glb_orientation.mjs). Manifest forward ('+z'|'-z') is an
+   escape hatch override only — the manifest ships with none. */
+function glbVehicleForwardFlip(entry,roofOffsetZ){
   const fwd=entry&&entry.forward;
   if(fwd==='-z')return true;
   if(fwd==='+z')return false;
-  return false;
+  return (roofOffsetZ||0)>0;
 }
 function r3dVehicleFxLayout(g,vp,opts){
   opts=opts||{};
@@ -1354,32 +1362,62 @@ function r3dVehicleFxLayout(g,vp,opts){
     groundFx:!!ground,
   };
 }
+/* Roof-band (top 35% of height) vertex centroid Z offset from the bbox center,
+   sampled in the group's frame. Feeds glbVehicleForwardFlip. The group must be
+   parentless (or under identity transforms) when sampled. */
+function glbRoofOffsetZ(g,box){
+  const T=R3D.T;
+  if(!T||!g||!box)return 0;
+  const h=Math.max(box.max.y-box.min.y,1e-6);
+  const roofY=box.min.y+h*0.65;
+  const ctrZ=(box.min.z+box.max.z)*0.5;
+  const v=new T.Vector3();
+  let n=0,sum=0;
+  g.traverse(o=>{
+    const pos=o.isMesh&&o.geometry&&o.geometry.attributes&&o.geometry.attributes.position;
+    if(!pos)return;
+    const step=Math.max(1,Math.floor(pos.count/4000));
+    for(let i=0;i<pos.count;i+=step){
+      v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
+      if(v.y>=roofY){n++;sum+=v.z-ctrZ;}
+    }
+  });
+  return n?sum/n:0;
+}
+/* Normalize an imported GLB car group IN PLACE so its nose points local +Z.
+   CONTRACT-CRITICAL: every alignment rotation lands on the INNER template
+   child. The render loop owns the OUTER group's rotation.y (headingToYaw) and
+   overwrites it every frame — rotations applied to the outer group here are
+   silently erased, which is exactly the bug that made the manifest flags
+   useless. g must be parentless when called. */
 function r3dGlbVehicleMetrics(g,entry){
   const T=R3D.T;
   if(!T||!g)return;
+  const inner=g.children[0]||g;
   g.updateMatrixWorld(true);
   let box=new T.Box3().setFromObject(g);
-  let sz=box.getSize(new T.Vector3());
+  const sz=box.getSize(new T.Vector3());
   const plan=glbVehiclePlanAlign(sz.x,sz.z,entry);
   if(plan.extraRotY){
-    g.rotation.y+=plan.extraRotY;
+    inner.rotation.y+=plan.extraRotY;
     g.updateMatrixWorld(true);
     box=new T.Box3().setFromObject(g);
-    sz=box.getSize(new T.Vector3());
   }
-  const ctr=box.getCenter(new T.Vector3());
-  const inner=g.children[0];
-  if(inner){inner.position.x-=ctr.x;inner.position.z-=ctr.z;}
-  else{g.position.x-=ctr.x;g.position.z-=ctr.z;}
+  let ctr=box.getCenter(new T.Vector3());
+  inner.position.x-=ctr.x;inner.position.z-=ctr.z;
   g.updateMatrixWorld(true);
   box=new T.Box3().setFromObject(g);
-  let min=box.min,max=box.max;
-  if(glbVehicleForwardFlip(entry)){
-    g.rotation.y+=Math.PI;
+  if(glbVehicleForwardFlip(entry,glbRoofOffsetZ(g,box))){
+    inner.rotation.y+=Math.PI;
     g.updateMatrixWorld(true);
     box=new T.Box3().setFromObject(g);
-    min=box.min;max=box.max;
+    /* π about an off-center pivot shifts the hull — re-center */
+    ctr=box.getCenter(new T.Vector3());
+    inner.position.x-=ctr.x;inner.position.z-=ctr.z;
+    g.updateMatrixWorld(true);
+    box=new T.Box3().setFromObject(g);
   }
+  const min=box.min,max=box.max;
   g.userData.vHalfLen=(max.z-min.z)*0.5;
   g.userData.vHalfW=(max.x-min.x)*0.5;
   g.userData.vHalfH=(max.y-min.y)*0.5;
@@ -1390,7 +1428,8 @@ function r3dGlbVehicleMetrics(g,entry){
 }
 function vehicleDriveMove(x,y,aim,spd,dt,radius,hitsFn){
   if(!spd||!hitsFn)return {x,y,moved:false,blocked:false};
-  const nx=x+Math.cos(aim)*spd*dt,ny=y+Math.sin(aim)*spd*dt;
+  const fwd=headingForward(aim);
+  const nx=x+fwd.x*spd*dt,ny=y+fwd.z*spd*dt;
   if(!hitsFn(nx,ny,radius))return {x:nx,y:ny,moved:true,blocked:false};
   if(!hitsFn(nx,y,radius))return {x:nx,y,moved:true,blocked:true};
   if(!hitsFn(x,ny,radius))return {x,y:ny,moved:true,blocked:true};
@@ -1402,9 +1441,28 @@ function lerpAngle(a,b,t){
   while(d<-Math.PI)d+=Math.PI*2;
   return a+d*t;
 }
+/* ==== COORDINATE CONTRACT (full text: COORDINATES.md) ====
+   GAME FORWARD = local +Z of every 3D entity (vehicle nose, character face).
+   Heading `aim` is radians in the 2D game plane: world velocity for heading
+   aim is (cos aim, sin aim), mapped to 3D world XZ as (x=cos aim, z=sin aim).
+   EVERYTHING converts heading→space through these two functions and ONLY these:
+     headingForward(aim) — world-space forward unit vector for a heading.
+       Used by movement, chase camera, cockpit camera, FX.
+     headingToYaw(aim)   — three.js rotation.y for a +Z-forward mesh so its
+       world forward equals headingForward(aim). Used by every mesh.
+   They are mathematically locked together: a mesh with local nose +Z rotated
+   by headingToYaw(aim) points exactly along headingForward(aim); the chase
+   camera sits at -headingForward and looks at +headingForward, so mesh and
+   camera CANNOT desync unless an import breaks the "nose = local +Z" rule —
+   which r3dGlbVehicleMetrics normalizes at load and tests/orientation.test.mjs
+   guards with real three.js math. Never write Math.PI/2-aim or cos/sin pairs
+   inline; never derive forward a second way. */
+function headingForward(aim){return {x:Math.cos(aim),z:Math.sin(aim)};}
+function headingToYaw(aim){return Math.PI/2-aim;}
 function chaseCameraPose(px,pz,aim,turnRate,bank,boostActive,offsets){
   offsets=offsets||{};
-  const dx=Math.cos(aim),dz=Math.sin(aim);
+  const fwd=headingForward(aim);
+  const dx=fwd.x,dz=fwd.z;
   const back=(offsets.back||11)+((boostActive?offsets.backBoost:0)||0);
   /* Vehicle-locked chase (GTA / NFS style): position and look-at share hull heading.
      turnRate is ignored here — the hull turns via driveStep; the camera follows, never pans alone. */
@@ -1423,8 +1481,8 @@ function chaseCameraPose(px,pz,aim,turnRate,bank,boostActive,offsets){
 }
 /* Signed distance of camera along vehicle nose (+ = ahead, − = behind). */
 function chaseCameraBehindDot(camX,camZ,px,pz,aim){
-  const dx=Math.cos(aim),dz=Math.sin(aim);
-  return (camX-px)*dx+(camZ-pz)*dz;
+  const fwd=headingForward(aim);
+  return (camX-px)*fwd.x+(camZ-pz)*fwd.z;
 }
 /* Vehicle-locked chase follow — stay glued behind the hull while turning (XZ snap, Y eases). */
 function chaseCameraFollowStep(state,px,pz,aim,turnRate,boostActive,offsets,dt){
@@ -1446,11 +1504,33 @@ function r3dResetChaseCam(snap){
   R3D.chaseCam={snap:!!snap};
   if(R3D.camVel)R3D.camVel.set(0,0,0);
 }
+/* Contract guard (COORDINATES.md): in chase cam the camera must look along the
+   hull's REAL rendered nose direction — measured from the mesh's world
+   transform (nose/tail markers set by r3dGlbVehicleMetrics), not recomputed
+   from aim. Fires a loud console.error if a GLB normalization or headingToYaw
+   regression ever sneaks back in. Sampled ~2×/s, negligible cost. */
+function r3dDevChaseInvariant(follow){
+  R3D.devInvT=(R3D.devInvT||0)+1;
+  if(R3D.devInvT%30)return;
+  const g=R3D.vehicle,T=R3D.T;
+  if(!g||!g.visible||!g.userData||!g.userData.glbAligned||!T)return;
+  g.updateMatrixWorld(true);
+  const a=g.localToWorld(new T.Vector3(0,0,g.userData.vTailZ||-1));
+  const b=g.localToWorld(new T.Vector3(0,0,g.userData.vNoseZ||1));
+  const fx=b.x-a.x,fz=b.z-a.z,fl=Math.hypot(fx,fz)||1;
+  const cx=follow.lookX-follow.camX,cz=follow.lookZ-follow.camZ,cl=Math.hypot(cx,cz)||1;
+  const dot=(fx*cx+fz*cz)/(fl*cl);
+  if(dot<0.5)console.error('[NEON RIFT CONTRACT] chase camera is not behind the rendered nose — '
+    +'dot(cameraForward, vehicleForward)='+dot.toFixed(2)
+    +'. A GLB normalization or headingToYaw change broke the forward contract; see COORDINATES.md.');
+}
 function cockpitCameraPose(px,pz,aim,turnRate,bank,offsets){
   offsets=offsets||{};
-  const dx=Math.cos(aim),dz=Math.sin(aim);
+  const hf=headingForward(aim);
+  const dx=hf.x,dz=hf.z;
   const lead=turnRate*((offsets.turnLead==null?0.12:offsets.turnLead));
-  const lx=Math.cos(aim+lead),lz=Math.sin(aim+lead);
+  const led=headingForward(aim+lead);
+  const lx=led.x,lz=led.z;
   const fwd=offsets.forward==null?0.9:offsets.forward;
   return {
     camX:px+dx*fwd,
@@ -1506,8 +1586,14 @@ function levelCameraAngles(camX,camY,camZ,lookX,lookY,lookZ,maxPitch){
   const dx=lookX-camX,dy=lookY-camY,dz=lookZ-camZ;
   const horiz=Math.max(Math.hypot(dx,dz),1e-6);
   const pitch=clamp(Math.atan2(dy,horiz),-maxPitch,maxPitch);
-  /* Three.js cameras look down local -Z, so world forward maps to yaw=atan2(dx,-dz). */
-  const yaw=Math.atan2(dx,-dz);
+  /* Three.js cameras look down local -Z: with rotation order YXZ the world
+     view direction is (-sin yaw, -cos yaw) in XZ, so yaw=atan2(-dx,-dz).
+     The old atan2(dx,-dz) MIRRORED the view across the Z axis — correct
+     facing north/south, exactly backwards facing east/west. That was the
+     "chase camera swings to the side / in front on E/W turns" bug, and it
+     survived three chaseCameraPose rewrites because it lived here, one stage
+     downstream. Guarded by a real-three.js check in tests/orientation.test.mjs. */
+  const yaw=Math.atan2(-dx,-dz);
   return {pitch,yaw,roll:0};
 }
 /* Horizon roll: zero when the view-right vector stays horizontal (buildings upright). */
@@ -3344,7 +3430,12 @@ bindTouchControls();
 setTouchEnabled(touchDevice());
 
 /* ---------- canvas ---------- */
-const cv=$('cv'),ctx=cv.getContext('2d');
+/* ctx is intentionally reassignable: renderGaragePreviews temporarily points
+   the shared 2D pipeline at preview canvases (and MUST restore it — see the
+   try/finally there). Declaring it const made that swap throw "Assignment to
+   constant variable", which aborted openGarage before show('garage') ran:
+   the black-garage bug. */
+const cv=$('cv');let ctx=cv.getContext('2d');
 let W=1280,H=720,DPR=1;
 function resize(){
   W=window.innerWidth||1280;H=window.innerHeight||720;
@@ -6136,47 +6227,64 @@ function renderGaragePreviews(force){
   if(!list.length)return;
   const savedCtx=ctx,savedDPR=DPR;
   const trailCol=(TRAIL_DEFS[SAVE.garage.trail]||TRAIL_DEFS.cyan).color;
-  for(const el of list){
-    const kind=el.dataset.gpreview,id=el.dataset.id;
-    if(!kind||!id)continue;
-    const pr=Math.min(2,window.devicePixelRatio||1);
-    const cssW=el.clientWidth||180,cssH=el.clientHeight||(kind==='trail'?56:96);
-    const needW=Math.max(1,Math.floor(cssW*pr)),needH=Math.max(1,Math.floor(cssH*pr));
-    if(el.width!==needW||el.height!==needH){el.width=needW;el.height=needH;}
-    const g=el.getContext('2d');
-    ctx=g;DPR=pr;
-    g.setTransform(1,0,0,1,0,0);
-    g.clearRect(0,0,needW,needH);
-    g.fillStyle='rgba(4,6,14,0.92)';
-    g.fillRect(0,0,cssW,cssH);
-    g.strokeStyle='rgba(61,242,255,0.12)';g.lineWidth=1;
-    g.strokeRect(0.5,0.5,cssW-1,cssH-1);
-    if(kind==='chassis'){
-      const d=CHASSIS_DEFS[id];if(!d)continue;
-      g.save();
-      g.translate(cssW/2,cssH*0.58);
-      g.globalCompositeOperation='lighter';
-      drawGlow(0,10,34,d.color,0.3);
-      g.globalCompositeOperation='source-over';
-      drawInterceptor(0,0,Math.PI/2,{chassis:id,color:d.color,t:menuT,scale:0.9,
-        trailColor:trailCol,boost:0.32+0.14*Math.sin(menuT*2.2+id.length),player:null});
-      g.restore();
-    }else if(kind==='trail'){
-      const td=TRAIL_DEFS[id];if(!td)continue;
-      const ch=SAVE.garage.chassis,cd=CHASSIS_DEFS[ch]||CHASSIS_DEFS.skiff;
-      g.save();
-      g.translate(cssW/2,cssH*0.62);
-      drawInterceptor(0,0,Math.PI/2,{chassis:ch,color:cd.color,t:menuT,scale:0.66,
-        trailColor:td.color,boost:0.5+0.1*Math.sin(menuT*3+id.length),player:null});
-      g.restore();
+  /* The shared 2D pipeline (ctx/DPR) is redirected at each preview canvas.
+     The finally below is load-bearing: if any card's draw throws, ctx MUST
+     come back to the main canvas or the whole game draws into a 96px preview
+     and the screen goes black. One bad card logs loudly and skips; it never
+     takes the garage down. */
+  try{
+    for(const el of list){
+      const kind=el.dataset.gpreview,id=el.dataset.id;
+      if(!kind||!id)continue;
+      const pr=Math.min(2,window.devicePixelRatio||1);
+      const cssW=el.clientWidth||180,cssH=el.clientHeight||(kind==='trail'?56:96);
+      const needW=Math.max(1,Math.floor(cssW*pr)),needH=Math.max(1,Math.floor(cssH*pr));
+      if(el.width!==needW||el.height!==needH){el.width=needW;el.height=needH;}
+      const g=el.getContext('2d');
+      ctx=g;DPR=pr;
+      try{
+        g.setTransform(1,0,0,1,0,0);
+        g.clearRect(0,0,needW,needH);
+        g.fillStyle='rgba(4,6,14,0.92)';
+        g.fillRect(0,0,cssW,cssH);
+        g.strokeStyle='rgba(61,242,255,0.12)';g.lineWidth=1;
+        g.strokeRect(0.5,0.5,cssW-1,cssH-1);
+        if(kind==='chassis'){
+          const d=CHASSIS_DEFS[id];if(!d)continue;
+          g.save();
+          g.translate(cssW/2,cssH*0.58);
+          g.globalCompositeOperation='lighter';
+          drawGlow(0,10,34,d.color,0.3);
+          g.globalCompositeOperation='source-over';
+          drawInterceptor(0,0,Math.PI/2,{chassis:id,color:d.color,t:menuT,scale:0.9,
+            trailColor:trailCol,boost:0.32+0.14*Math.sin(menuT*2.2+id.length),player:null});
+          g.restore();
+        }else if(kind==='trail'){
+          const td=TRAIL_DEFS[id];if(!td)continue;
+          const ch=SAVE.garage.chassis,cd=CHASSIS_DEFS[ch]||CHASSIS_DEFS.skiff;
+          g.save();
+          g.translate(cssW/2,cssH*0.62);
+          drawInterceptor(0,0,Math.PI/2,{chassis:ch,color:cd.color,t:menuT,scale:0.66,
+            trailColor:td.color,boost:0.5+0.1*Math.sin(menuT*3+id.length),player:null});
+          g.restore();
+        }
+      }catch(e){
+        console.error('[NEON RIFT GARAGE] preview draw failed for',kind,id,e);
+      }
     }
+  }finally{
+    ctx=savedCtx;DPR=savedDPR;
   }
-  ctx=savedCtx;DPR=savedDPR;
 }
 function openGarage(){
   closePanel();shopFromCity=false;
   if(state==='city')$('cityhud').classList.remove('on');
-  renderGarage();show('garage');SFX.click();
+  /* Instrument, not a mask: the real failure (const ctx) is fixed; if garage
+     rendering EVER throws again the screen still opens and the error is loud
+     instead of a silent black panel. */
+  try{renderGarage();}
+  catch(e){console.error('[NEON RIFT GARAGE] renderGarage threw — garage opens unstyled; fix the error:',e);}
+  show('garage');SFX.click();
 }
 function buyChassis(id){
   const d=CHASSIS_DEFS[id];if(!d||SAVE.garage.owned.indexOf(id)>=0||SAVE.cores<d.cost)return false;
@@ -7596,7 +7704,7 @@ function disembarkVehicle(){
       R3D.vehicle=null;
       const py=r3dVehicleHoverY(parkedVehicle.chassis);
       R3D.parkedMesh.position.set(sx*S3,py,sy*S3);
-      R3D.parkedMesh.rotation.y=Math.PI/2-aim;
+      R3D.parkedMesh.rotation.y=headingToYaw(aim);
       R3D.parkedKey=r3dParkedVehicleKey();
     }else r3dBuildParkedVehicle(true);
     r3dBuildAvatar();
@@ -11193,7 +11301,7 @@ function r3dUpdateFootHostiles(){
     if(h.hp<=0){mesh.visible=false;continue;}
     mesh.visible=true;
     mesh.position.set(h.x*S3,0,h.y*S3);
-    mesh.rotation.y=Math.PI/2-(h.aim||0);
+    mesh.rotation.y=headingToYaw(h.aim||0);
     mesh.position.y=0.02+(h.alert||0)*0.08;
   }
 }
@@ -11272,16 +11380,48 @@ function r3dBuildAvatar(){
   const g=new T.Group();
   const a=R3D.glbAssets&&R3D.glbAssets.player_avatar;
   if(R3D.avatarState==='ready'&&a&&a.state==='ready'){
-    const body=a.tpl.clone(true);
-    body.traverse(o=>{
-      if(o.isMesh&&o.material){
-        const std=Array.isArray(o.material)?o.material[0]:o.material;
-        o.material=new T.MeshLambertMaterial({map:std.map||null,color:0xffffff});
-      }
-    });
-    r3dTintGlbMaterials(body,trail,trail,0.55);
+    /* Skinned character: use the template DIRECTLY — Object3D.clone() breaks
+       SkinnedMesh↔bone bindings (that needs SkeletonUtils, which we don't
+       ship) and only one player avatar ever exists. Materials flatten to
+       Lambert for our night lighting but KEEP the full texture set including
+       alpha cards (hair/lashes) and emissive glow maps. No r3dTintGlbMaterials
+       here: its additive glow overlay re-adds skinned geometry as a plain
+       Mesh, which renders at bind pose. */
+    const body=a.tpl;
+    if(!body.userData.avatarMaterialsFlattened){
+      body.userData.avatarMaterialsFlattened=true;
+      body.traverse(o=>{
+        if(o.isMesh&&o.material){
+          const conv=std=>new T.MeshLambertMaterial({
+            map:std.map||null,
+            color:std.color?std.color.clone():new T.Color(0xffffff),
+            transparent:!!std.transparent,
+            opacity:std.opacity!=null?std.opacity:1,
+            alphaMap:std.alphaMap||null,
+            alphaTest:std.alphaTest||0,
+            side:std.side!=null?std.side:T.FrontSide,
+            emissive:std.emissiveMap?new T.Color(0xffffff):(std.emissive?std.emissive.clone():new T.Color(0x000000)),
+            emissiveMap:std.emissiveMap||null,
+          });
+          o.material=Array.isArray(o.material)?o.material.map(conv):conv(o.material);
+          o.frustumCulled=false; /* skinned bbox doesn't track the animation */
+        }
+      });
+    }
     g.add(body);
+    const clips=a.anims||[];
+    if(clips.length){
+      R3D.avatarMixer=new T.AnimationMixer(body);
+      const walk=clips.find(c=>/walk/i.test(c.name||''))||clips[0];
+      R3D.avatarMixer.clipAction(walk).play();
+      R3D.avatarRate=0;
+    }else{
+      R3D.avatarMixer=null;
+      r3dGlbLog('player_avatar','warn','no animation clips — character will not walk-cycle');
+    }
   }else{
+    R3D.avatarMixer=null;
+    r3dGlbLog('player_avatar','warn','procedural runner fallback in use',{state:R3D.avatarState});
     g.add(r3dBuildCitizen(playerCitizenFor3D(),1.15));
   }
   R3D.katana=r3dBuildKatana(g,trail);
@@ -11326,8 +11466,17 @@ function r3dBuildFootRifle(parent,trail){
 }
 function r3dUpdateAvatar(dt,px,pz,aim){
   if(!R3D.avatar)return;
+  const mvx=px-(R3D.avPrevX==null?px:R3D.avPrevX),mvz=pz-(R3D.avPrevZ==null?pz:R3D.avPrevZ);
+  R3D.avPrevX=px;R3D.avPrevZ=pz;
   R3D.avatar.position.set(px,0,pz);
-  R3D.avatar.rotation.y=Math.PI/2-aim;
+  R3D.avatar.rotation.y=headingToYaw(aim);
+  if(R3D.avatarMixer){
+    /* walk clip plays at ground speed: ~1.55 world-units/s ≈ authored stride */
+    const spd=Math.hypot(mvx,mvz)/Math.max(dt,1e-4);
+    const target=spd>40?R3D.avatarRate||0:clamp(spd/1.55,0,2.4); /* ignore teleports */
+    R3D.avatarRate=lerp(R3D.avatarRate||0,target,1-Math.exp(-dt*10));
+    R3D.avatarMixer.update(dt*R3D.avatarRate);
+  }
   const katanaOn=footWeaponMode==='katana';
   if(R3D.katana)R3D.katana.visible=katanaOn;
   if(R3D.rifle)R3D.rifle.visible=!katanaOn;
@@ -11403,7 +11552,7 @@ function r3dBuildGarageBay(){
     SAVE.garage.chassis=prev;
     const gy=chassisIsGroundOnly(id)?0.12:0.3;
     mesh.position.set(x,gy,z);
-    mesh.rotation.y=Math.PI/2-ang;
+    mesh.rotation.y=headingToYaw(ang);
     sc.add(mesh);
     const pad=new T.Mesh(new T.CylinderGeometry(3.5,3.5,0.1,24),r3dMat(0x14161f,false));
     pad.position.set(x,0.05,z);sc.add(pad);
@@ -11452,7 +11601,7 @@ function r3dBuildParkedVehicle(force){
   SAVE.garage.chassis=pc;SAVE.garage.trail=pt;
   const py=r3dVehicleHoverY(id);
   mesh.position.set(parkedVehicle.x*S3,py,parkedVehicle.y*S3);
-  mesh.rotation.y=Math.PI/2-parkedVehicle.aim;
+  mesh.rotation.y=headingToYaw(parkedVehicle.aim);
   R3D.parkedMesh=mesh;
   R3D.parkedKey=key;
   R3D.scene.add(mesh);
@@ -11490,19 +11639,29 @@ function r3dLoadHeroShip(){
   r3dLoadGlbAsset('space_fighter');
 }
 /* ---------- local GLB assets (CC-BY-4.0 — see ASSET_CREDITS.md + assets/vehicles/manifest.json) ---------- */
+/* Per the coordinate contract, vehicle specs carry NO orientation hints —
+   r3dGlbVehicleMetrics derives nose direction from geometry at load.
+   Characters declare `kind:'humanoid'` + `facing` (the raw model's face
+   direction, normalized to game-forward +Z at load) + `h` (target height, m).
+   SWAP THE PLAYER CHARACTER HERE: change player_avatar's path/facing/h.
+   ("Sci-fi Girl v.02 Walkcycle Test" by patrix, CC-BY-NC-SA-4.0 — see
+   ASSET_CREDITS.md. Fallback candidate: assets/cyberpunk_character.glb,
+   facing '-z', h 2.0.) */
 const GLB_ASSET_SPECS={
   space_fighter:{path:'assets/space_fighter.glb',scale:8.5,scaleMode:'longest',rotY:0},
-  porsche_930:{path:'assets/porsche_930.glb',scale:5.8,scaleMode:'longest',rotY:Math.PI},
-  car_rx7:{path:'assets/car_rx7.glb',scale:5.6,scaleMode:'longest',rotY:Math.PI},
-  car_ferr488:{path:'assets/car_ferr488.glb',scale:5.8,scaleMode:'longest',rotY:Math.PI},
-  car_lapd:{path:'assets/car_lapd.glb',scale:5.4,scaleMode:'longest',rotY:Math.PI},
-  car_delivery:{path:'assets/car_delivery.glb',scale:5.2,scaleMode:'longest',rotY:Math.PI},
+  porsche_930:{path:'assets/porsche_930.glb',scale:5.8,scaleMode:'longest',rotY:0},
+  car_rx7:{path:'assets/car_rx7.glb',scale:5.6,scaleMode:'longest',rotY:0},
+  car_ferr488:{path:'assets/car_ferr488.glb',scale:5.8,scaleMode:'longest',rotY:0},
+  car_lapd:{path:'assets/car_lapd.glb',scale:5.4,scaleMode:'longest',rotY:0},
+  car_delivery:{path:'assets/car_delivery.glb',scale:5.2,scaleMode:'longest',rotY:0},
   npc_lila:{path:'assets/npc_lila.glb',h:1.75},
   npc_knight:{path:'assets/npc_knight.glb',h:1.85},
   weapon_pistol:{path:'assets/weapon_pistol.glb',scale:0.35,scaleMode:'longest'},
   weapon_bullpup:{path:'assets/weapon_bullpup.glb',scale:0.42,scaleMode:'longest'},
-  player_avatar:{path:'assets/cyberpunk_character.glb',h:2.0,rotY:Math.PI},
+  player_avatar:{path:'assets/characters/scifi_girl_v02_walkcycle.glb',kind:'humanoid',h:1.78,facing:'+z'},
 };
+/* Humanoid facing → yaw that turns the raw face direction into game-forward +Z. */
+const HUMANOID_FACING_YAW={'+z':0,'-z':Math.PI,'+x':-Math.PI/2,'-x':Math.PI/2};
 function r3dLoadGlbAsset(key){
   const spec=GLB_ASSET_SPECS[key];
   if(!spec)return;
@@ -11529,19 +11688,29 @@ function r3dLoadGlbAsset(key){
       const wrap=new T.Group();
       tpl.position.sub(ctr);
       wrap.add(tpl);
-      if(spec.h){
-        /* some humanoid exports rest on their side — tallest bbox axis = height */
-        const height=Math.max(size.x,size.y,size.z,0.01);
-        wrap.scale.setScalar(spec.h/height);
+      if(spec.kind==='humanoid'||spec.h){
+        /* Humanoid contract (COORDINATES.md): artist Y-up per the glTF spec;
+           scale to target height by the Y EXTENT — never bbox-longest, a walk
+           pose can be wider than it is tall. Facing is a fixed per-asset
+           declaration (spec.facing), normalized to game-forward +Z here —
+           never guessed from the bbox. */
+        const height=Math.max(size.y,0.01);
+        wrap.scale.setScalar((spec.h||1.8)/height);
+        const facingYaw=spec.facing!=null?HUMANOID_FACING_YAW[spec.facing]:null;
+        if(facingYaw!=null)tpl.rotation.y=facingYaw;
+        else if(spec.rotY!=null)wrap.rotation.y=spec.rotY;
         wrap.updateMatrixWorld(true);
         const b2=new T.Box3().setFromObject(wrap);
-        wrap.position.y=-b2.min.y;
+        wrap.position.y=-b2.min.y; /* feet on the ground plane */
       }else if(spec.scaleMode==='longest'){
         const longest=Math.max(size.x,size.y,size.z)||1;
         wrap.scale.setScalar((spec.scale||1)/longest);
-      }else wrap.scale.setScalar(spec.scale||1);
-      if(spec.rotY!=null)wrap.rotation.y=spec.rotY;
-      R3D.glbAssets[key]={state:'ready',tpl:wrap,url};
+        if(spec.rotY!=null)wrap.rotation.y=spec.rotY;
+      }else{
+        wrap.scale.setScalar(spec.scale||1);
+        if(spec.rotY!=null)wrap.rotation.y=spec.rotY;
+      }
+      R3D.glbAssets[key]={state:'ready',tpl:wrap,url,anims:gltf.animations||[]};
       r3dGlbLog(key,'info','ready',url);
       if(key==='player_avatar'){R3D.avatarTpl=wrap;R3D.avatarState='ready';}
       r3dOnGlbAssetReady(key);
@@ -12055,7 +12224,7 @@ function r3dUpdateAirTraffic(){
     a.mesh.visible=true;
     const p=airShipPos(a.ship,districtAirRect(a.d),menuT);
     a.mesh.position.set(p.x*S3,p.alt*0.55,p.y*S3);
-    a.mesh.rotation.y=Math.PI/2-p.dir;
+    a.mesh.rotation.y=headingToYaw(p.dir);
     a.mesh.rotation.z=Math.sin(menuT*0.8+a.ship.blink)*0.1; /* gentle banking */
   }
   /* convoy flyby */
@@ -12074,7 +12243,7 @@ function r3dUpdateAirTraffic(){
       const p=airConvoyShipPos(i);
       m.visible=true;
       m.position.set(p.x*S3,p.alt*0.55,p.y*S3);
-      m.rotation.y=Math.PI/2-p.dir;
+      m.rotation.y=headingToYaw(p.dir);
     });
   } else if(R3D.convoyMeshes){
     for(const m of R3D.convoyMeshes)m.visible=false;
@@ -12113,7 +12282,7 @@ function r3dUpdateStreetTraffic(){
     const hover=a.car.alt?a.car.alt*S3+Math.sin(menuT*1.6+a.car.bob)*0.5
                          :(a.car.kind==='porsche'?0.12:0.18)+Math.sin(menuT*2.4+a.car.bob)*0.08;
     a.mesh.position.set(p.x*S3,hover,p.y*S3);
-    a.mesh.rotation.y=Math.PI/2-p.dir;
+    a.mesh.rotation.y=headingToYaw(p.dir);
     for(const sp of a.mesh.userData.spinners||[])sp.rotation.y+=0.5; /* drone rotors */
   }
 }
@@ -12172,7 +12341,7 @@ function r3dUpdateChaos(){
       const m=slot.cars[ci].mesh;
       m.visible=inc.d===cityPos.d;
       m.position.set(car.x*S3,0.35,car.y*S3);
-      m.rotation.y=Math.PI/2-(car.aim||0);
+      m.rotation.y=headingToYaw(car.aim||0);
       if(slot.cars[ci].lights){
         const on=Math.sin(menuT*8+car.seed*0.01)>0;
         slot.cars[ci].lights.children[0].material.opacity=on?0.95:0.15;
@@ -12275,7 +12444,7 @@ function r3dUpdateTrailFX(dt,px,pz,dx,dz){
     R3D.speedLines.visible=boosting&&chaseFx;
     if(boosting&&chaseFx){
       R3D.speedLines.position.set(px,0,pz);
-      R3D.speedLines.rotation.y=Math.PI/2-(cityPos.aim||0);
+      R3D.speedLines.rotation.y=headingToYaw(cityPos.aim||0);
       for(const m of R3D.lineList){
         m.userData.oz-=dt*120;
         if(m.userData.oz<-34)m.userData.oz=30+Math.random()*16;
@@ -12658,7 +12827,7 @@ function r3dUpdateActivity(){
       if(!rv){m.visible=false;return;}
       m.visible=true;
       m.position.set(rv.x*S3,0.9+Math.sin(menuT*2.6+i)*0.1,rv.y*S3);
-      m.rotation.y=Math.PI/2-(rv.aim||0);
+      m.rotation.y=headingToYaw(rv.aim||0);
     });
   }
   if(R3D.actBeacon)R3D.actBeacon.scale.setScalar(1+0.12*Math.sin(menuT*4));
@@ -12895,7 +13064,7 @@ function r3dFrame(dt){
   if(R3D.vehicle){
     const hy=r3dVehicleHoverY(SAVE.garage.chassis);
     R3D.vehicle.position.set(px,hy+Math.sin(menuT*2.2)*0.04,pz);
-    R3D.vehicle.rotation.y=Math.PI/2-aim;
+    R3D.vehicle.rotation.y=headingToYaw(aim);
     R3D.vehicle.rotation.z=0;
     R3D.vehicle.rotation.x=lerp(R3D.vehicle.rotation.x,-clamp(R3D.spd/900,0,0.08),0.08);
     const boosting=boostState.active?1.6:0.9;
@@ -13043,6 +13212,7 @@ function r3dFrame(dt){
     const camY=clampChaseCameraY(follow.camY,follow.camX/S3,follow.camZ/S3,hitsBuilding);
     R3D.camera.position.set(follow.camX,camY,follow.camZ);
     r3dCameraLookLevel(R3D.camera,follow.lookX,follow.lookY,follow.lookZ);
+    r3dDevChaseInvariant(follow);
   }
   r3dPerfGuard(dt);
   r3dMinimap();
@@ -13706,6 +13876,7 @@ window.__TEST={
   getCityMode:()=>cityMode,cityControlHint,r3dPrimeCityView,
   disembarkVehicle,embarkVehicle,enterGarageBay,exitGarageBay,footAttack,
   validateVehicleManifest,vehicleManifestById,vehicleManifestForChassis,chassisVehicleManifestId,
+  headingForward,headingToYaw,glbRoofOffsetZ,
   glbVehiclePlanAlign,glbVehicleForwardFlip,r3dVehicleFxLayout,r3dGlbVehicleMetrics,
   VEHICLE_MANIFEST_FIELDS,vehicleDriveMove,chaseCameraPose,chaseCameraBehindDot,chaseCameraFollowStep,
   r3dResetChaseCam,cockpitCameraPose,

@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- Dev tool: renders every vehicle/character GLB RAW (no game rotations) with a
+     green cone at the +Z bbox end and a red cone at -Z, profile view.
+     Ground truth for the COORDINATES.md import contract. Serve repo root, open
+     /tests/orientation_lab.html, read which end the nose is. -->
+<html><head><meta charset="utf-8"><style>
+  body{margin:0;background:#0a0c14;color:#cfe;font:12px monospace}
+  .cell{display:inline-block;width:380px;margin:4px;vertical-align:top}
+  .cell div{padding:2px 4px}
+  canvas{width:380px;height:240px;display:block;background:#101420}
+</style></head><body>
+<div id="grid"></div>
+<script type="module">
+import * as THREE from '../lib/three.module.min.js';
+import {GLTFLoader} from '../lib/GLTFLoader.js';
+
+const MODELS=[
+  'assets/porsche_930.glb','assets/car_rx7.glb','assets/car_ferr488.glb',
+  'assets/car_lapd.glb','assets/car_p911turbo77.glb','assets/car_p918spyder.glb',
+  'assets/car_laferrari.glb','assets/car_ferr296gt3.glb','assets/car_delivery.glb',
+  'assets/space_fighter.glb','assets/cyberpunk_character.glb',
+  'assets/characters/scifi_girl_v02_walkcycle.glb',
+];
+const loader=new GLTFLoader();
+const grid=document.getElementById('grid');
+let done=0;
+for(const path of MODELS){
+  const cell=document.createElement('div');cell.className='cell';
+  const cv=document.createElement('canvas');cv.width=760;cv.height=480;
+  const label=document.createElement('div');label.textContent=path;
+  cell.appendChild(cv);cell.appendChild(label);grid.appendChild(cell);
+  loader.load('../'+path,gltf=>{
+    const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+    renderer.setSize(760,480,false);
+    const scene=new THREE.Scene();scene.background=new THREE.Color(0x101420);
+    scene.add(new THREE.AmbientLight(0xffffff,1.4));
+    const dl=new THREE.DirectionalLight(0xffffff,1.6);dl.position.set(3,5,2);scene.add(dl);
+    const obj=gltf.scene;
+    scene.add(obj);
+    const box=new THREE.Box3().setFromObject(obj);
+    const size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
+    obj.position.sub(ctr); /* center it, raw rotation untouched */
+    const L=Math.max(size.x,size.y,size.z);
+    const coneG=new THREE.ConeGeometry(L*0.05,L*0.14,12);
+    const zPlus=new THREE.Mesh(coneG,new THREE.MeshBasicMaterial({color:0x33ff55}));
+    zPlus.rotation.x=Math.PI/2;zPlus.position.set(0,size.y*0.25,size.z/2+L*0.1);
+    const zMinus=new THREE.Mesh(coneG,new THREE.MeshBasicMaterial({color:0xff3344}));
+    zMinus.rotation.x=-Math.PI/2;zMinus.position.set(0,size.y*0.25,-size.z/2-L*0.1);
+    scene.add(zPlus,zMinus);
+    const cam=new THREE.PerspectiveCamera(40,760/480,L*0.01,L*20);
+    /* profile + slight 3/4: camera on +X side, a bit elevated and toward +Z */
+    cam.position.set(L*1.6,L*0.55,L*0.55);
+    cam.lookAt(0,0,0);
+    renderer.render(scene,cam);
+    label.textContent=path+'  GREEN=+Z RED=-Z  (sizes '+size.x.toFixed(1)+','+size.y.toFixed(1)+','+size.z.toFixed(1)+')';
+    if(++done===MODELS.length)document.title='LAB_DONE';
+  },undefined,err=>{
+    label.textContent=path+' LOAD FAILED: '+(err&&err.message||err);
+    if(++done===MODELS.length)document.title='LAB_DONE';
+  });
+}
+</script></body></html>

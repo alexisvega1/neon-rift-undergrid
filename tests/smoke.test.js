@@ -2042,7 +2042,9 @@ t('3d chase camera keeps level horizon while steering', () => {
     const ang = T.levelCameraAngles(pose.camX, pose.camY, pose.camZ, pose.lookX, pose.lookY, pose.lookZ);
     assert(Math.abs(ang.roll) < 0.001, 'chase cam rolled at step ' + step);
     assert(Math.abs(T.cameraHorizonRollRad(ang.pitch, ang.yaw)) < 0.001, 'horizon tilt at step ' + step);
-    const fx = Math.sin(ang.yaw), fz = -Math.cos(ang.yaw);
+    // three.js YXZ camera view direction is (-sin yaw, -cos yaw) — the mirrored
+    // (sin, -cos) version of this assertion is how the E/W camera bug shipped green
+    const fx = -Math.sin(ang.yaw), fz = -Math.cos(ang.yaw);
     const dx = Math.cos(st.aim), dz = Math.sin(st.aim);
     assert(Math.abs(fx - dx) < 0.02 && Math.abs(fz - dz) < 0.02,
       'chase cam must follow hull heading at step ' + step);
