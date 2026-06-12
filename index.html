@@ -12479,7 +12479,8 @@ function r3dEnsureCityCombatFx(){
   R3D.cityCombatFx=fx;
 }
 function r3dCityCombatLockLines(fx,li,tgt,color,op){
-  if(!tgt||tgt.dead)return li;
+  const T=R3D.T;
+  if(!T||!tgt||tgt.dead)return li;
   const tr=(tgt.r+9)*S3,y=1.55,tx=tgt.x*S3,tz=tgt.y*S3;
   const use=(x1,z1,x2,z2)=>{
     if(li>=fx.lines.length)return;
@@ -12497,7 +12498,8 @@ function r3dCityCombatLockLines(fx,li,tgt,color,op){
   return li;
 }
 function r3dUpdateCityCombatVfx(dt){
-  if(!R3D.ready||!cityCombat||state!=='city'||cityMode!=='street')return;
+  const T=R3D.T;
+  if(!T||!R3D.ready||!cityCombat||state!=='city'||cityMode!=='street')return;
   const live=cityPresent==='vehicle'&&(cityCombat.armed||cityCombat.bullets.length||cityCombat.fx.length||
     cityCombat.rings.length||cityCombat.parts.length);
   r3dEnsureCityCombatFx();
@@ -13082,7 +13084,16 @@ function r3dFrame(dt){
   }
   if(cityPresent==='foot')r3dUpdateTrailFX(0,px,pz,dx,dz);
   else r3dUpdateTrailFX(dt,px,pz,dx,dz);
-  r3dUpdateCityCombatVfx(dt);
+  /* Combat VFX is a cosmetic layer: if it throws, log loudly and keep the
+     frame alive — an exception here used to kill camera/render/input every
+     frame ("arming weapons freezes the city"). */
+  try{r3dUpdateCityCombatVfx(dt);}
+  catch(e){
+    if(!R3D.combatVfxErrLogged){
+      R3D.combatVfxErrLogged=true;
+      console.error('[NEON RIFT COMBAT VFX] update threw — FX disabled this session; fix the error:',e);
+    }
+  }
   /* spins + pulses + holo facing + bobbing markers */
   R3D.cityGroup.traverse(o=>{
     if(o.userData.spin){o.rotation.y+=dt*1.4;o.rotation.x=Math.sin(menuT*0.8)*0.4;}
