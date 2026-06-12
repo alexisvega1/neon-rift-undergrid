@@ -1341,6 +1341,25 @@ function cockpitCameraPose(px,pz,aim,turnRate,bank,offsets){
     bankRoll:0, /* HUD group handles subtle bank — camera stays upright */
   };
 }
+const VEHICLE_CAM_IDS=['chase','first','cockpit'];
+function sanitizeVehicleCam(v){return VEHICLE_CAM_IDS.indexOf(v)>=0?v:'chase';}
+function vehicleCamLabel(v){
+  return {chase:'3RD PERSON',first:'1ST PERSON',cockpit:'COCKPIT'}[sanitizeVehicleCam(v)]||'3RD PERSON';
+}
+function diveUsesCockpitSortie(cam,chassisId){
+  return sanitizeVehicleCam(cam)==='cockpit'&&!chassisIsGroundOnly(chassisId);
+}
+function firstPersonCameraPose(px,pz,aim,bank,offsets){
+  offsets=offsets||{};
+  const dx=Math.cos(aim),dz=Math.sin(aim);
+  const fwd=offsets.forward==null?0.42:offsets.forward;
+  const up=offsets.height==null?1.08:offsets.height;
+  const lead=offsets.lookAhead==null?55:offsets.lookAhead;
+  return {
+    camX:px+dx*fwd,camY:up,camZ:pz+dz*fwd,
+    lookX:px+dx*lead,lookY:0.92,lookZ:pz+dz*lead,
+  };
+}
 const CHASE_CAM_MAX_PITCH=1.18; /* ~68° — readable chase angle, never flips */
 const CHASE_CAM_MIN_Y=2.8;
 const CHASE_CAM_MAX_Y=24;
@@ -2225,6 +2244,32 @@ function streetVehiclePos(car,lane,t){
   return {x:lane.x+laneOff,y:along,alt:car.alt,dir:car.dir>0?Math.PI/2:-Math.PI/2};
 }
 function sanitizeVisualMode(v){return v==='2.5d-demo'||v==='3d'?v:'classic';}
+function syncVehicleCam(){
+  const cam=sanitizeVehicleCam(SAVE&&SAVE.settings&&SAVE.settings.vehicleCam);
+  if(SAVE&&SAVE.settings)SAVE.settings.vehicleCam=cam;
+  if(R3D&&R3D.ready)R3D.cam=cam;
+  return cam;
+}
+function setVehicleCam(mode,quiet){
+  if(!SAVE||!SAVE.settings)return sanitizeVehicleCam(mode);
+  if(chassisIsGroundOnly(SAVE.garage.chassis)&&mode!=='chase'){
+    if(!quiet)notify('930 Turbo is street-only — chase cam only');
+    mode='chase';
+  }
+  mode=sanitizeVehicleCam(mode);
+  SAVE.settings.vehicleCam=mode;
+  if(state==='city'&&use3D()&&cityPresent==='vehicle'&&R3D.ready){
+    R3D.cam=mode;
+    if(mode==='cockpit'&&!R3D.cockpitGroup)r3dBuildCockpit();
+  }
+  if(!quiet){
+    const gateHint=mode==='cockpit'?' · rift gate launches cockpit sortie':' · rift gate launches classic dive';
+    notify(vehicleCamLabel(mode)+gateHint);
+    SFX.click();
+  }
+  if(!QA_MODE)persist();
+  return mode;
+}
 function damageVisualTier(hpRatio){
   const r=clamp(hpRatio,0,1);
   if(r<=0.2)return 4;
@@ -2388,7 +2433,7 @@ function migrateSave(raw){
   }
   return raw;
 }
-function defaultSave(){return {v:SAVE_VERSION,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0,overclockBest:0,overclockKills:0},settings:{sound:true,party:1,visualMode:'classic'},
+function defaultSave(){return {v:SAVE_VERSION,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0,overclockBest:0,overclockKills:0},settings:{sound:true,party:1,visualMode:'classic',vehicleCam:'chase'},
   citySeed:0,uidc:1,rep:{kessler:0,aurora:0,forge:0},
   inventory:[],equip:{augment:null,shell:null,chip:null},
   materials:defaultMaterials(),consumables:defaultConsumables(),garage:defaultGarage(),shipPerf:defaultShipPerf(),
@@ -2414,6 +2459,7 @@ function mergeSave(raw){
     const pv=raw.settings.party;
     if(typeof pv==='number'&&isFinite(pv))s.settings.party=clamp(Math.floor(pv),1,4);
     if(typeof raw.settings.visualMode==='string')s.settings.visualMode=sanitizeVisualMode(raw.settings.visualMode);
+    if(typeof raw.settings.vehicleCam==='string')s.settings.vehicleCam=sanitizeVehicleCam(raw.settings.vehicleCam);
   }
   if(typeof raw.citySeed==='number'&&isFinite(raw.citySeed))s.citySeed=Math.max(0,Math.floor(raw.citySeed));
   if(typeof raw.uidc==='number'&&isFinite(raw.uidc))s.uidc=Math.max(1,Math.floor(raw.uidc));
@@ -2606,6 +2652,89 @@ function ckApplyHit(hull,shield,dmg){
   const absorbed=Math.min(Math.max(0,shield),Math.max(0,dmg));
   return {hull:Math.max(0,hull-(dmg-absorbed)),shield:Math.max(0,shield-absorbed),absorbed};
 }
+/* ---- city ship weapons vs street hostiles (pure) ---- */
+const CITY_WEAPON_UNLOCK_META={
+  rail:'railgun',seeker:'missiles',flak:'flakstorm',voidlance:'voidlance',singularity:'singularity'};
+const CITY_WEAPON_IDS=['blaster','bolt','orbit','nova','rail','seeker','flak','voidlance','singularity'];
+const CITY_WEAPON_MAX_LVL={blaster:5,bolt:5,orbit:5,nova:5,rail:5,seeker:5,flak:5,voidlance:5,singularity:5};
+function cityWeaponUnlocked(id,meta){
+  const key=CITY_WEAPON_UNLOCK_META[id];
+  if(!key)return true;
+  return ((meta||{})[key]||0)>0;
+}
+function cityWeaponLevel(id,meta){
+  meta=meta||{};
+  const max=CITY_WEAPON_MAX_LVL[id]||5;
+  const pow=Math.max(0,meta.pow||0);
+  let lvl=1+Math.min(max-1,Math.floor(pow*0.5));
+  const unlock=CITY_WEAPON_UNLOCK_META[id];
+  if(unlock&&(meta[unlock]||0)>0)lvl=Math.max(lvl,2);
+  return Math.min(max,Math.max(1,lvl));
+}
+function buildCityWeaponLoadout(meta){
+  meta=meta||{};
+  const weapons=[];
+  for(const id of CITY_WEAPON_IDS){
+    if(!cityWeaponUnlocked(id,meta))continue;
+    const w={id,lvl:cityWeaponLevel(id,meta),cd:0};
+    if(id==='blaster')w.barrel=0;
+    if(id==='orbit')w.phase=0;
+    weapons.push(w);
+  }
+  if(!weapons.length)weapons.push({id:'blaster',lvl:1,cd:0,barrel:0});
+  return weapons;
+}
+function cityCombatPassives(meta){
+  meta=meta||{};
+  return {
+    power:Math.min(5,meta.pow||0),
+    haste:Math.min(5,Math.floor((meta.pow||0)*0.5)),
+    boots:0,magnet:0,regen:0,vital:0,
+  };
+}
+function cityHostilePool(patrols,chaosIncidents,dIdx){
+  const rows=[];
+  for(let i=0;i<(patrols||[]).length;i++){
+    const h=patrols[i];
+    if(!h||h.hp<=0)continue;
+    rows.push({kind:'patrol',idx:i,hostile:true,elite:h.role==='knight'});
+  }
+  for(const inc of chaosIncidents||[]){
+    if(inc.d!==dIdx||!chaosIncidentActive(inc))continue;
+    for(let i=0;i<(inc.actors||[]).length;i++){
+      if(!chaosIsCriminalActor(inc.actors[i]))continue;
+      rows.push({kind:'chaos_actor',incId:inc.id,idx:i,hostile:true,elite:false});
+    }
+    for(let i=0;i<(inc.cars||[]).length;i++){
+      if(!chaosIsThreatCar(inc.cars[i]))continue;
+      rows.push({kind:'chaos_car',incId:inc.id,idx:i,hostile:true,elite:false});
+    }
+  }
+  return rows;
+}
+function cityHostilesNear(px,py,pool,patrols,chaosIncidents,dIdx,range){
+  range=range||520;
+  if((pool||cityHostilePool(patrols,chaosIncidents,dIdx)).length===0)return false;
+  for(const row of cityHostilePool(patrols,chaosIncidents,dIdx)){
+    let x=0,y=0;
+    if(row.kind==='patrol'){
+      const h=(patrols||[])[row.idx];if(!h||h.hp<=0)continue;
+      x=h.x;y=h.y;
+    }else{
+      const inc=(chaosIncidents||[]).find(c=>c.id===row.incId);
+      if(!inc)continue;
+      if(row.kind==='chaos_actor'){
+        const a=inc.actors[row.idx];if(!a||!a.alive)continue;
+        x=a.x;y=a.y;
+      }else{
+        const c=inc.cars[row.idx];if(!c||c.hp<=0)continue;
+        x=c.x;y=c.y;
+      }
+    }
+    if(Math.hypot(px-x,py-y)<=range)return true;
+  }
+  return false;
+}
 /* ==== PURE END ==== */
 
 const rand=(a,b)=>a+Math.random()*(b-a);
@@ -2770,13 +2899,16 @@ window.addEventListener('keydown',e=>{
     else if(k==='i'&&!shopFromCity)togglePanel('inv');
     else if(k==='j'&&!shopFromCity)togglePanel('journal');
     else if(k==='m'&&!shopFromCity)toggleMetro();
-    else if(k==='c'&&!cityPanel&&cityPresent==='vehicle')toggle3DCamera();
+    else if(k==='c'&&!cityPanel&&cityPresent==='vehicle')cycleVehicleCam();
+    else if(k>='1'&&k<='3'&&!cityPanel&&cityMode==='street'&&cityPresent==='vehicle')
+      setVehicleCam(['chase','first','cockpit'][+k-1]);
     else if(k==='f'&&!cityPanel){
       if(cityPresent==='vehicle')disembarkVehicle();
       else if(cityPresent==='foot')embarkVehicle();
     }
     else if(k==='v'&&!cityPanel&&(cityPresent==='foot'||use3D()))toggleFootCam();
     else if(k==='g'&&!cityPanel&&cityPresent==='foot')toggleFootWeapon();
+    else if((k===' '||k==='space')&&!cityPanel&&cityPresent==='vehicle')toggleCityWeapons();
     else if((k===' '||k==='space')&&!cityPanel&&cityPresent==='foot')footAttack();
     else if(k==='escape'){
       if(shopFromCity){shopFromCity=false;show(null);$('cityhud').classList.add('on');}
@@ -4306,9 +4438,10 @@ function playerInput(pl,pads){
 }
 
 /* ---------- helpers on entities ---------- */
-function nearestEnemy(x,y,maxd,excl){
+function nearestEnemy(x,y,maxd,excl,list){
+  list=list||(run&&run.enemies)||[];
   let best=null,bd=maxd*maxd;
-  for(const e of run.enemies){
+  for(const e of list){
     if(e.dead)continue;
     if(excl&&excl.has(e))continue;
     const d=dist2(x,y,e.x,e.y);
@@ -4320,11 +4453,13 @@ function addText(x,y,str,color,size){
   if(run.texts.length>70)return;
   run.texts.push({x:x+rand(-8,8),y,str,color:color||'#ffffff',size:size||13,t:0.75});
 }
-function burst(x,y,color,n,spd){
+function burst(x,y,color,n,spd,partsOpt){
+  const parts=partsOpt||(run&&run.parts);
+  if(!parts)return;
   for(let i=0;i<n;i++){
-    if(run.parts.length>520)return;
+    if(parts.length>520)return;
     const a=rand(0,Math.PI*2),s=rand(0.25,1)*(spd||190);
-    run.parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:rand(0.25,0.65),life:0.65,color,r:rand(1.5,3.5)});
+    parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:rand(0.25,0.65),life:0.65,color,r:rand(1.5,3.5)});
   }
 }
 function damageEnemy(e,dmg,kx,ky,src){
@@ -4428,58 +4563,64 @@ function spawnBoss(def){
 }
 
 /* ---------- weapons ---------- */
-function fireWeaponsFor(p,dt){
+function fireWeaponsFor(p,dt,ctx){
+  const enemies=ctx?ctx.enemies:(run.enemies);
+  const bullets=ctx?ctx.bullets:run.bullets;
+  const fxArr=ctx?ctx.fx:run.fx;
+  const rings=ctx?ctx.rings:run.rings;
+  const parts=ctx?ctx.parts:run.parts;
+  const shakeRef=ctx||run;
+  const dmg=(e,d,kx,ky,src)=>ctx?ctx.damage(e,d,kx,ky,src):damageEnemy(e,d,kx,ky,src);
+  const near=(x,y,r,ex)=>nearestEnemy(x,y,r,ex,enemies);
+  const addShake=v=>{shakeRef.shake=Math.min(14,(shakeRef.shake||0)+v);};
+  const burstAt=(x,y,c,n,s)=>burst(x,y,c,n,s,parts);
   for(const w of p.weapons){
-    if(w.id==='orbit'){updateOrbit(p,w,dt);continue;}
+    if(w.id==='orbit'){updateOrbit(p,w,dt,ctx);continue;}
     w.cd-=dt;
     if(w.cd>0)continue;
     const lvl=w.lvl,M=dmgMult(p);
     if(w.id==='blaster'){
-      const t=nearestEnemy(p.x,p.y,560);
+      const t=near(p.x,p.y,560);
       if(!t){w.cd=0.12;continue;}
       const n=lvl>=5?3:lvl>=3?2:1;
       const base=Math.atan2(t.y-p.y,t.x-p.x);
-      /* alternate barrels: bolts leave the left/right cannon ports in turn */
       w.barrel=1-(w.barrel||0);
       const boff=(w.barrel?1:-1)*8;
       const ox=p.x+Math.cos(base+Math.PI/2)*boff,oy=p.y+Math.sin(base+Math.PI/2)*boff;
       for(let i=0;i<n;i++){
         const a=base+(i-(n-1)/2)*0.13;
-        run.bullets.push({x:ox,y:oy,vx:Math.cos(a)*580,vy:Math.sin(a)*580,
+        bullets.push({x:ox,y:oy,vx:Math.cos(a)*580,vy:Math.sin(a)*580,
           dmg:(8+3.5*lvl)*M,r:4,life:1.15,pierce:lvl>=5?1:0,color:WEAPONS.blaster.color,src:'blaster',plasma:true});
       }
-      run.fx.push({type:'muzzle',x:ox,y:oy,a:base,t:0.07,life:0.07,color:WEAPONS.blaster.color});
+      fxArr.push({type:'muzzle',x:ox,y:oy,a:base,t:0.07,life:0.07,color:WEAPONS.blaster.color});
       w.cdMax=w.cd=0.52*Math.pow(0.87,lvl-1)*cdMult(p);
       SFX.shoot();
     }
     else if(w.id==='bolt'){
-      let cur=nearestEnemy(p.x,p.y,420);
+      let cur=near(p.x,p.y,420);
       if(!cur){w.cd=0.3;continue;}
       const hit=new Set(),pts=[{x:p.x,y:p.y}];
-      let dmg=(14+7*lvl)*M;
+      let boltDmg=(14+7*lvl)*M;
       for(let i=0;i<2+lvl&&cur;i++){
-        damageEnemy(cur,dmg,0,0,'bolt');hit.add(cur);pts.push({x:cur.x,y:cur.y});
-        burst(cur.x,cur.y,'#fff7c0',5,260); /* EMP sparks at each strike */
-        dmg*=0.82;
-        cur=nearestEnemy(cur.x,cur.y,250,hit);
+        dmg(cur,boltDmg,0,0,'bolt');hit.add(cur);pts.push({x:cur.x,y:cur.y});
+        burstAt(cur.x,cur.y,'#fff7c0',5,260);
+        boltDmg*=0.82;
+        cur=near(cur.x,cur.y,250,hit);
       }
-      /* stable jagged geometry + branches; flicker comes from alpha in render */
       const path=boltChainPath(pts,mulberry32((Math.random()*1e9)|0));
-      run.fx.push({type:'bolt',pts,path,t:0.3,life:0.3,color:WEAPONS.bolt.color});
-      run.shake=Math.min(8,run.shake+1.2);
+      fxArr.push({type:'bolt',pts,path,t:0.3,life:0.3,color:WEAPONS.bolt.color});
+      addShake(1.2);
       w.cdMax=w.cd=(2.4-0.16*lvl)*cdMult(p);
     }
     else if(w.id==='nova'){
-      run.rings.push({x:p.x,y:p.y,r:10,maxR:135+38*lvl,spd:430,
+      rings.push({x:p.x,y:p.y,r:10,maxR:135+38*lvl,spd:430,
         dmg:(16+8*lvl)*M,hit:new Set(),color:WEAPONS.nova.color,src:'nova'});
       w.cdMax=w.cd=(4.4-0.3*lvl)*cdMult(p);
-      run.shake=Math.min(10,run.shake+2);
+      addShake(2);
       SFX.nova();
     }
     else if(w.id==='rail'){
-      /* charge phase: glow builds on the mount and the reticle compresses
-         around the target before the lance fires */
-      const t=(w.chargeTgt&&!w.chargeTgt.dead)?w.chargeTgt:nearestEnemy(p.x,p.y,640);
+      const t=(w.chargeTgt&&!w.chargeTgt.dead)?w.chargeTgt:near(p.x,p.y,640);
       if(!t){w.cd=0.3;w.charge=0;w.chargeTgt=null;continue;}
       w.chargeTgt=t;
       w.charge=(w.charge||0)+dt;
@@ -4487,51 +4628,50 @@ function fireWeaponsFor(p,dt){
       w.charge=0;w.chargeTgt=null;
       const a=Math.atan2(t.y-p.y,t.x-p.x);
       const x2=p.x+Math.cos(a)*950,y2=p.y+Math.sin(a)*950;
-      const width=16+2*lvl,dmg=(34+16*lvl)*M;
-      for(const e of run.enemies)
+      const width=16+2*lvl,railDmg=(34+16*lvl)*M;
+      for(const e of enemies)
         if(!e.dead&&segDist(e.x,e.y,p.x,p.y,x2,y2)<width+e.r){
-          damageEnemy(e,dmg,Math.cos(a)*26,Math.sin(a)*26,'rail');
-          burst(e.x,e.y,'#caffd9',9,330); /* sparks ripped off every ship in line */
-          run.fx.push({type:'impact',x:e.x,y:e.y,t:0.3,life:0.3,color:'#eafff2'});
+          dmg(e,railDmg,Math.cos(a)*26,Math.sin(a)*26,'rail');
+          burstAt(e.x,e.y,'#caffd9',9,330);
+          fxArr.push({type:'impact',x:e.x,y:e.y,t:0.3,life:0.3,color:'#eafff2'});
         }
-      run.fx.push({type:'beam',x1:p.x,y1:p.y,x2,y2,t:0.2,life:0.2,color:'#eaffff',w:width});
-      run.fx.push({type:'beamtrail',x1:p.x,y1:p.y,x2,y2,t:0.7,life:0.7,color:WEAPONS.rail.color,w:width*0.5});
-      run.fx.push({type:'flash',t:0.12,life:0.12,color:'190,255,230'});
-      run.shake=Math.min(12,run.shake+5);
+      fxArr.push({type:'beam',x1:p.x,y1:p.y,x2,y2,t:0.2,life:0.2,color:'#eaffff',w:width});
+      fxArr.push({type:'beamtrail',x1:p.x,y1:p.y,x2,y2,t:0.7,life:0.7,color:WEAPONS.rail.color,w:width*0.5});
+      fxArr.push({type:'flash',t:0.12,life:0.12,color:'190,255,230'});
+      addShake(5);
       SFX.nova();
       w.cdMax=w.cd=(3.1-0.2*lvl)*cdMult(p);
     }
     else if(w.id==='seeker'){
       const n=1+Math.floor(lvl/2);
       for(let i=0;i<n;i++){
-        /* missiles tube-launch sideways out of the bays, then arc onto targets */
         const side=i%2?1:-1;
         const a=(p.aimA!=null?p.aimA:rand(0,Math.PI*2))+side*(1.9+rand(-0.3,0.3));
         const bx=p.x+Math.cos(a)*10,by=p.y+Math.sin(a)*10;
-        run.bullets.push({x:bx,y:by,vx:Math.cos(a)*240,vy:Math.sin(a)*240,
+        bullets.push({x:bx,y:by,vx:Math.cos(a)*240,vy:Math.sin(a)*240,
           dmg:(18+8*lvl)*M,r:5,life:3.2,pierce:0,seeker:true,aoe:62,trailT:0,
           color:WEAPONS.seeker.color,target:null,src:'seeker'});
-        run.fx.push({type:'muzzle',x:bx,y:by,a,t:0.09,life:0.09,color:WEAPONS.seeker.color});
+        fxArr.push({type:'muzzle',x:bx,y:by,a,t:0.09,life:0.09,color:WEAPONS.seeker.color});
       }
       w.cdMax=w.cd=(1.9-0.13*lvl)*cdMult(p);
       SFX.shoot();
     }
     else if(w.id==='flak'){
-      const t=nearestEnemy(p.x,p.y,500);
+      const t=near(p.x,p.y,500);
       const base=t?Math.atan2(t.y-p.y,t.x-p.x):(p.aim||0);
       const n=8+2*lvl;
       for(let i=0;i<n;i++){
         const a=base+(i-(n-1)/2)*0.11;
-        run.bullets.push({x:p.x,y:p.y,vx:Math.cos(a)*460,vy:Math.sin(a)*460,
+        bullets.push({x:p.x,y:p.y,vx:Math.cos(a)*460,vy:Math.sin(a)*460,
           dmg:(11+5*lvl)*M,r:3.5,life:0.85,pierce:lvl>=4?3:lvl>=2?2:1,color:WEAPONS.flak.color,src:'flak'});
       }
-      run.fx.push({type:'muzzle',x:p.x,y:p.y,a:base,t:0.08,life:0.08,color:WEAPONS.flak.color});
+      fxArr.push({type:'muzzle',x:p.x,y:p.y,a:base,t:0.08,life:0.08,color:WEAPONS.flak.color});
       w.cdMax=w.cd=(1.05-0.05*lvl)*cdMult(p);
-      run.shake=Math.min(7,run.shake+1.2);
+      addShake(1.2);
       SFX.shoot();
     }
     else if(w.id==='voidlance'){
-      const t=(w.chargeTgt&&!w.chargeTgt.dead)?w.chargeTgt:nearestEnemy(p.x,p.y,680);
+      const t=(w.chargeTgt&&!w.chargeTgt.dead)?w.chargeTgt:near(p.x,p.y,680);
       if(!t){w.cd=0.25;w.charge=0;w.chargeTgt=null;continue;}
       w.chargeTgt=t;
       w.charge=(w.charge||0)+dt;
@@ -4539,21 +4679,21 @@ function fireWeaponsFor(p,dt){
       w.charge=0;w.chargeTgt=null;
       const a=Math.atan2(t.y-p.y,t.x-p.x);
       const x2=p.x+Math.cos(a)*980,y2=p.y+Math.sin(a)*980;
-      const width=24+5*lvl,dmg=(38+17*lvl)*M;
-      for(const e of run.enemies)
+      const width=24+5*lvl,vlDmg=(38+17*lvl)*M;
+      for(const e of enemies)
         if(!e.dead&&segDist(e.x,e.y,p.x,p.y,x2,y2)<width+e.r){
-          damageEnemy(e,dmg*wmdEliteMult(e.elite,e.boss),Math.cos(a)*30,Math.sin(a)*30,'voidlance');
-          burst(e.x,e.y,'#e0c4ff',10,340);
+          dmg(e,vlDmg*wmdEliteMult(e.elite,e.boss),Math.cos(a)*30,Math.sin(a)*30,'voidlance');
+          burstAt(e.x,e.y,'#e0c4ff',10,340);
         }
-      run.fx.push({type:'beam',x1:p.x,y1:p.y,x2,y2,t:0.24,life:0.24,color:'#d8b4ff',w:width});
-      run.fx.push({type:'flash',t:0.14,life:0.14,color:'200,120,255'});
-      run.shake=Math.min(14,run.shake+6);
+      fxArr.push({type:'beam',x1:p.x,y1:p.y,x2,y2,t:0.24,life:0.24,color:'#d8b4ff',w:width});
+      fxArr.push({type:'flash',t:0.14,life:0.14,color:'200,120,255'});
+      addShake(6);
       SFX.nova();
       w.cdMax=w.cd=(2.8-0.18*lvl)*cdMult(p);
     }
     else if(w.id==='singularity'){
       let best=null,bestScore=-1;
-      for(const e of run.enemies){
+      for(const e of enemies){
         if(e.dead)continue;
         let score=(e.elite?4:1)+(e.boss?8:0)-Math.hypot(e.x-p.x,e.y-p.y)*0.002;
         if(score>bestScore){bestScore=score;best=e;}
@@ -4564,44 +4704,124 @@ function fireWeaponsFor(p,dt){
       if(w.charge<0.55)continue;
       w.charge=0;
       const cx=best.x,cy=best.y;
-      for(const e of run.enemies){
+      for(const e of enemies){
         if(e.dead)continue;
         const d=Math.hypot(e.x-cx,e.y-cy);
         if(d<220+e.r){
           const pull=clamp(1-d/240,0,1);
           e.x+=(cx-e.x)*pull*0.35;e.y+=(cy-e.y)*pull*0.35;
+          if(ctx&&ctx.syncTarget)ctx.syncTarget(e);
         }
       }
-      run.rings.push({x:cx,y:cy,r:12,maxR:190+48*lvl,spd:480,
+      rings.push({x:cx,y:cy,r:12,maxR:190+48*lvl,spd:480,
         dmg:(26+13*lvl)*M,hit:new Set(),color:WEAPONS.singularity.color,src:'singularity',eliteMul:2.2});
-      run.rings.push({x:cx,y:cy,r:0,maxR:260+62*lvl,spd:360,delay:0.28,
+      rings.push({x:cx,y:cy,r:0,maxR:260+62*lvl,spd:360,delay:0.28,
         dmg:(34+16*lvl)*M,hit:new Set(),color:'#ff2bd6',src:'singularity',eliteMul:2.6,delayLeft:0.28});
-      run.fx.push({type:'boomring',x:cx,y:cy,t:0.45,life:0.45,maxR:280,color:WEAPONS.singularity.color});
-      run.shake=Math.min(16,run.shake+8);
+      fxArr.push({type:'boomring',x:cx,y:cy,t:0.45,life:0.45,maxR:280,color:WEAPONS.singularity.color});
+      addShake(8);
       SFX.nova();
       w.cdMax=w.cd=(6.2-0.32*lvl)*cdMult(p);
     }
     if(w.cd>0&&cwHas('quantum_echo')&&Math.random()<0.3)w.cd*=0.12;
   }
 }
-function updateOrbit(p,w,dt){
+function updateOrbit(p,w,dt,ctx){
+  const enemies=ctx?ctx.enemies:(run.enemies);
+  const dmg=(e,d,kx,ky,src)=>ctx?ctx.damage(e,d,kx,ky,src):damageEnemy(e,d,kx,ky,src);
   const lvl=w.lvl;
-  w.phase+=dt*(2.1+0.15*lvl);
-  const n=1+lvl,radius=70+7*lvl,dmg=(10+4.5*lvl)*dmgMult(p);
+  w.phase=(w.phase||0)+dt*(2.1+0.15*lvl);
+  const n=1+lvl,radius=70+7*lvl,orbitDmg=(10+4.5*lvl)*dmgMult(p);
   w.blades=[];
   for(let i=0;i<n;i++){
     const a=w.phase+i*Math.PI*2/n;
     const bx=p.x+Math.cos(a)*radius,by=p.y+Math.sin(a)*radius;
     w.blades.push({x:bx,y:by});
-    for(const e of run.enemies){
-      if(e.dead||e.orbT>0)continue;
+    for(const e of enemies){
+      if(e.dead||(e.orbT||0)>0)continue;
       if(dist2(bx,by,e.x,e.y)<(12+e.r)*(12+e.r)){
         const kn=Math.atan2(e.y-p.y,e.x-p.x);
-        damageEnemy(e,dmg,Math.cos(kn)*10,Math.sin(kn)*10,'orbit');
+        dmg(e,orbitDmg,Math.cos(kn)*10,Math.sin(kn)*10,'orbit');
         e.orbT=0.38;
       }
     }
   }
+}
+function stepWeaponProjectiles(dt,ctx){
+  const enemies=ctx?ctx.enemies:(run.enemies);
+  const bullets=ctx?ctx.bullets:run.bullets;
+  const rings=ctx?ctx.rings:run.rings;
+  const parts=ctx?ctx.parts:run.parts;
+  const fxArr=ctx?ctx.fx:run.fx;
+  const shakeRef=ctx||run;
+  const dmg=(e,d,kx,ky,src)=>ctx?ctx.damage(e,d,kx,ky,src):damageEnemy(e,d,kx,ky,src);
+  const addShake=v=>{shakeRef.shake=Math.min(14,(shakeRef.shake||0)+v);};
+  const burstAt=(x,y,c,n,s)=>burst(x,y,c,n,s,parts);
+  for(const b of bullets){
+    if(b.seeker){
+      b.trailT=(b.trailT||0)-dt;
+      if(b.trailT<=0&&parts.length<520){
+        b.trailT=0.04;
+        parts.push({x:b.x,y:b.y,vx:rand(-18,18),vy:rand(-18,18),
+          t:rand(0.3,0.5),life:0.5,color:'#8a93a6',r:rand(1.6,2.8)});
+      }
+      if(!b.target||b.target.dead||enemies.indexOf(b.target)<0)
+        b.target=nearestEnemy(b.x,b.y,700,null,enemies);
+      if(b.target){
+        const want=Math.atan2(b.target.y-b.y,b.target.x-b.x);
+        const cur=Math.atan2(b.vy,b.vx);
+        let d=want-cur;
+        while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;
+        const turn=clamp(d,-6.5*dt,6.5*dt);
+        const spd=Math.min(430,Math.hypot(b.vx,b.vy)+260*dt);
+        b.vx=Math.cos(cur+turn)*spd;b.vy=Math.sin(cur+turn)*spd;
+      }
+    }
+    b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
+    if(b.life<=0){b.dead=true;continue;}
+    for(const e of enemies){
+      if(e.dead)continue;
+      const rr=b.r+e.r;
+      if(dist2(b.x,b.y,e.x,e.y)<rr*rr){
+        if(b.seeker){
+          burstAt(b.x,b.y,b.color,12,260);
+          burstAt(b.x,b.y,'#ffe9c0',8,340);
+          burstAt(b.x,b.y,'#7a8699',7,180);
+          fxArr.push({type:'boomring',x:b.x,y:b.y,t:0.35,life:0.35,maxR:b.aoe*1.15,color:b.color});
+          addShake(2);
+          for(const e2 of enemies)
+            if(!e2.dead&&dist2(b.x,b.y,e2.x,e2.y)<b.aoe*b.aoe)dmg(e2,b.dmg,0,0,b.src);
+          b.dead=true;
+        } else {
+          let hitDmg=b.dmg;
+          if(WEAPONS[b.src]&&WEAPONS[b.src].wmd)hitDmg*=wmdEliteMult(e.elite,e.boss);
+          dmg(e,hitDmg,0,0,b.src);
+          if(b.pierce>0)b.pierce--;else b.dead=true;
+        }
+        if(b.dead)break;
+      }
+    }
+  }
+  if(ctx)ctx.bullets=bullets.filter(b=>!b.dead);
+  else run.bullets=bullets.filter(b=>!b.dead);
+  for(const ring of rings){
+    if(ring.delayLeft!=null){
+      ring.delayLeft-=dt;
+      if(ring.delayLeft>0)continue;
+    }
+    ring.r+=ring.spd*dt;
+    for(const e of enemies){
+      if(e.dead||ring.hit.has(e))continue;
+      const d=Math.hypot(e.x-ring.x,e.y-ring.y);
+      if(Math.abs(d-ring.r)<e.r+20){
+        ring.hit.add(e);
+        const a=Math.atan2(e.y-ring.y,e.x-ring.x);
+        const mul=ring.eliteMul?wmdEliteMult(e.elite,e.boss,ring.eliteMul):1;
+        dmg(e,ring.dmg*mul,Math.cos(a)*46,Math.sin(a)*46,ring.src||'nova');
+      }
+    }
+  }
+  if(ctx)ctx.rings=rings.filter(r=>r.r<r.maxR);
+  else run.rings=rings.filter(r=>r.r<r.maxR);
 }
 
 /* ---------- update ---------- */
@@ -4671,75 +4891,7 @@ function update(dt){
   }
   cyberTick(dt);
   if(!weaponsJammed())for(const pl of run.players)if(!pl.down)fireWeaponsFor(pl,dt);
-
-  /* player bullets */
-  for(const b of run.bullets){
-    if(b.seeker){
-      /* exhaust smoke puffs along the flight path */
-      b.trailT=(b.trailT||0)-dt;
-      if(b.trailT<=0&&run.parts.length<520){
-        b.trailT=0.04;
-        run.parts.push({x:b.x,y:b.y,vx:rand(-18,18),vy:rand(-18,18),
-          t:rand(0.3,0.5),life:0.5,color:'#8a93a6',r:rand(1.6,2.8)});
-      }
-      if(!b.target||b.target.dead)b.target=nearestEnemy(b.x,b.y,700);
-      if(b.target){
-        const want=Math.atan2(b.target.y-b.y,b.target.x-b.x);
-        const cur=Math.atan2(b.vy,b.vx);
-        let d=want-cur;
-        while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;
-        const turn=clamp(d,-6.5*dt,6.5*dt);
-        const spd=Math.min(430,Math.hypot(b.vx,b.vy)+260*dt);
-        b.vx=Math.cos(cur+turn)*spd;b.vy=Math.sin(cur+turn)*spd;
-      }
-    }
-    b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
-    if(b.life<=0){b.dead=true;continue;}
-    for(const e of run.enemies){
-      if(e.dead)continue;
-      const rr=b.r+e.r;
-      if(dist2(b.x,b.y,e.x,e.y)<rr*rr){
-        if(b.seeker){
-          /* bright expanding sphere + debris fragments */
-          burst(b.x,b.y,b.color,12,260);
-          burst(b.x,b.y,'#ffe9c0',8,340);
-          burst(b.x,b.y,'#7a8699',7,180);
-          run.fx.push({type:'boomring',x:b.x,y:b.y,t:0.35,life:0.35,maxR:b.aoe*1.15,color:b.color});
-          run.shake=Math.min(9,run.shake+2);
-          for(const e2 of run.enemies)
-            if(!e2.dead&&dist2(b.x,b.y,e2.x,e2.y)<b.aoe*b.aoe)damageEnemy(e2,b.dmg,0,0,b.src);
-          b.dead=true;
-        } else {
-          let dmg=b.dmg;
-          if(WEAPONS[b.src]&&WEAPONS[b.src].wmd)dmg*=wmdEliteMult(e.elite,e.boss);
-          damageEnemy(e,dmg,0,0,b.src);
-          if(b.pierce>0)b.pierce--;else b.dead=true;
-        }
-        if(b.dead)break;
-      }
-    }
-  }
-  run.bullets=run.bullets.filter(b=>!b.dead);
-
-  /* nova / singularity rings */
-  for(const ring of run.rings){
-    if(ring.delayLeft!=null){
-      ring.delayLeft-=dt;
-      if(ring.delayLeft>0)continue;
-    }
-    ring.r+=ring.spd*dt;
-    for(const e of run.enemies){
-      if(e.dead||ring.hit.has(e))continue;
-      const d=Math.hypot(e.x-ring.x,e.y-ring.y);
-      if(Math.abs(d-ring.r)<e.r+20){
-        ring.hit.add(e);
-        const a=Math.atan2(e.y-ring.y,e.x-ring.x);
-        const mul=ring.eliteMul?wmdEliteMult(e.elite,e.boss,ring.eliteMul):1;
-        damageEnemy(e,ring.dmg*mul,Math.cos(a)*46,Math.sin(a)*46,ring.src||'nova');
-      }
-    }
-  }
-  run.rings=run.rings.filter(r=>r.r<r.maxR);
+  stepWeaponProjectiles(dt);
 
   /* enemies */
   const cc=camCenter();
@@ -5843,6 +5995,7 @@ const cityPos={x:0,y:40,aim:0,d:2};
 const drive3d={spd:0}; /* vehicle-relative driving state (3D street mode only) */
 let metroSelectIdx=2,cityMode='street',cityPresent='vehicle',footCam='third',
   parkedVehicle=null,footCombat={cd:0,swing:0,burst:0,flash:0},footWeaponMode='katana',footHostilePing=0,
+  cityCombat=null,cityWeaponPing=0,
   garageReturn=null,garagePick=0,
   aptPlayer={x:400,y:480},aptReturn=null,aptNear=null,
   aptTalk=null,aptRestBuff=false;
@@ -6011,6 +6164,217 @@ function chaosVehicleInteract(dt){
       if(r.killed)notify('RAM TAKEDOWN');
     }
   }
+}
+function initCityCombat(){
+  cityCombat={
+    armed:false,
+    weapons:buildCityWeaponLoadout(SAVE.meta),
+    passives:cityCombatPassives(SAVE.meta),
+    bullets:[],fx:[],rings:[],parts:[],targets:[],shake:0,
+  };
+  cityWeaponPing=0;
+}
+function syncCityTargetEntity(e){
+  if(!e||e.dead)return;
+  if(e.kind==='patrol'){
+    const patrols=city.footPatrols&&city.footPatrols[cityPos.d];
+    const h=patrols&&patrols[e.patrolIdx];
+    if(h){h.x=e.x;h.y=e.y;h.hp=e.hp;}
+  }else if(e.kind==='chaos_actor'){
+    const a=e.inc&&e.inc.actors[e.actorIdx];
+    if(a){a.x=e.x;a.y=e.y;}
+  }else if(e.kind==='chaos_car'){
+    const c=e.inc&&e.inc.cars[e.carIdx];
+    if(c){c.x=e.x;c.y=e.y;}
+  }
+}
+function damageCityTarget(e,dmg,kx,ky,src){
+  if(!e||e.dead||!city)return;
+  e.flash=0.08;
+  if(kx||ky){e.x+=kx;e.y+=ky;}
+  if(e.kind==='patrol'){
+    e.hp=(e.hp||0)-dmg;
+    const patrols=city.footPatrols[cityPos.d];
+    const h=patrols&&patrols[e.patrolIdx];
+    if(h){
+      h.hp=e.hp;if(kx||ky){h.x=e.x;h.y=e.y;}
+      if(h.hp<=0){
+        e.dead=true;
+        notify((h.role==='knight'?'KNIGHT':'TROOPER')+' NEUTRALIZED');
+      }
+    }
+  }else if(e.kind==='chaos_actor'){
+    const r=chaosPlayerStrike(e.inc,'actor',e.actorIdx,dmg,'ship');
+    if(r.wantedReason)sessionWanted=wantedEscalate(sessionWanted,r.wantedReason);
+    const a=e.inc.actors[e.actorIdx];
+    if(a){e.hp=a.hp;e.x=a.x;e.y=a.y;e.dead=!a.alive||a.hp<=0;}
+    if(r.killed)notify('THREAT NEUTRALIZED');
+  }else if(e.kind==='chaos_car'){
+    const r=chaosPlayerStrike(e.inc,'car',e.carIdx,dmg,'ship');
+    if(r.wantedReason)sessionWanted=wantedEscalate(sessionWanted,r.wantedReason);
+    const c=e.inc.cars[e.carIdx];
+    if(c){e.hp=c.hp;e.x=c.x;e.y=c.y;e.dead=c.hp<=0;}
+    if(r.killed)notify('THREAT NEUTRALIZED');
+  }
+  syncCityTargetEntity(e);
+  if(!e.dead&&typeof SFX!=='undefined'&&SFX.hit)SFX.hit();
+}
+function rebuildCityCombatTargets(){
+  if(!cityCombat||!city)return;
+  const dIdx=cityPos.d;
+  const patrols=(city.footPatrols&&city.footPatrols[dIdx])||[];
+  const targets=[];
+  for(let i=0;i<patrols.length;i++){
+    const h=patrols[i];
+    if(h.hp<=0)continue;
+    targets.push({
+      kind:'patrol',patrolIdx:i,x:h.x,y:h.y,r:14,dead:false,
+      elite:h.role==='knight',boss:false,hp:h.hp,orbT:0,flash:0,
+      color:h.role==='knight'?'#9aa6b2':'#d8dce6',
+    });
+  }
+  for(const inc of (city.chaos||[])){
+    if(inc.d!==dIdx||!chaosIncidentActive(inc))continue;
+    for(let i=0;i<(inc.actors||[]).length;i++){
+      const a=inc.actors[i];
+      if(!chaosIsCriminalActor(a))continue;
+      targets.push({
+        kind:'chaos_actor',inc,actorIdx:i,x:a.x,y:a.y,r:12,dead:false,
+        elite:false,boss:false,hp:a.hp,orbT:0,flash:0,color:'#ff3b6b',
+      });
+    }
+    for(let i=0;i<(inc.cars||[]).length;i++){
+      const c=inc.cars[i];
+      if(!chaosIsThreatCar(c))continue;
+      targets.push({
+        kind:'chaos_car',inc,carIdx:i,x:c.x,y:c.y,r:22,dead:false,
+        elite:false,boss:false,hp:c.hp,orbT:0,flash:0,color:'#ff9b3d',
+      });
+    }
+  }
+  cityCombat.targets=targets;
+}
+function cityWeaponCtx(){
+  return {
+    enemies:cityCombat.targets,
+    bullets:cityCombat.bullets,
+    fx:cityCombat.fx,
+    rings:cityCombat.rings,
+    parts:cityCombat.parts,
+    get shake(){return cityCombat.shake||0;},
+    set shake(v){cityCombat.shake=v;},
+    damage:damageCityTarget,
+    syncTarget:syncCityTargetEntity,
+  };
+}
+function cityCombatPlayer(){
+  return {
+    x:cityPos.x,y:cityPos.y,aim:cityPos.aim||0,aimA:cityPos.aim||0,
+    weapons:cityCombat.weapons,passives:cityCombat.passives,
+    prestige:0,hp:100,maxhp:100,down:false,i:0,
+  };
+}
+function stepCityWeaponFx(dt){
+  if(!cityCombat)return;
+  for(const q of cityCombat.fx)q.t-=dt;
+  cityCombat.fx=cityCombat.fx.filter(q=>q.t>0);
+  for(const q of cityCombat.parts){q.t-=dt;q.x+=q.vx*dt;q.y+=q.vy*dt;}
+  cityCombat.parts=cityCombat.parts.filter(q=>q.t>0);
+  cityCombat.shake=Math.max(0,(cityCombat.shake||0)-dt*8);
+}
+function stepCityCombat(dt){
+  if(!cityCombat||!city||state!=='city'||cityMode!=='street'||cityPresent!=='vehicle')return;
+  const patrols=(city.footPatrols&&city.footPatrols[cityPos.d])||[];
+  for(let i=0;i<patrols.length;i++){
+    if(patrols[i].hp<=0)continue;
+    patrols[i]=footHostileStep(patrols[i],cityPos.x,cityPos.y,dt);
+  }
+  rebuildCityCombatTargets();
+  const near=cityHostilesNear(cityPos.x,cityPos.y,null,patrols,city.chaos,cityPos.d,520);
+  if(near){
+    cityWeaponPing=Math.max(cityWeaponPing,0.35);
+    if(cityWeaponPing<=dt&&!cityCombat.armed)
+      notify('HOSTILES NEARBY — [Space] arm ship weapons');
+  }
+  cityWeaponPing=Math.max(0,cityWeaponPing-dt);
+  if(!cityCombat.armed||!cityCombat.targets.length){
+    stepCityWeaponFx(dt);
+    return;
+  }
+  const pl=cityCombatPlayer();
+  const ctx=cityWeaponCtx();
+  if(!weaponsJammed())fireWeaponsFor(pl,dt,ctx);
+  stepWeaponProjectiles(dt,ctx);
+  stepCityWeaponFx(dt);
+  for(const w of cityCombat.weapons){
+    if(w.id!=='orbit'||!w.blades)continue;
+    for(const b of w.blades){
+      ctx.fx.push({type:'orbitblade',x:b.x,y:b.y,t:0.08,life:0.08,color:WEAPONS.orbit.color});
+    }
+  }
+}
+function toggleCityWeapons(){
+  if(cityPresent!=='vehicle'||!cityCombat||cityMode!=='street')return;
+  cityCombat.armed=!cityCombat.armed;
+  if(cityCombat.armed){
+    cityCombat.weapons=buildCityWeaponLoadout(SAVE.meta);
+    cityCombat.passives=cityCombatPassives(SAVE.meta);
+    notify('SHIP WEAPONS ARMED — auto-fire on hostiles · [Space] safe');
+  }else notify('SHIP WEAPONS SAFE');
+  SFX.click();
+}
+function drawCityWeaponVfx(camx,camy,t){
+  if(!cityCombat||cityPresent!=='vehicle')return;
+  const shake=cityCombat.shake||0;
+  const sx=shake?rand(-shake,shake):0,sy=shake?rand(-shake,shake):0;
+  ctx.save();ctx.translate(sx,sy);
+  for(const q of cityCombat.parts){
+    drawGlow(q.x,q.y,q.r*3.4,q.color,Math.max(0,q.t/q.life)*0.9);
+  }
+  for(const b of cityCombat.bullets){
+    if(b.plasma){
+      const sp=Math.hypot(b.vx,b.vy)||1,ux=b.vx/sp,uy=b.vy/sp,L=13;
+      ctx.strokeStyle=b.color;ctx.lineWidth=4.4;ctx.lineCap='round';
+      ctx.beginPath();ctx.moveTo(b.x-ux*L,b.y-uy*L);ctx.lineTo(b.x+ux*L*0.4,b.y+uy*L*0.4);ctx.stroke();
+      ctx.strokeStyle='#ffffff';ctx.lineWidth=1.6;
+      ctx.beginPath();ctx.moveTo(b.x-ux*L*0.7,b.y-uy*L*0.7);ctx.lineTo(b.x+ux*L*0.3,b.y+uy*L*0.3);ctx.stroke();
+      ctx.lineCap='butt';
+      drawGlow(b.x,b.y,b.r*2.4,b.color,0.8);
+    }else if(b.seeker){
+      const a=Math.atan2(b.vy,b.vx);
+      ctx.save();ctx.translate(b.x,b.y);ctx.rotate(a);
+      ctx.fillStyle='#dde6f2';
+      ctx.beginPath();ctx.moveTo(7,0);ctx.lineTo(-5,3);ctx.lineTo(-5,-3);ctx.closePath();ctx.fill();
+      ctx.restore();
+      drawGlow(b.x-Math.cos(a)*6,b.y-Math.sin(a)*6,7,b.color,0.95);
+    }else drawGlow(b.x,b.y,b.r*3.2,b.color,1);
+  }
+  for(const ring of cityCombat.rings){
+    ctx.globalAlpha=clamp(1-ring.r/ring.maxR,0,1)*0.9;
+    ctx.strokeStyle=ring.color;ctx.lineWidth=5;
+    ctx.beginPath();ctx.arc(ring.x,ring.y,ring.r,0,Math.PI*2);ctx.stroke();
+    ctx.globalAlpha=1;
+  }
+  const fxPath=pts=>{ctx.beginPath();pts.forEach((p2,i)=>i?ctx.lineTo(p2.x,p2.y):ctx.moveTo(p2.x,p2.y));ctx.stroke();};
+  for(const q of cityCombat.fx){
+    const k=clamp(q.t/(q.life||0.22),0,1);
+    ctx.globalAlpha=k;
+    if(q.type==='bolt'){
+      const geo=q.path||boltChainPath(q.pts,mulberry32(7));
+      ctx.lineCap='round';ctx.strokeStyle=q.color;ctx.lineWidth=2.4;
+      for(const seg of geo.segs)fxPath(seg);
+    }else if(q.type==='beam'){
+      ctx.strokeStyle=q.color;ctx.lineWidth=q.w||8;
+      ctx.beginPath();ctx.moveTo(q.x1,q.y1);ctx.lineTo(q.x2,q.y2);ctx.stroke();
+    }else if(q.type==='muzzle'){
+      drawGlow(q.x,q.y,14,q.color,0.85);
+    }else if(q.type==='boomring'){
+      ctx.strokeStyle=q.color;ctx.lineWidth=3;
+      ctx.beginPath();ctx.arc(q.x,q.y,(q.maxR||80)*k,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+  }
+  ctx.restore();
 }
 function stepCityChaos(dt){
   if(!city||state!=='city')return;
@@ -6238,6 +6602,8 @@ function enterCity(dIdx){
   drive3d.spd=0;
   cityChaosTimer=8;
   sessionWanted={level:0,timer:0,flags:[]};
+  initCityCombat();
+  syncVehicleCam();
   if(city)city.chaos=[];
   resetBoost();
   show(null);
@@ -6292,7 +6658,13 @@ function cityControlHint(){
     return '[WASD] walk · '+atk+' · [F] board ship · [E] interact · [M] metro · [I] inventory · [J] journal';
   }
   if(use3D()&&cityPresent==='vehicle'){
-    return '[W/S] throttle · [A/D] steer · [Shift] boost · [C] cockpit · [F] disembark · [E] interact · [M] metro · [I] inventory · [J] journal';
+    const cam=sanitizeVehicleCam(SAVE.settings.vehicleCam);
+    const arm=cityCombat&&cityCombat.armed?' · [Space] weapons ON':' · [Space] arm weapons';
+    return '[1] 3rd · [2] 1st · [3] cockpit ('+vehicleCamLabel(cam).toLowerCase()+') · [W/S] throttle · [A/D] steer · [Shift] boost · [F] disembark · [E] interact · [M] metro'+arm;
+  }
+  if(cityPresent==='vehicle'){
+    const arm=cityCombat&&cityCombat.armed?' · [Space] weapons ON':' · [Space] arm weapons';
+    return '[WASD] drive · [Shift] boost · [E] interact · [M] metro · [I] inventory · [J] journal'+arm;
   }
   return '[WASD] move · [Shift] boost · [E] interact · [M] metro · [I] inventory · [J] journal';
 }
@@ -6429,6 +6801,7 @@ function cityUpdate(dt){
   }
   const dIdx=districtAtWorld(cityPos.x,cityPos.y);
   if(dIdx!==cityPos.d){cityPos.d=dIdx;discoverDistrict(city.districts[dIdx]);refreshCityHUD();}
+  stepCityCombat(dt);
   nearThing=null;
   let bd=85*85;
   for(const n of city.npcs){
@@ -6471,7 +6844,10 @@ function cityUpdate(dt){
     if(nearThing.kind==='gate'){
       const d=city.districts[nearThing.gate.d];
       const np=SAVE.settings.party||1;
-      hint.textContent=(touchInput.enabled?'DIVE':'[E] DIVE')+(np>1?' ×'+np+' SQUAD':'')+' — '+d.mod.label+' · '+d.mod.desc;
+      const cam=sanitizeVehicleCam(SAVE.settings.vehicleCam);
+      const diveLbl=diveUsesCockpitSortie(cam,SAVE.garage.chassis)?'COCKPIT SORTIE':'DIVE';
+      hint.textContent=(touchInput.enabled?diveLbl:'[E] '+diveLbl)+(np>1?' ×'+np+' SQUAD':'')+
+        ' · [1/2/3] camera ('+vehicleCamLabel(cam).toLowerCase()+') — '+d.mod.label+' · '+d.mod.desc;
     } else if(nearThing.kind==='activity'){
       hint.textContent=(touchInput.enabled?'START':'[E] START')+' — '+ACTIVITY_LABELS[nearThing.act.type];
     } else if(nearThing.kind==='apartment'){
@@ -6510,7 +6886,13 @@ function interact(){
       notify('930 Turbo is street-only — pick a rift hull at the Garage Bay');
       return;
     }
-    startRun(city.districts[nearThing.gate.d]);
+    const d=city.districts[nearThing.gate.d];
+    if(diveUsesCockpitSortie(SAVE.settings.vehicleCam,SAVE.garage.chassis)){
+      startCockpitRun(SAVE.garage.chassis,'gate',d);
+      notify((d.name||'Rift')+' cockpit sortie — extract to seal the breach');
+      return;
+    }
+    startRun(d);
   } else if(nearThing.kind==='activity'){
     startCityActivity(nearThing.act);
   } else if(nearThing.kind==='apartment'){
@@ -7835,6 +8217,7 @@ function cityRender(){
   }
   /* emergent street chaos — robberies, shootouts, chases, late responders */
   drawCityChaos(camx,camy);
+  drawCityWeaponVfx(camx,camy,menuT);
   /* player rig */
   if(parkedVehicle&&cityPresent==='foot'){
     ctx.globalCompositeOperation='lighter';
@@ -7846,7 +8229,7 @@ function cityRender(){
       boost:0.05,player:null});
   }
   /* foot patrol hostiles (trooper / knight) */
-  if(cityPresent==='foot'&&city.footPatrols){
+  if(city.footPatrols&&(cityPresent==='foot'||cityPresent==='vehicle')){
     const patrols=city.footPatrols[cityPos.d]||[];
     for(const h of patrols){
       if(h.hp<=0)continue;
@@ -7883,10 +8266,11 @@ function cityRender(){
     }
     ctx.restore();
   }else{
+  const shipWeapons=cityCombat&&cityCombat.armed?cityCombat.weapons:cityCombat?cityCombat.weapons.slice(0,1):[{id:'blaster',lvl:1}];
   drawInterceptor(cityPos.x,cityPos.y,cityPos.aim,{color:selectedChassis().color,t:menuT,skin:0,chassis:SAVE.garage.chassis,trailColor:selectedTrail().color,
     boostActive:boostState.active&&boostState.energy>0,
     boost:(boostState.active&&boostState.energy>0)?0.95:((keys['w']||keys['a']||keys['s']||keys['d']||touchInput.mx||touchInput.my)?0.7:0.15),
-    player:{weapons:[{id:'blaster',lvl:1},{id:'rail',lvl:1}]}});
+    player:{weapons:shipWeapons}});
   }
   /* ambient air traffic above the streets (below UI, above the world) */
   renderAirTraffic2D(camx,camy);
@@ -8567,12 +8951,13 @@ function startCockpit(damageDemo){
   };
   return cockpit;
 }
-function startCockpitRun(chassis,from){
+function startCockpitRun(chassis,from,district){
   /* navigation-first survival sortie: steer, boost, evade — the guns aim themselves */
   startCockpit(false);
   const c=cockpit;
   c.mode='mission';
   c.from=from||null;
+  c.district=district?Object.assign({},district):null;
   if(chassis&&COCKPIT_THEMES[chassis])c.chassis=chassis;
   c.shieldMax=50;c.shield=50;c.shieldT=0;c.shieldFlare=0;
   c.extractMax=70000;c.extract=70000;
@@ -8586,6 +8971,13 @@ function exitCockpit(){
   if(!cockpit)return;
   const from=cockpit.from;
   cockpit=null;
+  if(from==='gate'){
+    state='city';
+    show(null);
+    $('cityhud').classList.add('on');
+    if(use3D()){r3dShow(true);r3dPrimeCityView();}
+    return;
+  }
   state='menu';
   if(from==='garage'){renderGarage();show('garage');}
   else show('menu');
@@ -8595,8 +8987,17 @@ function finishCockpitRun(){
   const won=c.ended==='win';
   const reward=Math.round(c.kills*2+(won?150:25));
   SAVE.cores+=reward;
+  SAVE.cityStats.cockpit=(SAVE.cityStats.cockpit||0)+1;
+  if(c.from==='gate'){
+    SAVE.stats.runs++;
+    if(won){
+      SAVE.stats.wins++;
+      if(c.district)questEvent('win',1);
+    }
+  }
   persist();
-  notify((won?'EXTRACTION COMPLETE':'SORTIE FAILED')+' — +'+reward+' ⬡ · '+c.kills+' kills');
+  const where=c.from==='gate'&&c.district?(' · '+c.district.name):'';
+  notify((won?'EXTRACTION COMPLETE':'SORTIE FAILED')+' — +'+reward+' ⬡ · '+c.kills+' kills'+where);
   exitCockpit();
 }
 function cockpitDamage(d){
@@ -11388,7 +11789,7 @@ function r3dFrame(dt){
     for(const s of R3D.engineGlows||[])s.scale.setScalar(boosting+Math.sin(menuT*9)*0.15);
     if(R3D.vehicleIsHero)
       r3dAnimateHeroShip(R3D.vehicle,menuT,clamp(Math.abs(R3D.spd)/400,0,1)+(boostState.active?0.5:0));
-    R3D.vehicle.visible=cityPresent==='vehicle'&&R3D.cam!=='cockpit';
+    R3D.vehicle.visible=cityPresent==='vehicle'&&R3D.cam==='chase';
   }
   if(cityPresent==='foot'&&R3D.avatar){
     r3dUpdateAvatar(dt,px,pz,aim);
@@ -11462,7 +11863,8 @@ function r3dFrame(dt){
   const cockOff=(vEntry&&vEntry.cockpitCameraOffset)||{};
   const wantFov=cityPresent==='foot'?(footCam==='first'?72:68)
     :R3D.cam==='cockpit'?70
-    :(chaseOff.fovBase==null?58:chaseOff.fovBase)+(boostState.active&&R3D.cam!=='cockpit'?(chaseOff.fovBoost==null?14:chaseOff.fovBoost):0);
+    :R3D.cam==='first'?78
+    :(chaseOff.fovBase==null?58:chaseOff.fovBase)+(boostState.active&&R3D.cam==='chase'?(chaseOff.fovBoost==null?14:chaseOff.fovBoost):0);
   if(Math.abs(R3D.camera.fov-wantFov)>0.1){
     R3D.camera.fov=lerp(R3D.camera.fov,wantFov,1-Math.exp(-dt*4));
     R3D.camera.updateProjectionMatrix();
@@ -11480,6 +11882,11 @@ function r3dFrame(dt){
     }else{
       r3dCameraLookLevel(R3D.camera,px,1.05,pz);
     }
+  }else if(R3D.cam==='first'){
+    if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
+    const fp=firstPersonCameraPose(px,pz,aim,R3D.bank||0,cockOff);
+    R3D.camera.position.set(fp.camX,fp.camY,fp.camZ);
+    r3dCameraLookLevel(R3D.camera,fp.lookX,fp.lookY,fp.lookZ);
   }else if(R3D.cam==='cockpit'){
     const sway=Math.sin(menuT*1.7)*0.04;
     const cp=cockpitCameraPose(px,pz,aim,turnRate,R3D.bank||0,cockOff);
@@ -11557,15 +11964,15 @@ function r3dCockpitHUD(){
     }else pr.style.display='none';
   }
 }
+function cycleVehicleCam(){
+  if(cityMode!=='street'||cityPresent!=='vehicle')return;
+  const cur=sanitizeVehicleCam(SAVE.settings.vehicleCam);
+  const next=cur==='chase'?'first':cur==='first'?'cockpit':'chase';
+  setVehicleCam(next);
+}
 function toggle3DCamera(){
   if(!use3D()||cityMode!=='street'||cityPresent!=='vehicle')return;
-  if(chassisIsGroundOnly(SAVE.garage.chassis)){
-    notify('930 Turbo is ground-only — no cockpit view');
-    return;
-  }
-  R3D.cam=R3D.cam==='cockpit'?'chase':'cockpit';
-  notify(R3D.cam==='cockpit'?'COCKPIT VIEW — [C] to exit':'CHASE VIEW');
-  SFX.click();
+  cycleVehicleCam();
 }
 function frame(ts){
   requestAnimationFrame(frame);
@@ -11725,7 +12132,7 @@ if(HASH==='#3d'||HASH==='#3dcity'||HASH==='#3dcockpit'){
   enterCity(2);
   cityPos.x=city.districts[2].cx;cityPos.y=city.districts[2].cy;cityPos.d=2;
   for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
-  if(HASH==='#3dcockpit')setTimeout(()=>{R3D.cam='cockpit';},400);
+  if(HASH==='#3dcockpit')setTimeout(()=>{setVehicleCam('cockpit',true);},400);
   setInterval(()=>{
     if(state!=='city'||cityPanel)return;
     keys['d']=Math.sin(menuT*0.22)>-0.65;
@@ -11798,7 +12205,7 @@ if(HASH==='#chaos'){
     maybeSpawnChaosIncident('shootout');
     const inc=genChaosIncident(city.seed,4,city.districts,'chase',city.chaos.length,(x,y,r)=>hitsBuilding(x,y,r));
     city.chaos.push(inc);
-    notify('CITY CHAOS — intervene on foot or ram from your ship · dispatch always late');
+      notify('CITY CHAOS — intervene on foot, arm ship weapons [Space], or ram from your ship · dispatch always late');
   },500);
 }
 ['robbery','rampage','shootout','chase'].forEach(cr=>{
@@ -12082,7 +12489,7 @@ window.__TEST={
   startCockpit,exitCockpit,cockpitStep,cockpitRender,cockpitDamage,
   getCockpit:()=>cockpit,COCKPIT_THEMES,
   /* cockpit combat */
-  startCockpitRun,finishCockpitRun,ckHitPlayer,ckAutoTarget,ckApplyHit,
+  startCockpitRun,finishCockpitRun,getCockpit:()=>cockpit,ckHitPlayer,ckAutoTarget,ckApplyHit,
   ckProject,ckSpawnX,ckPickClass,CK_ENEMY_STATS,CK_ENEMY_IDS,
   startRun,update,render,updateHUD,
   spawnEnemy,spawnBoss,gainXP,buildChoices,applyChoice,pickCard,doReroll,
@@ -12167,7 +12574,12 @@ window.__TEST={
   VEHICLE_MANIFEST_FIELDS,vehicleDriveMove,chaseCameraPose,cockpitCameraPose,
   levelCameraAngles,cameraHorizonRollRad,cameraUpWorldAlignment,clampChaseCameraY,CHASE_CAM_MAX_PITCH,
   getVehicleManifest:()=>VEHICLE_MANIFEST,applyVehicleManifest:m=>{VEHICLE_MANIFEST=m;r3dApplyManifestSpecs();},
-  stepBoostEnergy,boostSpeedMul,sanitizeVisualMode,damageVisualTier,chassisDamageAccent,
+  stepBoostEnergy,boostSpeedMul,sanitizeVisualMode,syncVehicleCam,setVehicleCam,
+  sanitizeVehicleCam,vehicleCamLabel,diveUsesCockpitSortie,firstPersonCameraPose,VEHICLE_CAM_IDS,
+  cycleVehicleCam,damageVisualTier,chassisDamageAccent,
+  buildCityWeaponLoadout,cityWeaponUnlocked,cityWeaponLevel,cityCombatPassives,
+  cityHostilePool,cityHostilesNear,initCityCombat,toggleCityWeapons,stepCityCombat,
+  getCityCombat:()=>cityCombat,fireWeaponsFor,stepWeaponProjectiles,
   BOOST_MAX,BOOST_DRAIN,BOOST_RECHARGE,BOOST_SPEED_MUL,
 };
 </script>

@@ -164,9 +164,11 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
   to launch. The `#onfoot` QA hash auto-disembarks in 3D for screenshots.
 - **Foot patrol hostiles:** trooper and knight patrols spawn in dangerous districts
   (Undergrid and high-danger zones). They alert when you get close, chase on foot,
-  and can be fought with katana or rifle. Procedural white-armor troopers are the
-  default; the knight uses the CC-BY-4.0 medieval knight GLB when loaded. `#hostiles`
-  QA hash drops you in the Undergrid on foot with rifle mode armed.
+  and can be fought with katana or rifle on foot. From your ship, press **[Space]** to
+  arm your dive loadout (blaster plus armory unlocks) — weapons auto-fire on patrols
+  and chaos criminals in range. Procedural white-armor troopers are the default; the
+  knight uses the CC-BY-4.0 medieval knight GLB when loaded. `#hostiles` QA hash drops
+  you in the Undergrid on foot with rifle mode armed.
 - **Luxury ground garage:** eight purchasable **ground-only** street hulls swap in
   CC-BY-4.0 GLBs when loaded (930 Turbo, 911 Turbo 3.3 '77, RX-7, 488 Pista widebody,
   LaFerrari, 296 GT3, 918 Spyder, LAPD cruiser) —
@@ -197,17 +199,12 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
   sagging over the boulevards, rooftop water tanks and vents, low alley
   billboards (RAMEN, PAWN, CHROME DOC…), and storefront clutter (awnings,
   crates, glowing vending machines). The whole prop group sheds at perf tier 2.
-- **Cameras:** a spring-damped third-person chase cam follows behind the vehicle's
-  heading by default, with speed-based FOV kick, banking into turns, and a slight
-  pitch under acceleration. Press **C** to drop into the **cockpit**, a full
-  procedural interior parented to the camera (so it can never clip into world
-  geometry): tilted dashboard with three glowing instrument screens, side consoles,
-  canopy arch with rails and front struts, overhead switch row, throttle and yoke
-  silhouettes, transparent HUD glass with a reticle and a bank-compensating
-  horizon line, and blinking warning lights. The cockpit micro-shakes with speed,
-  banks with the ship, and is trimmed in your chassis and trail colors; the city
-  stays visible through the canopy. A minimal DOM HUD adds speed, boost, district
-  + bearing, and the interact / objective prompt. Press **C** again to pull out.
+- **Cameras:** while driving in 3D, press **[1] third person**, **[2] first person**, or
+  **[3] cockpit** (interior POV with procedural dash, canopy, and instrument HUD). **[C]**
+  cycles the same three modes. Your choice persists and controls the rift gate: camera **3**
+  launches a **cockpit sortie** dive; **1** or **2** launch the classic top-down breach run.
+  Spring-damped chase cam banks into turns; first person sits on the nose; cockpit view
+  parented to the camera never clips world geometry.
 - **Ambient air traffic:** 8–24 ships per district fly elevated looping lanes
   above the streets — deterministic per city seed, with altitude, speed, heading,
   and banking variation. Nine classes (skiff, racer, luxury shuttle, cargo hauler,
@@ -376,8 +373,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 120 tests: chaos intervention, overclock, ship perf, WMD math, …
-node tests/smoke.test.js   # 177 tests: incident rewards, wanted escalation, disembark cycle, …
+node tests/pure.test.js    # 122 tests: city ship weapons, vehicle cameras, chaos intervention, …
+node tests/smoke.test.js   # 179 tests: vehicle weapons vs patrols, rift gate sortie routing, …
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 

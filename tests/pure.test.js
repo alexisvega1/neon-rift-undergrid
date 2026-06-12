@@ -46,12 +46,15 @@ new Function(`${m[1]}
     chaosResolveIncident, chaosInterventionReward, chaosRepShifts, chaosPlayerStrike,
     chaosFootMeleeHits, chaosFootRifleHits, chaosVehicleRam, chaosVehicleScare, chaosIncidentHud,
     wantedEscalate, wantedTick, wantedLabel,
+    buildCityWeaponLoadout, cityWeaponUnlocked, cityWeaponLevel, cityCombatPassives,
+    cityHostilePool, cityHostilesNear,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
     propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
     propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost,
     QA_HASHES, isQAHash,
+    VEHICLE_CAM_IDS, sanitizeVehicleCam, vehicleCamLabel, diveUsesCockpitSortie, firstPersonCameraPose,
     ckProject, ckSpawnX, ckPickClass, ckAutoTarget, ckApplyHit, CK_ENEMY_STATS, CK_ENEMY_IDS});
 `)(exported);
 const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, fmtTime,
@@ -90,11 +93,14 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   chaosResolveIncident, chaosInterventionReward, chaosRepShifts, chaosPlayerStrike,
   chaosFootMeleeHits, chaosFootRifleHits, chaosVehicleRam, chaosVehicleScare, chaosIncidentHud,
   wantedEscalate, wantedTick, wantedLabel,
+  buildCityWeaponLoadout, cityWeaponUnlocked, cityWeaponLevel, cityCombatPassives,
+  cityHostilePool, cityHostilesNear,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
   businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
   propertyBuyCost, propertyUpgradeCost, propertyPassiveIncome, apartmentStashSlots,
-  propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost } = exported;
+  propertyWorkshopDiscount, districtIsDiscovered, metroTravelCostBase, eliteRaceEntryCost,
+  VEHICLE_CAM_IDS, sanitizeVehicleCam, vehicleCamLabel, diveUsesCockpitSortie, firstPersonCameraPose } = exported;
 
 let passed = 0, failed = 0;
 function t(name, fn) {
@@ -1223,6 +1229,32 @@ t('chaos vehicle ram and scare mark criminal pressure', () => {
   assert(scared >= 1, 'boost proximity should scare chase vehicles');
   const rams = chaosVehicleRam(inc, inc.cars[0].x, inc.cars[0].y, 140, true);
   assert(rams.length >= 1, 'fast ram should connect with chase cars');
+});
+
+t('vehicle camera modes sanitize and gate sortie routing', () => {
+  assert(sanitizeVehicleCam('first') === 'first');
+  assert(sanitizeVehicleCam('nope') === 'chase');
+  assert(diveUsesCockpitSortie('cockpit', 'skiff'));
+  assert(!diveUsesCockpitSortie('first', 'skiff'));
+  assert(!diveUsesCockpitSortie('cockpit', 'porsche930'));
+  const fp = firstPersonCameraPose(10, 20, 0, 0, {});
+  assert(fp.camX > 10 && fp.lookX > fp.camX, 'first person looks forward');
+});
+
+t('city ship weapon loadout respects armory unlocks', () => {
+  const base = buildCityWeaponLoadout({});
+  assert(base.some(w => w.id === 'blaster'), 'always has blaster');
+  assert(base.some(w => w.id === 'bolt'), 'core pool weapons included');
+  assert(!base.some(w => w.id === 'rail'), 'rail locked without meta');
+  const armed = buildCityWeaponLoadout({ pow: 3, railgun: 1, missiles: 1 });
+  assert(armed.some(w => w.id === 'rail'), 'rail when unlocked');
+  assert(armed.some(w => w.id === 'seeker'), 'seekers when unlocked');
+  assert(armed.find(w => w.id === 'blaster').lvl >= 2, 'pow raises level');
+  const ps = genFootPatrols(9, { id: 'undergrid', x0: 0, y0: 0, x1: 400, cy: 200, danger: 5 }, 2);
+  const inc = genChaosIncident(9, 4, [{ i: 4, x0: 0, y0: 0, x1: 400, y0: 0, y1: 400, danger: 4 }], 'shootout', 0);
+  const pool = cityHostilePool(ps, [inc], 4);
+  assert(pool.length >= 2, 'patrols plus chaos criminals count as hostiles');
+  assert(cityHostilesNear(100, 100, pool, ps, [inc], 4, 200), 'hostiles near anchor');
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);

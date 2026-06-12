@@ -2346,6 +2346,17 @@ t('chaos incidents do not corrupt save schema', () => {
   assert(save.v === T.SAVE_VERSION);
   assert(save.shipPerf && typeof save.shipPerf.dmg === 'number');
   assert(Array.isArray(save.inventory));
+  assert(T.sanitizeVehicleCam(save.settings.vehicleCam) === 'chase');
+});
+
+t('rift gate camera routes cockpit sortie vs classic dive', () => {
+  T.enterCity(2);
+  T.setVehicleCam('cockpit', true);
+  assert(T.diveUsesCockpitSortie(T.getSave().settings.vehicleCam, T.getSave().garage.chassis));
+  T.setVehicleCam('first', true);
+  assert(!T.diveUsesCockpitSortie(T.getSave().settings.vehicleCam, T.getSave().garage.chassis));
+  T.startCockpitRun(T.getSave().garage.chassis, 'gate', T.getCity().districts[2]);
+  assert(T.getCockpit() && T.getCockpit().from === 'gate' && T.getCockpit().district);
 });
 
 t('enterCity restores vehicle presence after prior disembark', () => {
@@ -2379,6 +2390,28 @@ t('disembark and re-embark return to the parked ship without leaving orphans', (
   T.cityPos.y = sy;
   T.embarkVehicle();
   assert(T.getCityPresent() === 'vehicle', 'second embark works');
+});
+
+t('vehicle ship weapons neutralize foot patrol hostiles', () => {
+  T.setQAMode(true);
+  T.enterCity(4);
+  const city = T.getCity();
+  assert(T.getCityPresent() === 'vehicle', 'in vehicle');
+  const patrols = city.footPatrols[4];
+  assert(patrols && patrols.length > 0, 'patrols exist');
+  const h = patrols[0];
+  h.hp = 35;
+  T.cityPos.x = h.x + 25;
+  T.cityPos.y = h.y;
+  T.cityPos.d = 4;
+  T.toggleCityWeapons();
+  assert(T.getCityCombat().armed, 'weapons armed');
+  let frames = 0;
+  while (patrols[0].hp > 0 && frames < 900) {
+    T.stepCityCombat(0.05);
+    frames++;
+  }
+  assert(patrols[0].hp <= 0, 'patrol neutralized by ship weapons (hp=' + patrols[0].hp + ', frames=' + frames + ')');
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
