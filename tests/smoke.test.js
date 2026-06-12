@@ -2013,6 +2013,57 @@ t('3d street driving is vehicle-relative: W follows the nose, A/D steer', () => 
   d3.spd = 0;
 });
 
+t('3d W throttle follows nose at four cardinal headings', () => {
+  T.setTouchEnabled(false);
+  T.enterCity(2);
+  T.getSave().settings.visualMode = '3d';
+  const d3 = T.getDrive3d();
+  for (const aim of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    d3.spd = 0;
+    T.cityPos.aim = aim;
+    const x0 = T.cityPos.x, y0 = T.cityPos.y;
+    T.keys['w'] = true;
+    cstep(28);
+    T.keys['w'] = false;
+    const dx = T.cityPos.x - x0, dy = T.cityPos.y - y0;
+    const along = dx * Math.cos(aim) + dy * Math.sin(aim);
+    assert(along > 3, 'W must drive along nose at aim ' + aim + ', along=' + along);
+  }
+  d3.spd = 0;
+});
+
+t('3d chase camera keeps level horizon while steering', () => {
+  const offsets = { back: 11, lookAhead: 8, height: 5.2, lookHeight: 1.55 };
+  for (let step = 0; step < 24; step++) {
+    const aim = step * Math.PI / 12;
+    const st = T.driveStep({ spd: 140, aim }, { throttle: 1, steer: Math.sin(step * 0.7) }, 1 / 30);
+    const pose = T.chaseCameraPose(100, 100, st.aim, 2.5, 0.2, false, offsets);
+    const ang = T.levelCameraAngles(pose.camX, pose.camY, pose.camZ, pose.lookX, pose.lookY, pose.lookZ);
+    assert(Math.abs(ang.roll) < 0.001, 'chase cam rolled at step ' + step);
+    assert(Math.abs(T.cameraHorizonRollRad(ang.pitch, ang.yaw)) < 0.001, 'horizon tilt at step ' + step);
+  }
+});
+
+t('3d cockpit without interior falls back to chase cam', () => {
+  T.enterCity(2);
+  T.getSave().settings.visualMode = '3d';
+  const r3 = T.getR3D();
+  r3.cockpitGroup = null;
+  r3.ckScreens = null;
+  T.setVehicleCam('cockpit', true);
+  assert(T.getSave().settings.vehicleCam === 'chase', 'must not stay on pseudo-cockpit');
+  assert(!T.r3dCockpitInteriorReady(), 'interior should be absent in headless stub');
+});
+
+t('3d cockpit cam never enables legacy floating hud3d overlay', () => {
+  T.enterCity(2);
+  T.getSave().settings.visualMode = '3d';
+  T.setVehicleCam('cockpit', true);
+  const hud = document.getElementById('hud3d');
+  assert(hud, 'hud3d element missing');
+  assert(hud.style.display === 'none', 'legacy floating cockpit HUD must stay hidden in 3D');
+});
+
 t('classic vehicle street uses nose-relative throttle and arrow steer', () => {
   T.setQAMode(true);
   T.enterCity(2);
@@ -2393,12 +2444,13 @@ t('chaos incidents do not corrupt save schema', () => {
 
 t('rift gate camera routes cockpit sortie vs classic dive', () => {
   T.enterCity(2);
-  T.setVehicleCam('cockpit', true);
-  assert(T.diveUsesCockpitSortie(T.getSave().settings.vehicleCam, T.getSave().garage.chassis));
-  T.setVehicleCam('first', true);
-  assert(!T.diveUsesCockpitSortie(T.getSave().settings.vehicleCam, T.getSave().garage.chassis));
+  assert(T.diveUsesCockpitSortie('cockpit', T.getSave().garage.chassis));
+  assert(!T.diveUsesCockpitSortie('first', T.getSave().garage.chassis));
+  T.getSave().settings.vehicleCam = 'cockpit';
   T.startCockpitRun(T.getSave().garage.chassis, 'gate', T.getCity().districts[2]);
   assert(T.getCockpit() && T.getCockpit().from === 'gate' && T.getCockpit().district);
+  T.getSave().settings.vehicleCam = 'first';
+  assert(!T.diveUsesCockpitSortie(T.getSave().settings.vehicleCam, T.getSave().garage.chassis));
 });
 
 t('enterCity restores vehicle presence after prior disembark', () => {

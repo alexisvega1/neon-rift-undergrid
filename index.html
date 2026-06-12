@@ -1315,15 +1315,15 @@ function chaseCameraPose(px,pz,aim,turnRate,bank,boostActive,offsets){
   offsets=offsets||{};
   const dx=Math.cos(aim),dz=Math.sin(aim);
   const back=(offsets.back||11)+((boostActive?offsets.backBoost:0)||0);
-  const lead=turnRate*((offsets.turnLead==null?0.18:offsets.turnLead));
+  const lead=turnRate*((offsets.turnLead==null?0.12:offsets.turnLead)*0.65);
   const lx=Math.cos(aim+lead),lz=Math.sin(aim+lead);
-  const lookA=offsets.lookAhead==null?14:offsets.lookAhead;
+  const lookA=Math.min(offsets.lookAhead==null?14:offsets.lookAhead,8);
   return {
     camX:px-dx*back,
     camY:(offsets.height==null?5.2:offsets.height)+((boostActive?(offsets.heightBoost||0):0)||0),
     camZ:pz-dz*back,
     lookX:px+lx*lookA,
-    lookY:offsets.lookHeight==null?1.35:offsets.lookHeight,
+    lookY:offsets.lookHeight==null?1.55:offsets.lookHeight,
     lookZ:pz+lz*lookA,
     fov:(offsets.fovBase==null?58:offsets.fovBase)+((boostActive?(offsets.fovBoost||0):0)||0),
     bankRoll:0, /* chase cam stays level — never roll the world */
@@ -1348,6 +1348,14 @@ function cockpitCameraPose(px,pz,aim,turnRate,bank,offsets){
 const VEHICLE_CAM_IDS=['chase','first','cockpit'];
 function sanitizeVehicleCam(v){return VEHICLE_CAM_IDS.indexOf(v)>=0?v:'chase';}
 function vehicleCamShowsMesh(cam){return sanitizeVehicleCam(cam)==='chase';}
+function r3dCockpitInteriorReady(){
+  return !!(R3D&&R3D.ready&&R3D.cockpitGroup&&R3D.ckScreens&&R3D.ckScreens.length);
+}
+function effectiveVehicleCam(mode){
+  mode=sanitizeVehicleCam(mode);
+  if(mode==='cockpit'&&(!R3D||!R3D.ready||!r3dCockpitInteriorReady()))return 'chase';
+  return mode;
+}
 function vehicleCamLabel(v){
   return {chase:'3RD PERSON',first:'1ST PERSON',cockpit:'COCKPIT'}[sanitizeVehicleCam(v)]||'3RD PERSON';
 }
@@ -2251,7 +2259,7 @@ function streetVehiclePos(car,lane,t){
 }
 function sanitizeVisualMode(v){return v==='2.5d-demo'||v==='3d'?v:'classic';}
 function syncVehicleCam(){
-  const cam=sanitizeVehicleCam(SAVE&&SAVE.settings&&SAVE.settings.vehicleCam);
+  const cam=effectiveVehicleCam(SAVE&&SAVE.settings&&SAVE.settings.vehicleCam);
   if(SAVE&&SAVE.settings)SAVE.settings.vehicleCam=cam;
   if(R3D){
     if(!R3D.cam)R3D.cam=cam;
@@ -2263,8 +2271,8 @@ function syncVehicleCam(){
   return cam;
 }
 function r3dVehicleCam(){
-  if(!R3D)return sanitizeVehicleCam(SAVE&&SAVE.settings&&SAVE.settings.vehicleCam);
-  return sanitizeVehicleCam(R3D.cam||SAVE.settings.vehicleCam);
+  if(!R3D)return effectiveVehicleCam(SAVE&&SAVE.settings&&SAVE.settings.vehicleCam);
+  return effectiveVehicleCam(R3D.cam||SAVE.settings.vehicleCam);
 }
 function setVehicleCam(mode,quiet){
   if(!SAVE||!SAVE.settings)return sanitizeVehicleCam(mode);
@@ -2272,13 +2280,20 @@ function setVehicleCam(mode,quiet){
     if(!quiet)notify('930 Turbo is street-only — chase cam only');
     mode='chase';
   }
-  mode=sanitizeVehicleCam(mode);
+  const requested=sanitizeVehicleCam(mode);
+  if(R3D&&R3D.ready&&requested==='cockpit'&&!R3D.cockpitGroup)r3dBuildCockpit();
+  mode=effectiveVehicleCam(requested);
+  if(requested==='cockpit'&&mode!=='cockpit'&&!quiet)
+    notify('3D cockpit interior unavailable — using chase cam');
   SAVE.settings.vehicleCam=mode;
   if(R3D){
     R3D.cam=mode;
     if(R3D.ready){
-      if(mode==='cockpit'&&!R3D.cockpitGroup)r3dBuildCockpit();
-      if(R3D.vehicle)R3D.vehicle.visible=vehicleCamShowsMesh(mode);
+      if(R3D.vehicle)R3D.vehicle.visible=cityPresent==='vehicle'&&vehicleCamShowsMesh(mode);
+      if(R3D.cockpitGroup){
+        R3D.cockpitGroup.visible=mode==='cockpit'&&cityPresent==='vehicle';
+        if(!R3D.cockpitGroup.visible){R3D.cockpitGroup.position.set(0,0,0);R3D.cockpitGroup.rotation.set(0,0,0);}
+      }
     }
   }
   if(!quiet){
@@ -2287,6 +2302,7 @@ function setVehicleCam(mode,quiet){
     SFX.click();
   }
   if(!QA_MODE)persist();
+  const hud=$('hud3d');if(hud)hud.style.display='none';
   return mode;
 }
 function damageVisualTier(hpRatio){
@@ -2756,8 +2772,8 @@ function cityHostilesNear(px,py,pool,patrols,chaosIncidents,dIdx,range){
   return false;
 }
 function cityParkSteer(aim,spd,steer,dt){
-  if(Math.abs(spd)>28||Math.abs(steer)<0.01)return aim;
-  let a=aim+steer*2.1*dt;
+  if(Math.abs(spd)>3||Math.abs(steer)<0.01)return aim;
+  let a=aim+steer*2.4*dt;
   while(a>Math.PI)a-=2*Math.PI;
   while(a<-Math.PI)a+=2*Math.PI;
   return a;
@@ -10368,7 +10384,7 @@ function r3dShow(on){
   R3D.canvas.style.display=on?'block':'none';
   cv.style.visibility=on?'hidden':'visible';
   cv.style.pointerEvents=on?'none':'auto';
-  const hud=$('hud3d');if(hud)hud.style.display=(on&&R3D.cam==='cockpit'&&cityMode==='street')?'block':'none';
+  const hud=$('hud3d');if(hud)hud.style.display='none'; /* interior uses parented 3D dash, not floating HTML */
   if(!on){
     const mm=$('mini3d');if(mm)mm.style.display='none';
     const pf=$('perf3d');if(pf)pf.style.display='none';
@@ -12677,27 +12693,30 @@ function r3dFrame(dt){
     const fp=firstPersonCameraPose(px,pz,aim,R3D.bank||0,cockOff);
     R3D.camera.position.set(fp.camX,fp.camY,fp.camZ);
     r3dCameraLookLevel(R3D.camera,fp.lookX,fp.lookY,fp.lookZ);
-  }else if(vCam==='cockpit'){
+  }else if(vCam==='cockpit'&&r3dCockpitInteriorReady()){
+    if(R3D.cockpitGroup)R3D.cockpitGroup.visible=true;
     const sway=Math.sin(menuT*1.7)*0.04;
     const cp=cockpitCameraPose(px,pz,aim,turnRate,R3D.bank||0,cockOff);
     cp.camY+=sway;
     R3D.camera.position.set(cp.camX,cp.camY,cp.camZ);
     r3dCameraLookLevel(R3D.camera,cp.lookX,cp.lookY,cp.lookZ);
-    if(R3D.cockpitGroup){
-      R3D.cockpitGroup.visible=true;
-      /* micro-shake scales with speed; the whole frame banks with the ship */
-      const shk=clamp(Math.abs(R3D.spd)/700,0,1)*0.012+(boostState.active?0.008:0);
-      R3D.cockpitGroup.position.set(Math.sin(menuT*23)*shk,Math.sin(menuT*31)*shk,0);
-      R3D.cockpitGroup.rotation.z=R3D.bank*0.12;
-      if(R3D.ckHorizon)R3D.ckHorizon.rotation.z=-R3D.bank*0.6; /* artificial horizon */
-      for(let i=0;i<(R3D.ckWarn||[]).length;i++)
-        R3D.ckWarn[i].material.opacity=0.25+0.6*Math.max(0,Math.sin(menuT*(2.2+i*1.7)+i*2));
-      for(let i=0;i<(R3D.ckScreens||[]).length;i++)
-        R3D.ckScreens[i].material.opacity=0.92+0.06*Math.sin(menuT*9+i*2.6);
-      r3dUpdateCockpitScreens();
-    }
+    /* micro-shake scales with speed; dash stays parented to camera with level horizon */
+    const shk=clamp(Math.abs(R3D.spd)/700,0,1)*0.012+(boostState.active?0.008:0);
+    R3D.cockpitGroup.position.set(Math.sin(menuT*23)*shk,Math.sin(menuT*31)*shk,0);
+    R3D.cockpitGroup.rotation.set(0,0,clamp(R3D.bank*0.08,-0.06,0.06));
+    if(R3D.ckHorizon)R3D.ckHorizon.rotation.z=-R3D.bank*0.45;
+    for(let i=0;i<(R3D.ckWarn||[]).length;i++)
+      R3D.ckWarn[i].material.opacity=0.25+0.6*Math.max(0,Math.sin(menuT*(2.2+i*1.7)+i*2));
+    for(let i=0;i<(R3D.ckScreens||[]).length;i++)
+      R3D.ckScreens[i].material.opacity=0.92+0.06*Math.sin(menuT*9+i*2.6);
+    r3dUpdateCockpitScreens();
   }else{
-    if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
+    if(R3D.cockpitGroup){
+      R3D.cockpitGroup.visible=false;
+      R3D.cockpitGroup.position.set(0,0,0);
+      R3D.cockpitGroup.rotation.set(0,0,0);
+    }
+    if(vCam==='cockpit')R3D.cam='chase'; /* interior missing — never show pseudo-cockpit */
     const pose=chaseCameraPose(px,pz,aim,turnRate,R3D.bank||0,!!boostState.active,chaseOff);
     const camY=clampChaseCameraY(pose.camY,pose.camX/S3,pose.camZ/S3,hitsBuilding);
     const want=new T.Vector3(pose.camX,camY,pose.camZ);
@@ -12725,35 +12744,7 @@ function r3dFrame(dt){
 }
 function r3dCockpitHUD(){
   const el=$('hud3d');if(!el)return;
-  const on=R3D.shown&&R3D.cam==='cockpit'&&cityMode==='street';
-  el.style.display=on?'block':'none';
-  if(!on)return;
-  const d=city.districts[cityPos.d];
-  const spdKmh=Math.round(R3D.spd*0.6);
-  $('h3dSpeed').textContent=spdKmh;
-  $('h3dBoost').style.width=Math.round((boostState.energy/BOOST_MAX)*100)+'%';
-  $('h3dDistrict').textContent=(d?d.name:'—')+' · '+bearingLabel(cityPos.aim);
-  $('h3dCores').textContent='⬡ '+SAVE.cores;
-  $('h3dFeed').textContent=cityAct
-    ?($('activityHUD').textContent||'OBJECTIVE ACTIVE')
-    :(eventIn(cityPos.d)?'DISTRICT EVENT ACTIVE':'NO ACTIVE CONTRACTS');
-  /* nearby target / interact prompt mirrored into the instrument cluster */
-  const pr=$('h3dPrompt');
-  if(pr){
-    const hint=$('interactHint');
-    if(!cityAct&&nearThing&&hint){
-      pr.style.display='block';
-      pr.textContent=hint.textContent;
-    }else if(cityAct&&cityAct.type==='courier'){
-      const dest=activitySpotPos(cityAct.seed^cityAct.dest*997,cityAct.dest);
-      pr.style.display='block';
-      pr.textContent='DROP-OFF '+Math.round(Math.hypot(dest.x-cityPos.x,dest.y-cityPos.y))+'m '+bearingLabel(Math.atan2(dest.y-cityPos.y,dest.x-cityPos.x));
-    }else if(cityAct&&cityAct.type==='race'&&cityAct.rings[cityAct.idx]){
-      const ring=cityAct.rings[cityAct.idx];
-      pr.style.display='block';
-      pr.textContent='RING '+(cityAct.idx+1)+'/'+cityAct.rings.length+' · '+Math.round(Math.hypot(ring.x-cityPos.x,ring.y-cityPos.y))+'m '+bearingLabel(Math.atan2(ring.y-cityPos.y,ring.x-cityPos.x));
-    }else pr.style.display='none';
-  }
+  el.style.display='none'; /* 3D dash lives on parented interior meshes — never the legacy floating HUD */
 }
 function cycleVehicleCam(){
   if(cityMode!=='street'||cityPresent!=='vehicle')return;
@@ -12917,13 +12908,12 @@ if(HASH==='#citizens'){
   /* slow pan along the Neon Market row so the crowd subcultures are visible */
   setInterval(()=>{menuT+=1/60;if(state==='city'){keys['d']=true;keys['shift']=Math.sin(menuT*0.4)>0.4;}},16);
 }
-if(HASH==='#3d'||HASH==='#3dcity'||HASH==='#3dcockpit'){
+if(HASH==='#3d'){
   SAVE.settings.sound=false;
   SAVE.settings.visualMode='3d';
   enterCity(2);
   cityPos.x=city.districts[2].cx;cityPos.y=city.districts[2].cy;cityPos.d=2;
   for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
-  if(HASH==='#3dcockpit')setTimeout(()=>{setVehicleCam('cockpit',true);},400);
   setInterval(()=>{
     if(state!=='city'||cityPanel)return;
     keys['d']=Math.sin(menuT*0.22)>-0.65;
@@ -12932,6 +12922,22 @@ if(HASH==='#3d'||HASH==='#3dcity'||HASH==='#3dcockpit'){
     keys['s']=Math.sin(menuT*0.8)<-0.55;
     keys['shift']=Math.sin(menuT*0.5)>0.3;
   },200);
+}
+if(HASH==='#3dcity'||HASH==='#3dcockpit'){
+  SAVE.settings.sound=false;
+  SAVE.settings.visualMode='3d';
+  enterCity(2);
+  cityPos.x=city.districts[2].cx;cityPos.y=city.districts[2].cy;cityPos.d=2;
+  for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
+  if(HASH==='#3dcockpit'){
+    const bootCk=setInterval(()=>{
+      if(state!=='city'||!R3D.ready)return;
+      if(!R3D.vehicle)r3dBuildVehicle();
+      setVehicleCam('cockpit',true);
+      clearInterval(bootCk);
+    },120);
+    setTimeout(()=>clearInterval(bootCk),8000);
+  }
 }
 if(HASH==='#3dvehicles'){
   /* vehicle showroom: player chassis + 10 traffic variants, slow orbit camera */
@@ -13394,7 +13400,8 @@ window.__TEST={
   levelCameraAngles,cameraHorizonRollRad,cameraUpWorldAlignment,clampChaseCameraY,CHASE_CAM_MAX_PITCH,
   getVehicleManifest:()=>VEHICLE_MANIFEST,applyVehicleManifest:m=>{VEHICLE_MANIFEST=m;r3dApplyManifestSpecs();},
   stepBoostEnergy,boostSpeedMul,sanitizeVisualMode,syncVehicleCam,setVehicleCam,
-  sanitizeVehicleCam,vehicleCamLabel,vehicleCamShowsMesh,diveUsesCockpitSortie,firstPersonCameraPose,VEHICLE_CAM_IDS,
+  sanitizeVehicleCam,vehicleCamLabel,vehicleCamShowsMesh,effectiveVehicleCam,r3dCockpitInteriorReady,
+  diveUsesCockpitSortie,firstPersonCameraPose,VEHICLE_CAM_IDS,
   r3dVehicleCam,
   cycleVehicleCam,damageVisualTier,chassisDamageAccent,
   buildCityWeaponLoadout,cityWeaponUnlocked,cityWeaponLevel,cityCombatPassives,
