@@ -2294,6 +2294,58 @@ t('city chaos incidents step without crashing during street play', () => {
   }
   assert(c.chaos.length <= 3, 'chaos list stays bounded');
   assert(T.isQAHash('#chaos'), '#chaos QA hash registered');
+  assert(T.isQAHash('#robbery') && T.isQAHash('#wanted'), 'crime QA hashes registered');
+});
+
+t('incident intervention resolves with player reward', () => {
+  T.enterCity(4);
+  const c = T.getCity();
+  const cores0 = T.getSave().cores;
+  const inc = T.genChaosIncident(c.seed, 4, c.districts, 'robbery', 0);
+  const crIdx = inc.actors.findIndex(a => a.role === 'criminal');
+  T.chaosPlayerStrike(inc, 'actor', crIdx, 200, 'player');
+  inc.phase = 'aftermath';
+  inc.resolution = T.chaosResolveIncident(inc);
+  T.finishChaosIncident(inc);
+  assert(inc.resolution === 'saved_victim' || inc.resolution === 'player_neutralized');
+  assert(T.getSave().cores > cores0, 'helping should pay cores');
+});
+
+t('wanted escalation is session-only', () => {
+  T.enterCity(4);
+  let w = T.wantedEscalate({ level: 0, timer: 0, flags: [] }, 'civilian');
+  assert(w.level === 2);
+  w = T.wantedEscalate(w, 'responder');
+  assert(w.level === 5);
+  const saveSnap = JSON.stringify(T.getSave());
+  T.setQAMode(true);
+  const c = T.getCity();
+  const inc = T.genChaosIncident(c.seed, 4, c.districts, 'robbery', 0);
+  inc.phase = 'aftermath';
+  inc.resolution = 'player_neutralized';
+  inc.playerHelped = true;
+  inc.playerKills = 1;
+  T.finishChaosIncident(inc);
+  assert(JSON.stringify(T.getSave()) === saveSnap, 'QA chaos payout must not touch save');
+  T.setQAMode(false);
+});
+
+t('chaos actor markers and incident HUD card render', () => {
+  const districts = T.genDistricts(42);
+  const inc = T.genChaosIncident(42, 4, districts, 'shootout', 0);
+  const victim = inc.actors.find(a => a.role === 'victim');
+  const gang = inc.actors.find(a => a.side === 'gang_a');
+  if (victim) assert(T.chaosActorMarker(victim) === 'victim');
+  assert(T.chaosActorMarker(gang) === 'criminal');
+  const hud = T.chaosIncidentHud(inc, inc.x + 20, inc.y);
+  assert(hud && hud.type && hud.status, 'incident HUD payload missing fields');
+});
+
+t('chaos incidents do not corrupt save schema', () => {
+  const save = T.getSave();
+  assert(save.v === T.SAVE_VERSION);
+  assert(save.shipPerf && typeof save.shipPerf.dmg === 'number');
+  assert(Array.isArray(save.inventory));
 });
 
 t('enterCity restores vehicle presence after prior disembark', () => {

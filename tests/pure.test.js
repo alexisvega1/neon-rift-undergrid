@@ -42,6 +42,10 @@ new Function(`${m[1]}
     genStreetTraffic, streetVehiclePos, streetMixFor, STREET_TRAFFIC_MIX,
     CHAOS_CRIME_IDS, CHAOS_CRIME_LABELS, genChaosIncident, stepChaosIncident, chaosIncidentActive,
     chaosDistrictWeight, pickChaosDistrict, chaosSpawnRoll, chaosFleeOffset, chaosDistrictLanes,
+    chaosIsCriminalActor, chaosIsThreatCar, chaosActorMarker, chaosCarMarker, chaosAnchorPosSafe,
+    chaosResolveIncident, chaosInterventionReward, chaosRepShifts, chaosPlayerStrike,
+    chaosFootMeleeHits, chaosFootRifleHits, chaosVehicleRam, chaosVehicleScare, chaosIncidentHud,
+    wantedEscalate, wantedTick, wantedLabel,
     BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
     FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
     businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -82,6 +86,10 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   genStreetTraffic, streetVehiclePos, streetMixFor, STREET_TRAFFIC_MIX,
   CHAOS_CRIME_IDS, CHAOS_CRIME_LABELS, genChaosIncident, stepChaosIncident, chaosIncidentActive,
   chaosDistrictWeight, pickChaosDistrict, chaosSpawnRoll, chaosFleeOffset, chaosDistrictLanes,
+  chaosIsCriminalActor, chaosIsThreatCar, chaosActorMarker, chaosCarMarker, chaosAnchorPosSafe,
+  chaosResolveIncident, chaosInterventionReward, chaosRepShifts, chaosPlayerStrike,
+  chaosFootMeleeHits, chaosFootRifleHits, chaosVehicleRam, chaosVehicleScare, chaosIncidentHud,
+  wantedEscalate, wantedTick, wantedLabel,
   BOOST_MAX, BOOST_DRAIN, BOOST_RECHARGE, BOOST_SPEED_MUL,
   FACTION_STANDINGS, factionStanding, factionStandingIdx, factionPriceMul, patrolRiskMul,
   businessPermitsNeeded, PROPERTY_IDS, PROPERTY_DEFS, defaultProperties, sanitizeProperties,
@@ -1155,6 +1163,66 @@ t('chaos flee offset pushes pedestrians away from active incidents', () => {
   const inc = genChaosIncident(99, 2, genDistricts(99), 'rampage', 0);
   const off = chaosFleeOffset(inc.x + 20, inc.y, inc.d, [inc]);
   assert(Math.hypot(off.ox, off.oy) > 5, 'nearby citizens should flee');
+});
+
+t('chaos actor markers distinguish victims, criminals, and responders', () => {
+  const districts = genDistricts(42);
+  const inc = genChaosIncident(42, 4, districts, 'robbery', 0);
+  const victim = inc.actors.find(a => a.role === 'victim');
+  const criminal = inc.actors.find(a => a.role === 'criminal');
+  assert(chaosActorMarker(victim) === 'victim');
+  assert(chaosActorMarker(criminal) === 'criminal');
+  victim.rescued = true;
+  assert(chaosActorMarker(victim) === 'rescued');
+  const cop = { role: 'police', side: 'police', alive: true, hp: 90 };
+  assert(chaosActorMarker(cop) === 'police');
+});
+
+t('chaos intervention resolves player neutralization and pays rewards', () => {
+  const districts = genDistricts(42);
+  const inc = genChaosIncident(42, 4, districts, 'robbery', 0);
+  const crIdx = inc.actors.findIndex(a => a.role === 'criminal');
+  chaosPlayerStrike(inc, 'actor', crIdx, 200, 'player');
+  inc.phase = 'aftermath';
+  const res = chaosResolveIncident(inc);
+  assert(res === 'saved_victim' || res === 'player_neutralized', 'player kill should resolve');
+  assert(chaosInterventionReward(inc, res) >= 18, 'helping should pay cores');
+  const shifts = chaosRepShifts(inc, res, districts[4]);
+  assert((shifts.forgeworks || shifts.kessler || shifts.aurora || 0) > 0, 'rep should shift');
+});
+
+t('chaos anchor placement avoids building blockers', () => {
+  const districts = genDistricts(42);
+  const d = districts[4];
+  const halfH = 575;
+  const x0 = d.x0 || 0, x1 = d.x1 || 400;
+  const y0 = d.y0 != null ? d.y0 : (d.cy != null ? d.cy - halfH : 0);
+  const y1 = d.y1 != null ? d.y1 : (d.cy != null ? d.cy + halfH : 400);
+  const midX = (x0 + x1) / 2, midY = (y0 + y1) / 2;
+  const block = (x, y, r) => Math.hypot(x - midX, y - midY) > 55;
+  const pos = chaosAnchorPosSafe(77, d, block);
+  assert(Math.hypot(pos.x - midX, pos.y - midY) <= 55, 'safe anchor should stay in the open pocket');
+  const inc = genChaosIncident(42, 4, districts, 'robbery', 0, block);
+  assert(Math.hypot(inc.x - midX, inc.y - midY) <= 55, 'spawned incident should respect blockers');
+});
+
+t('wanted escalation climbs and decays session-only', () => {
+  let w = wantedEscalate({ level: 0, timer: 0, flags: [] }, 'civilian');
+  assert(w.level === 2, 'civilian assault should spike wanted');
+  w = wantedEscalate(w, 'responder');
+  assert(w.level === 5, 'responder assault should max wanted');
+  w = wantedTick(w, 200);
+  assert(w.level < 5, 'wanted should decay over time');
+  assert(wantedLabel(w).indexOf('WANTED') >= 0);
+});
+
+t('chaos vehicle ram and scare mark criminal pressure', () => {
+  const districts = genDistricts(42);
+  const inc = genChaosIncident(42, 4, districts, 'chase', 0);
+  const scared = chaosVehicleScare(inc, inc.x, inc.y, 120, true);
+  assert(scared >= 1, 'boost proximity should scare chase vehicles');
+  const rams = chaosVehicleRam(inc, inc.cars[0].x, inc.cars[0].y, 140, true);
+  assert(rams.length >= 1, 'fast ram should connect with chase cars');
 });
 
 console.log(`\npure.test: ${passed} passed, ${failed} failed`);

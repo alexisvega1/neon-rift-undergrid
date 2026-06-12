@@ -185,9 +185,13 @@ district name plates, a distant skyline ring, exponential fog, and falling rain.
 - **Emergent city chaos:** pseudo-random street crime spawns across districts — muggings,
   mass shootings (including white-armor trooper rampages), faction gang firefights, and
   high-speed car chases with return fire. Metro police cruisers and ambulances respond on
-  a delayed timer (always a bit late); if criminals are still active when police arrive,
-  they engage. Crowds flee incident zones. Session-only — no save impact. `#chaos` QA hash
-  forces incidents in the Undergrid for screenshots.
+  a delayed timer (always a bit late). **Intervene on foot** with katana/rifle, **ram or boost-scare**
+  criminals from your ship, and earn small core payouts plus district rep when you resolve an
+  incident. Victims, criminals, police, and medics carry color-coded HUD markers; an incident
+  card shows type, distance, dispatch ETA, and status. Attacking civilians or responders raises a
+  **session-only wanted** flag. Ignoring major nearby incidents is noted in the chronicle.
+  `#chaos`, `#robbery`, `#rampage`, `#shootout`, `#chasecrime`, and `#wanted` QA hashes force
+  scenarios in the Undergrid for screenshots.
 - **Slum-layer props:** city readability cues generated per seed — stacked
   balconies with neon rails, catwalks bridging close towers, hanging cables
   sagging over the boulevards, rooftop water tanks and vents, low alley
@@ -372,8 +376,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 115 tests: overclock scaling, ship perf migrations, WMD math, …
-node tests/smoke.test.js   # 173 tests: overclock endurance, boss perf upgrades, disembark cycle, …
+node tests/pure.test.js    # 120 tests: chaos intervention, overclock, ship perf, WMD math, …
+node tests/smoke.test.js   # 177 tests: incident rewards, wanted escalation, disembark cycle, …
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 

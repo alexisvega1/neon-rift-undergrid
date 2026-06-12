@@ -182,6 +182,13 @@
     text-shadow:0 0 12px rgba(255,225,77,.7);background:rgba(8,12,26,.72);
     padding:6px 16px;border:1px solid rgba(255,225,77,.4);border-radius:4px;
     display:none;pointer-events:none;}
+  #incidentHUD{position:fixed;top:118px;left:calc(26px + env(safe-area-inset-left));width:min(280px,78vw);
+    font-size:11px;letter-spacing:.14em;line-height:1.55;color:#dfe8ff;
+    background:rgba(8,12,26,.82);padding:10px 12px;border:1px solid rgba(255,59,107,.45);
+    border-radius:4px;display:none;pointer-events:none;box-shadow:0 0 18px rgba(255,59,107,.15);}
+  #incidentHUD .ih-type{color:#ff3b6b;font-size:12px;font-weight:700;letter-spacing:.2em;}
+  #incidentHUD .ih-status{color:var(--gold);}
+  #incidentHUD .ih-wanted{color:#ff3b6b;margin-top:4px;}
   #interactHint{position:fixed;bottom:calc(62px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
     font-size:15px;letter-spacing:.18em;color:var(--cyan);
     text-shadow:0 0 12px var(--cyan);display:none;}
@@ -476,6 +483,7 @@
     <div class="line"><span class="hudlabel">Signal</span><span class="hudvalue" id="citySignal">CLEAR</span></div>
   </div>
   <div id="activityHUD"></div>
+  <div id="incidentHUD"></div>
   <div id="interactHint"></div>
   <div id="cityHint">[WASD] move · [Shift] boost · [E] interact · [M] metro · [I] inventory · [J] journal</div>
 </div>
@@ -1757,16 +1765,17 @@ function chaosDistrictLanes(d){
   const midY=((d.y0+d.y1)/2),midX=((d.x0+d.x1)/2);
   return [{axis:'x',x0:d.x0,x1:d.x1,y:midY},{axis:'y',y0:d.y0,y1:d.y1,x:midX}];
 }
-function genChaosIncident(citySeed,dIdx,districts,crimeType,n){
+function genChaosIncident(citySeed,dIdx,districts,crimeType,n,blockFn){
   const d=districts[dIdx];
   const seed=((citySeed^hashStr('chaos'+dIdx+(n||0))^(crimeType?hashStr(crimeType):0))>>>0)||1;
   const rng=mulberry32(seed);
   const type=crimeType||chaosPickCrime(rng,d);
-  const pos=chaosAnchorPos(seed+11,d);
+  const pos=blockFn?chaosAnchorPosSafe(seed+11,d,blockFn):chaosAnchorPos(seed+11,d);
   const inc={
     id:seed,type,d:dIdx,x:pos.x,y:pos.y,t:0,seed,phase:'active',
     policeEta:CHAOS_POLICE_ETA_BASE+4+rng()*9,ambEta:CHAOS_AMB_ETA_BASE+5+rng()*11,
     policeArrived:false,ambArrived:false,notified:false,
+    playerHelped:false,playerKills:0,paid:false,
     actors:[],bullets:[],flashes:[],cars:[],duration:CHAOS_INCIDENT_TTL,
   };
   const facA=CHAOS_FACTIONS[Math.floor(rng()*CHAOS_FACTIONS.length)];
@@ -1827,7 +1836,8 @@ function chaosStepCar(car,inc,dt){
   }
   if(inc.lane&&car.lane){
     const span=car.lane.axis==='x'?(car.lane.x1-car.lane.x0):(car.lane.y1-car.lane.y0);
-    car.off=(car.off||0)+car.dir*car.spd*dt/Math.max(span,1);
+    const spdMul=car.fleeing?1.35:1;
+    car.off=(car.off||0)+car.dir*car.spd*spdMul*dt/Math.max(span,1);
     if(car.off>1||car.off<0){car.dir*=-1;car.off=clamp(car.off,0,1);}
     const p=streetVehiclePos({off:car.off,dir:car.dir,spd:car.spd,side:1,bob:0},car.lane,0);
     car.x=p.x+(car.role==='pursuer'?18:-18);car.y=p.y;car.aim=car.dir>0?0:Math.PI;
@@ -1839,7 +1849,7 @@ function chaosStepCar(car,inc,dt){
     car.aim=Math.atan2(dy,dx);
   }
   car.shootCd=Math.max(0,(car.shootCd||0)-dt);
-  if(car.side==='medic'||car.shootCd>0)return;
+  if(car.side==='medic'||car.shootCd>0||car.fleeing)return;
   let tgt=null,bd=99999;
   for(const o of inc.cars){
     if(o===car||o.side==='medic'||o.hp<=0)continue;
@@ -1870,12 +1880,17 @@ function chaosStepActor(a,inc,dt){
   }else if(a.role==='criminal'){
     const v=inc.actors.find(x=>x.role==='victim'&&x.alive);
     if(v){tx=v.x;ty=v.y;}
-    if(v&&Math.hypot(v.x-a.x,v.y-a.y)<28&&a.shootCd<=0){
+    if(a.fleeing||a.scared){
+      tx=inc.x+(a.x-inc.x)*2.2;ty=inc.y+(a.y-inc.y)*2.2;spd=(a.spd||95)+35;
+    }
+    if(v&&Math.hypot(v.x-a.x,v.y-a.y)<28&&a.shootCd<=0&&!a.fleeing){
       v.hp-=18;a.shootCd=0.8;
       inc.flashes.push({x:a.x,y:a.y,aim:Math.atan2(v.y-a.y,v.x-a.x),life:0.2,col:'#ff3b6b'});
     }
   }else if(a.role==='bystander'){
     tx=a.x+(a.x-inc.x);ty=a.y+(a.y-inc.y);spd=160;
+  }else if(a.fleeing){
+    tx=inc.x+(a.x-inc.x)*2.5;ty=inc.y+(a.y-inc.y)*2.5;spd=(a.spd||80)+30;
   }else if(a.side==='police'){
     let near=null,bd=99999;
     for(const o of inc.actors){
@@ -1930,10 +1945,13 @@ function stepChaosIncident(inc,dt,opts){
   const d=(opts&&opts.districts&&opts.districts[inc.d])||null;
   if(!inc.policeArrived&&inc.t>=inc.policeEta&&d)chaosSpawnPolice(inc,d);
   if(!inc.ambArrived&&inc.t>=inc.ambEta&&d)chaosSpawnAmbulance(inc,d);
-  const criminalsAlive=(inc.actors||[]).some(a=>a.alive&&a.hp>0&&(a.side==='criminal'||a.side==='gang_a'||a.side==='gang_b'))
-    ||(inc.cars||[]).some(c=>c.hp>0&&(c.side==='criminal'||c.side==='gang_a'||c.side==='gang_b'));
+  const cr=inc.actors.find(a=>a.role==='criminal');
+  const victim=inc.actors.find(a=>a.role==='victim'&&a.alive);
+  if(victim&&(!cr||!cr.alive||cr.hp<=0)&&!victim.rescued)victim.rescued=true;
+  const criminalsAlive=chaosCriminalsAlive(inc);
   if(inc.phase!=='aftermath'&&(!criminalsAlive||inc.t>=inc.duration)){
     inc.phase='aftermath';inc.endAt=inc.t+9;
+    if(!inc.resolution)inc.resolution=chaosResolveIncident(inc);
   }
   if(inc.phase==='aftermath'&&inc.t>=(inc.endAt||inc.duration))inc.phase='done';
   return inc;
@@ -1950,6 +1968,211 @@ function chaosFleeOffset(x,y,dIdx,incidents){
     ox+=dx/d*k;oy+=dy/d*k;
   }
   return {ox,oy};
+}
+const CHAOS_RESOLUTION_LABELS={saved_victim:'VICTIM SAVED',criminal_escaped:'CRIMINALS ESCAPED',
+  police_handled:'POLICE HANDLED',player_neutralized:'THREAT NEUTRALIZED',unresolved:'UNRESOLVED'};
+const CHAOS_MARKER_ICON={victim:'★',criminal:'✕',police:'◆',medic:'+',rescued:'✓',flee:'→'};
+const CHAOS_MARKER_COLOR={victim:'#ffe14d',criminal:'#ff3b6b',police:'#3df2ff',medic:'#3df2ff',rescued:'#7dff8a',flee:'#ff9b3d'};
+function chaosIsCriminalActor(a){
+  return !!(a&&a.alive&&a.hp>0&&(a.side==='criminal'||a.side==='gang_a'||a.side==='gang_b'));
+}
+function chaosIsThreatCar(c){
+  return !!(c&&c.hp>0&&c.side!=='medic'&&c.side!=='police'&&(c.side==='criminal'||c.side==='gang_a'||c.side==='gang_b'));
+}
+function chaosIsProtectedActor(a){
+  return !!(a&&a.alive&&a.hp>0&&(a.role==='victim'||a.role==='bystander'||a.side==='police'||a.role==='police'));
+}
+function chaosCriminalsAlive(inc){
+  return (inc.actors||[]).some(chaosIsCriminalActor)||(inc.cars||[]).some(chaosIsThreatCar);
+}
+function chaosActorMarker(a){
+  if(!a||a.hp<=0||!a.alive)return a&&a.rescued?'rescued':null;
+  if(a.rescued)return 'rescued';
+  if(a.fleeing)return 'flee';
+  if(a.role==='victim')return 'victim';
+  if(a.side==='police'||a.role==='police')return 'police';
+  if(chaosIsCriminalActor(a))return 'criminal';
+  return null;
+}
+function chaosCarMarker(c){
+  if(!c||c.hp<=0)return null;
+  if(c.side==='medic'||c.role==='ambulance')return 'medic';
+  if(c.side==='police')return 'police';
+  if(chaosIsThreatCar(c))return c.fleeing?'flee':'criminal';
+  return null;
+}
+function chaosAnchorPosSafe(seed,d,blockFn){
+  const rng=mulberry32((seed>>>0)||1);
+  const halfH=575;
+  const x0=(d&&d.x0)||0,x1=(d&&d.x1)||400;
+  const y0=(d&&d.y0!=null)?d.y0:(((d&&d.cy)!=null)?d.cy-halfH:0);
+  const y1=(d&&d.y1!=null)?d.y1:(((d&&d.cy)!=null)?d.cy+halfH:400);
+  const midX=(x0+x1)/2,midY=(y0+y1)/2;
+  for(let i=0;i<28;i++){
+    const x=x0+90+rng()*(x1-x0-180),y=y0+90+rng()*(y1-y0-180);
+    if(!blockFn||!blockFn(x,y,36))return {x,y};
+  }
+  return {x:midX,y:midY};
+}
+function chaosIncidentDist(px,py,inc){return Math.hypot(px-inc.x,py-inc.y);}
+function chaosNearestIncident(incidents,px,py,dIdx,maxDist){
+  maxDist=maxDist||420;
+  let best=null,bd=maxDist*maxDist;
+  for(const inc of incidents||[]){
+    if(!chaosIncidentActive(inc)||inc.d!==dIdx)continue;
+    const d2=dist2(px,py,inc.x,inc.y);
+    if(d2<bd){bd=d2;best=inc;}
+  }
+  return best;
+}
+function chaosIncidentHud(inc,px,py){
+  if(!inc)return null;
+  const dist=Math.round(chaosIncidentDist(px,py,inc));
+  const eta=Math.max(0,Math.ceil((inc.policeEta||0)-inc.t));
+  const status=inc.resolution?(CHAOS_RESOLUTION_LABELS[inc.resolution]||String(inc.resolution).toUpperCase())
+    :inc.phase==='aftermath'?'RESOLVING'
+    :!chaosCriminalsAlive(inc)?'CONTAINED'
+    :inc.playerHelped?'ASSISTING'
+    :inc.policeArrived?'POLICE ON SCENE'
+    :eta>0?'DISPATCH '+eta+'s':'ACTIVE';
+  return {type:CHAOS_CRIME_LABELS[inc.type]||inc.type,dist,status,eta,phase:inc.phase,resolution:inc.resolution||null};
+}
+function chaosResolveIncident(inc){
+  if(inc.resolution)return inc.resolution;
+  const playerHelped=!!(inc.playerHelped||inc.playerKills);
+  const victims=(inc.actors||[]).filter(a=>a.role==='victim');
+  const victimSaved=victims.some(a=>a.rescued||(a.alive&&a.hp>0));
+  if(!chaosCriminalsAlive(inc)){
+    if(inc.type==='robbery'&&victimSaved&&playerHelped)return 'saved_victim';
+    if((inc.playerKills||0)>0)return 'player_neutralized';
+    if(inc.policeArrived)return 'police_handled';
+    return playerHelped?'player_neutralized':'police_handled';
+  }
+  if(inc.t>=(inc.duration||52))return 'criminal_escaped';
+  return 'unresolved';
+}
+function chaosInterventionReward(inc,resolution){
+  if(!resolution)return 0;
+  const base={robbery:18,rampage:28,shootout:24,chase:22}[inc.type]||16;
+  if(resolution==='saved_victim')return base+8;
+  if(resolution==='player_neutralized')return base+Math.min(24,(inc.playerKills||0)*4);
+  if(resolution==='police_handled'&&inc.playerHelped)return Math.max(6,Math.floor(base*0.35));
+  return 0;
+}
+function chaosRepShifts(inc,resolution,district){
+  const out={},owner=district&&district.faction;
+  if(resolution==='saved_victim'||resolution==='player_neutralized'){
+    if(owner)out[owner]=6;
+    out.aurora=(out.aurora||0)+2;
+  }else if(resolution==='police_handled'&&inc.playerHelped){
+    if(owner)out[owner]=3;
+  }else if(resolution==='criminal_escaped'||resolution==='unresolved'){
+    if(owner)out[owner]=-2;
+  }
+  return out;
+}
+function chaosChronicleLine(inc,resolution,districtName,ignored){
+  const label=(CHAOS_CRIME_LABELS[inc.type]||inc.type).toLowerCase();
+  const place=districtName||'the grid';
+  if(ignored)return 'A '+label+' in '+place+' burned out while you stood nearby.';
+  if(resolution==='saved_victim')return 'You saved a victim during a '+label+' in '+place+'.';
+  if(resolution==='player_neutralized')return 'You shut down a '+label+' in '+place+'.';
+  if(resolution==='police_handled')return 'Responders handled a '+label+' in '+place+(inc.playerHelped?' with your help.':'.');
+  if(resolution==='criminal_escaped')return 'Criminals escaped a '+label+' in '+place+'.';
+  return 'A '+label+' in '+place+' faded unresolved.';
+}
+function wantedEscalate(wanted,reason){
+  wanted=wanted||{level:0,timer:0,flags:[]};
+  const bump={civilian:2,responder:3,assault:1}[reason]||1;
+  const level=clamp((wanted.level||0)+bump,0,5);
+  return {level,timer:38+level*16,flags:(wanted.flags||[]).concat(reason).slice(-8)};
+}
+function wantedTick(wanted,dt){
+  if(!wanted||!(wanted.level>0))return wanted||{level:0,timer:0,flags:[]};
+  let timer=(wanted.timer||0)-dt,level=wanted.level;
+  if(timer<=0&&level>0){level=Math.max(0,level-1);timer=level>0?28:0;}
+  return {level,timer,flags:wanted.flags||[]};
+}
+function wantedLabel(w){return !w||!w.level?'':('WANTED ×'+w.level);}
+function chaosPlayerStrike(inc,targetKind,idx,dmg,source){
+  let wantedReason=null,killed=false,helped=false;
+  if(targetKind==='actor'){
+    const a=inc.actors[idx];
+    if(!a||!a.alive)return {wantedReason:null,killed:false,helped:false};
+    if(chaosIsProtectedActor(a)&&!chaosIsCriminalActor(a)){
+      wantedReason=(a.side==='police'||a.role==='police')?'responder':'civilian';
+    }else if(chaosIsCriminalActor(a)){
+      helped=true;inc.playerHelped=true;a.hp-=dmg;
+      if(a.hp<=0){a.alive=false;a.killedBy=source||'player';inc.playerKills=(inc.playerKills||0)+1;killed=true;}
+    }
+  }else if(targetKind==='car'){
+    const c=inc.cars[idx];
+    if(!c||c.hp<=0)return {wantedReason:null,killed:false,helped:false};
+    if(c.side==='police')wantedReason='responder';
+    else if(chaosIsThreatCar(c)){
+      helped=true;inc.playerHelped=true;c.hp-=dmg;
+      if(c.hp<=0){c.killedBy=source||'player';inc.playerKills=(inc.playerKills||0)+1;killed=true;}
+    }
+  }
+  return {wantedReason,killed,helped};
+}
+function chaosFootMeleeHits(inc,px,py,range){
+  range=range||58;const hits=[];
+  for(let i=0;i<(inc.actors||[]).length;i++){
+    const a=inc.actors[i];if(!a||!a.alive||a.veh!=null)continue;
+    if(Math.hypot(a.x-px,a.y-py)<=range)hits.push({kind:'actor',idx:i});
+  }
+  for(let i=0;i<(inc.cars||[]).length;i++){
+    const c=inc.cars[i];if(!c||c.hp<=0)continue;
+    if(Math.hypot(c.x-px,c.y-py)<=range+18)hits.push({kind:'car',idx:i});
+  }
+  return hits;
+}
+function chaosFootRifleHits(inc,px,py,aim,range){
+  range=range||FOOT_RIFLE_RANGE;const hits=[];
+  for(let i=0;i<(inc.actors||[]).length;i++){
+    const a=inc.actors[i];if(!a||!a.alive||a.veh!=null)continue;
+    const dx=a.x-px,dy=a.y-py,d=Math.hypot(dx,dy);
+    if(d>range)continue;
+    let da=Math.atan2(dy,dx)-aim;while(da>Math.PI)da-=Math.PI*2;while(da<-Math.PI)da+=Math.PI*2;
+    if(Math.abs(da)<0.24)hits.push({kind:'actor',idx:i});
+  }
+  for(let i=0;i<(inc.cars||[]).length;i++){
+    const c=inc.cars[i];if(!c||c.hp<=0)continue;
+    const dx=c.x-px,dy=c.y-py,d=Math.hypot(dx,dy);
+    if(d>range+30)continue;
+    let da=Math.atan2(dy,dx)-aim;while(da>Math.PI)da-=Math.PI*2;while(da<-Math.PI)da+=Math.PI*2;
+    if(Math.abs(da)<0.28)hits.push({kind:'car',idx:i});
+  }
+  return hits;
+}
+function chaosVehicleRam(inc,px,py,spd,boost){
+  const hits=[],ramSpd=Math.abs(spd||0)+(boost?80:0);
+  if(ramSpd<55)return hits;
+  const dmg=12+ramSpd*0.08;
+  for(let i=0;i<(inc.cars||[]).length;i++){
+    const c=inc.cars[i];if(!c||c.hp<=0)continue;
+    if(Math.hypot(c.x-px,c.y-py)<44)hits.push({kind:'car',idx:i,dmg:dmg*(c.side==='police'?0.6:1.2)});
+  }
+  for(let i=0;i<(inc.actors||[]).length;i++){
+    const a=inc.actors[i];if(!a||!a.alive||a.veh!=null)continue;
+    if(Math.hypot(a.x-px,a.y-py)<36)hits.push({kind:'actor',idx:i,dmg:dmg*(chaosIsCriminalActor(a)?1.4:0.8)});
+  }
+  return hits;
+}
+function chaosVehicleScare(inc,px,py,spd,boost){
+  const r=boost?190:120;
+  if(Math.hypot(px-inc.x,py-inc.y)>r+80)return 0;
+  let n=0;
+  for(const a of inc.actors||[]){
+    if(!chaosIsCriminalActor(a)||!a.alive)continue;
+    if(Math.hypot(a.x-px,a.y-py)<r){a.fleeing=true;a.spd=(a.spd||80)+40;n++;}
+  }
+  for(const c of inc.cars||[]){
+    if(!chaosIsThreatCar(c))continue;
+    if(Math.hypot(c.x-px,c.y-py)<r+40){c.fleeing=true;c.spd=Math.max(90,(c.spd||160)-25);n++;}
+  }
+  return n;
 }
 function garageSpotFor(d){ /* bay entrance beside each district metro */
   if(!d||!d.station)return null;
@@ -2349,7 +2572,8 @@ const QA_HASHES=['#demo','#demo2','#city','#citydlg','#characters','#citizens','
   '#garage','#highlevel','#map','#metromap','#apartment','#apartmentinside','#apartmentt3','#race','#ship','#shipdemo',
   '#touch','#touchcity','#touchrun','#workshop','#2p5d','#isodemo','#cockpit','#cockpitdamage','#cockpitrun','#3d',
   '#3dcity','#3dcockpit','#3dapartment','#3dactivity','#3dmetro','#3dperf',
-  '#airtraffic','#3dairtraffic','#penthouseairtraffic','#vfx','#3dvehicles','#onfoot','#porsche','#hostiles','#chaos','#3dvehicle','#3dvehicle-fallback'];
+  '#airtraffic','#3dairtraffic','#penthouseairtraffic','#vfx','#3dvehicles','#onfoot','#porsche','#hostiles','#chaos',
+  '#robbery','#rampage','#shootout','#chasecrime','#wanted','#3dvehicle','#3dvehicle-fallback'];
 function isQAHash(h){return typeof h==='string'&&QA_HASHES.indexOf(h)>=0;}
 /* ---- cockpit combat math (pure) ----
    Coordinates: threats live in a normalized flight corridor — x,y in [-1,1]
@@ -5614,6 +5838,7 @@ function updateHUD(){
 const DW=980,DH=1150;
 const SIGN_GLYPHS='ネオリフ電脳市場鋼雨光霊';
 let city=null,cityPanel=null,nearThing=null,lastDistrict=null,shopFromCity=false,cityAct=null,cityActVel={vx:0,vy:0},cityChaosTimer=11;
+let sessionWanted={level:0,timer:0,flags:[]};
 const cityPos={x:0,y:40,aim:0,d:2};
 const drive3d={spd:0}; /* vehicle-relative driving state (3D street mode only) */
 let metroSelectIdx=2,cityMode='street',cityPresent='vehicle',footCam='third',
@@ -5719,27 +5944,112 @@ function maybeSpawnChaosIncident(force){
     const hot=chaosDistrictWeight(city.districts[cityPos.d],eventIn);
     if(roll>0.42+hot*0.12)return;
   }
-  const dIdx=force&&typeof force==='number'?force:pickChaosDistrict(((city.seed^Math.floor(menuT*0.41))>>>0),city.districts,eventIn);
-  city.chaos.push(genChaosIncident(city.seed,dIdx,city.districts,null,city.chaos.length));
+  let crimeType=null,dIdx;
+  if(typeof force==='string'){crimeType=force;dIdx=4;}
+  else dIdx=force&&typeof force==='number'?force:pickChaosDistrict(((city.seed^Math.floor(menuT*0.41))>>>0),city.districts,eventIn);
+  city.chaos.push(genChaosIncident(city.seed,dIdx,city.districts,crimeType,city.chaos.length,(x,y,r)=>hitsBuilding(x,y,r)));
+}
+function finishChaosIncident(inc){
+  if(!inc||inc.paid)return;
+  inc.paid=true;
+  const d=city&&city.districts[inc.d];
+  const resolution=inc.resolution||chaosResolveIncident(inc);
+  inc.resolution=resolution;
+  const cores=chaosInterventionReward(inc,resolution);
+  if(cores>0&&!QA_MODE){
+    SAVE.cores+=cores;
+    notify('+'+cores+' cores — incident assist');
+    persist();
+  }
+  const shifts=chaosRepShifts(inc,resolution,d);
+  if(!QA_MODE){
+    let touched=false;
+    for(const f in shifts){
+      SAVE.rep[f]=clamp((SAVE.rep[f]||0)+shifts[f],-100,99999);
+      touched=true;
+    }
+    if(touched)persist();
+  }
+  const major=inc.type==='rampage'||inc.type==='shootout'||inc.type==='chase';
+  if(!QA_MODE&&(major||resolution!=='police_handled'))
+    logWorld(chaosChronicleLine(inc,resolution,d&&d.name,!!inc.ignoredNearby));
+}
+function chaosFootAttack(){
+  if(!city||state!=='city'||cityPresent!=='foot')return;
+  const incs=(city.chaos||[]).filter(i=>i.d===cityPos.d&&chaosIncidentActive(i));
+  for(const inc of incs){
+    if(footWeaponMode==='rifle'){
+      if(footCombat.burst<=0)continue;
+      const hits=chaosFootRifleHits(inc,cityPos.x,cityPos.y,cityPos.aim);
+      for(const h of hits){
+        const r=chaosPlayerStrike(inc,h.kind,h.idx,38,'player');
+        if(r.wantedReason)sessionWanted=wantedEscalate(sessionWanted,r.wantedReason);
+        if(r.killed)notify('THREAT NEUTRALIZED');
+      }
+    }else{
+      const ph=katanaSwingPhase(footCombat.swing);
+      if(!ph.hit)continue;
+      const hits=chaosFootMeleeHits(inc,cityPos.x,cityPos.y,58);
+      for(const h of hits){
+        const r=chaosPlayerStrike(inc,h.kind,h.idx,h.kind==='car'?45:55,'player');
+        if(r.wantedReason)sessionWanted=wantedEscalate(sessionWanted,r.wantedReason);
+        if(r.killed)notify('THREAT NEUTRALIZED');
+      }
+    }
+  }
+}
+function chaosVehicleInteract(dt){
+  if(!city||cityPresent!=='vehicle')return;
+  const incs=(city.chaos||[]).filter(i=>i.d===cityPos.d&&chaosIncidentActive(i));
+  for(const inc of incs){
+    if(chaosVehicleScare(inc,cityPos.x,cityPos.y,drive3d.spd,boostState.active)>0&&!inc.playerHelped)
+      inc.playerHelped=true;
+    const rams=chaosVehicleRam(inc,cityPos.x,cityPos.y,drive3d.spd,boostState.active);
+    for(const ram of rams){
+      const r=chaosPlayerStrike(inc,ram.kind,ram.idx,ram.dmg,'vehicle');
+      if(r.wantedReason)sessionWanted=wantedEscalate(sessionWanted,r.wantedReason);
+      if(r.killed)notify('RAM TAKEDOWN');
+    }
+  }
 }
 function stepCityChaos(dt){
   if(!city||state!=='city')return;
   city.chaos=city.chaos||[];
+  sessionWanted=wantedTick(sessionWanted,dt);
   cityChaosTimer-=dt;
   if(cityChaosTimer<=0){cityChaosTimer=CHAOS_SPAWN_INTERVAL*(0.55+Math.random()*0.85);maybeSpawnChaosIncident();}
   const live=[];
   for(const inc of city.chaos){
+    if(inc.d===cityPos.d&&chaosIncidentActive(inc)){
+      const dist=chaosIncidentDist(cityPos.x,cityPos.y,inc);
+      if(dist<280){
+        inc.nearbyT=(inc.nearbyT||0)+dt;
+        if(inc.nearbyT>8&&!inc.playerHelped&&(inc.type==='rampage'||inc.type==='shootout'))
+          inc.ignoredNearby=true;
+      }
+    }
     stepChaosIncident(inc,dt,{districts:city.districts,menuT});
+    if(inc.phase==='done'&&!inc.paid)finishChaosIncident(inc);
     if(inc.phase!=='done')live.push(inc);
     if(!inc.notified&&Math.hypot(cityPos.x-inc.x,cityPos.y-inc.y)<320){
       inc.notified=true;
-      notify('⚠ '+CHAOS_CRIME_LABELS[inc.type]+' — responders en route');
+      notify('⚠ '+CHAOS_CRIME_LABELS[inc.type]+' — intervene or wait for dispatch');
     }
   }
   city.chaos=live;
 }
+function drawChaosMarker(x,y,marker){
+  const icon=CHAOS_MARKER_ICON[marker],col=CHAOS_MARKER_COLOR[marker];
+  if(!icon)return;
+  ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.fillStyle=col;
+  ctx.shadowColor=col;ctx.shadowBlur=8;
+  ctx.fillText(icon,x,y-20);
+  ctx.shadowBlur=0;
+}
 function drawChaosActor(a,t){
-  const col=a.side==='police'?'#3df2ff':a.faction?(CHAOS_FACTION_COLORS[a.faction]||'#ff3b6b'):a.role==='trooper'?'#d8dce6':'#ff3b6b';
+  const marker=chaosActorMarker(a);
+  const col=marker?(CHAOS_MARKER_COLOR[marker]||'#ff3b6b')
+    :(a.side==='police'?'#3df2ff':a.faction?(CHAOS_FACTION_COLORS[a.faction]||'#ff3b6b'):a.role==='trooper'?'#d8dce6':'#ff3b6b');
   ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.aim||0);
   if(a.role==='trooper'){
     ctx.fillStyle='#e8eaef';ctx.fillRect(-9,-6,18,12);
@@ -5753,6 +6063,7 @@ function drawChaosActor(a,t){
   ctx.globalCompositeOperation='lighter';
   drawGlow(a.x,a.y,12+(a.shootCd<=0.05?8:0),col,0.2);
   ctx.globalCompositeOperation='source-over';
+  if(marker)drawChaosMarker(a.x,a.y,marker);
 }
 function drawCityChaos(camx,camy){
   if(!city||!city.chaos||!city.chaos.length)return;
@@ -5771,6 +6082,19 @@ function drawCityChaos(camx,camy){
       const chassisId=c.kind==='lapd'?'lapd':c.kind==='delivery'?'retro88':'hypercar';
       const col=c.side==='police'?'#1a2744':c.side==='medic'?'#8b0000':c.side==='gang_b'?'#b96bff':'#ff3b6b';
       drawInterceptor(c.x,c.y,c.aim||0,{chassis:chassisId,color:col,t:menuT,scale:0.72,boost:0.4});
+      const cm=chaosCarMarker(c);
+      if(cm)drawChaosMarker(c.x,c.y-8,cm);
+      if(c.side==='police'&&Math.sin(menuT*8+c.seed*0.01)>0){
+        ctx.globalCompositeOperation='lighter';
+        drawGlow(c.x-8,c.y,10,Math.sin(menuT*12)>0?'#ff3b3b':'#3df2ff',0.55);
+        drawGlow(c.x+8,c.y,10,Math.sin(menuT*12+1)>0?'#3df2ff':'#ff3b3b',0.55);
+        ctx.globalCompositeOperation='source-over';
+      }
+      if(c.side==='medic'&&Math.sin(menuT*5+c.seed)>0.2){
+        ctx.globalCompositeOperation='lighter';
+        drawGlow(c.x,c.y+6,14,'#7dff8a',0.45);
+        ctx.globalCompositeOperation='source-over';
+      }
     }
     for(const a of inc.actors||[]){
       if(!a.alive||a.hp<=0||a.veh!=null)continue;
@@ -5913,6 +6237,7 @@ function enterCity(dIdx){
   garageReturn=null;aptReturn=null;
   drive3d.spd=0;
   cityChaosTimer=8;
+  sessionWanted={level:0,timer:0,flags:[]};
   if(city)city.chaos=[];
   resetBoost();
   show(null);
@@ -5998,6 +6323,21 @@ function updateActivityHUD(){
     el.textContent='CHASE — shake them · '+left+'s';
   else el.textContent=(ACTIVITY_LABELS[cityAct.type]||cityAct.type).toUpperCase()+' · '+left+'s';
 }
+function updateIncidentHUD(){
+  const el=$('incidentHUD');
+  if(!el)return;
+  if(!city||state!=='city'||cityMode!=='street'||cityPanel||cityAct){
+    el.style.display='none';return;
+  }
+  const inc=chaosNearestIncident(city.chaos,cityPos.x,cityPos.y,cityPos.d);
+  if(!inc){el.style.display='none';return;}
+  const hud=chaosIncidentHud(inc,cityPos.x,cityPos.y);
+  el.style.display='block';
+  const wl=wantedLabel(sessionWanted);
+  el.innerHTML='<div class="ih-type">⚠ '+hud.type+'</div>'
+    +'<div>'+hud.dist+'m · '+hud.status+(hud.eta>0&&hud.status.indexOf('DISPATCH')<0?' · dispatch '+hud.eta+'s':'')+'</div>'
+    +(wl?'<div class="ih-wanted">'+wl+'</div>':'');
+}
 function cityUpdate(dt){
   if(cityInputBlocked())return;
   if(cityMode==='garage'){
@@ -6028,6 +6368,7 @@ function cityUpdate(dt){
   updateActivityHUD();
   stepAirConvoy(dt);
   stepCityChaos(dt);
+  updateIncidentHUD();
   const sp=300;
   let mx=0,my=0;
   if(keys['w']||keys['arrowup'])my-=1;
@@ -6057,6 +6398,7 @@ function cityUpdate(dt){
       if(mv.blocked||!mv.moved)drive3d.spd*=Math.exp(-7*dt);
       clampCityCamera();
     }
+    chaosVehicleInteract(dt);
   } else if(onFoot){
     footCombat=footWeaponMode==='rifle'
       ?footRifleStep(footCombat,false,dt)
@@ -6414,6 +6756,7 @@ function footAttack(){
         patrols[i].hp=(patrols[i].hp||100)-38;
         if(patrols[i].hp<=0)notify((patrols[i].role==='knight'?'KNIGHT':'TROOPER')+' NEUTRALIZED');
       }
+      chaosFootAttack();
       SFX.shoot&&SFX.shoot();
     }
     return;
@@ -6430,6 +6773,7 @@ function footAttack(){
           if(patrols[i].hp<=0)notify((patrols[i].role==='knight'?'KNIGHT':'TROOPER')+' NEUTRALIZED');
         }
       }
+      chaosFootAttack();
     }
     if(cityAct&&cityAct.type==='ambush')cityAct.chase=Math.max(0,(cityAct.chase||0)-0.08);
     SFX.shoot&&SFX.shoot();
@@ -10429,6 +10773,8 @@ function r3dUpdateChaos(){
     const o=R3D.chaosMeshes.pop();
     if(o&&o.mesh)R3D.scene.remove(o.mesh);
     if(o&&o.cars)for(const c of o.cars)if(c&&c.mesh)R3D.scene.remove(c.mesh);
+    if(o&&o.markers)for(const m of o.markers)if(m&&m.mesh)R3D.scene.remove(m.mesh);
+    if(o&&o.flashes)for(const f of o.flashes)if(f&&f.mesh)R3D.scene.remove(f.mesh);
   }
   visible.forEach((inc,vi)=>{
     if(!R3D.chaosMeshes[vi]){
@@ -10437,15 +10783,18 @@ function r3dUpdateChaos(){
       const flare=new T.Mesh(new T.SphereGeometry(2.2,8,8),new T.MeshBasicMaterial({color:0xff3b6b,transparent:true,opacity:0.35}));
       g.add(flare);g.userData.flare=flare;
       R3D.scene.add(g);
-      R3D.chaosMeshes[vi]={mesh:g,incId:inc.id,cars:[]};
+      R3D.chaosMeshes[vi]={mesh:g,incId:inc.id,cars:[],markers:[],flashes:[]};
     }
     const slot=R3D.chaosMeshes[vi];
     if(slot.incId!==inc.id){
       slot.incId=inc.id;
       for(const c of slot.cars)if(c&&c.mesh)R3D.scene.remove(c.mesh);
-      slot.cars=[];
+      for(const m of slot.markers)if(m&&m.mesh)R3D.scene.remove(m.mesh);
+      for(const f of slot.flashes)if(f&&f.mesh)R3D.scene.remove(f.mesh);
+      slot.cars=[];slot.markers=[];slot.flashes=[];
     }
     slot.mesh.position.set(inc.x*S3,1.2,inc.y*S3);
+    slot.mesh.visible=inc.d===cityPos.d;
     if(slot.mesh.userData.flare){
       slot.mesh.userData.flare.material.opacity=0.22+(inc.phase==='respond'?0.18:0.08);
       slot.mesh.userData.flare.material.color.set(inc.type==='chase'?0xff9b3d:0xff3b6b);
@@ -10458,13 +10807,63 @@ function r3dUpdateChaos(){
         const mesh=r3dBuildVehicleMesh(spec,pal);
         mesh.scale.setScalar(0.7);
         R3D.scene.add(mesh);
-        slot.cars[ci]={mesh};
+        slot.cars[ci]={mesh,lights:null};
+        if(car.side==='police'||car.side==='medic'){
+          const T=R3D.T,lg=new T.Group();
+          const l1=new T.Mesh(new T.SphereGeometry(0.18,6,6),new T.MeshBasicMaterial({color:0xff3b3b,transparent:true,opacity:0.9}));
+          const l2=new T.Mesh(new T.SphereGeometry(0.18,6,6),new T.MeshBasicMaterial({color:0x3df2ff,transparent:true,opacity:0.9}));
+          l1.position.set(0.55,0.55,0.2);l2.position.set(-0.55,0.55,0.2);
+          lg.add(l1,l2);mesh.add(lg);slot.cars[ci].lights=lg;
+        }
       }
       const m=slot.cars[ci].mesh;
       m.visible=inc.d===cityPos.d;
       m.position.set(car.x*S3,0.35,car.y*S3);
       m.rotation.y=Math.PI/2-(car.aim||0);
+      if(slot.cars[ci].lights){
+        const on=Math.sin(menuT*8+car.seed*0.01)>0;
+        slot.cars[ci].lights.children[0].material.opacity=on?0.95:0.15;
+        slot.cars[ci].lights.children[1].material.opacity=on?0.15:0.95;
+        if(car.side==='medic'){
+          slot.cars[ci].lights.children[0].material.color.set(0x7dff8a);
+          slot.cars[ci].lights.children[1].material.color.set(0xffffff);
+        }
+      }
     });
+    let mi=0;
+    for(const a of inc.actors||[]){
+      if(!a.alive||a.hp<=0||a.veh!=null)continue;
+      const mk=chaosActorMarker(a);
+      if(!mk)continue;
+      if(!slot.markers[mi]){
+        const T=R3D.T;
+        const col=CHAOS_MARKER_COLOR[mk]||'#ff3b6b';
+        const hex=parseInt(String(col).replace('#',''),16);
+        const sp=new T.Sprite(new T.SpriteMaterial({color:hex,transparent:true,opacity:0.92,depthWrite:false}));
+        sp.scale.set(1.4,1.4,1);
+        R3D.scene.add(sp);
+        slot.markers[mi]={mesh:sp,marker:mk};
+      }
+      const sp=slot.markers[mi].mesh;
+      sp.visible=inc.d===cityPos.d;
+      sp.position.set(a.x*S3,2.1+(mk==='flee'?Math.sin(menuT*6)*0.15:0),a.y*S3);
+      mi++;
+    }
+    let fi=0;
+    for(const f of inc.flashes||[]){
+      if(!slot.flashes[fi]){
+        const T=R3D.T;
+        const mesh=new T.Mesh(new T.SphereGeometry(0.35,6,6),
+          new T.MeshBasicMaterial({color:0xffe14d,transparent:true,opacity:0.85}));
+        R3D.scene.add(mesh);
+        slot.flashes[fi]={mesh};
+      }
+      const fm=slot.flashes[fi].mesh;
+      fm.visible=inc.d===cityPos.d&&f.life>0;
+      fm.position.set(f.x*S3,1.4,f.y*S3);
+      fm.material.opacity=clamp(f.life*6,0,1);
+      fi++;
+    }
   });
 }
 /* boost trail sprites + speed-line streaks */
@@ -11396,11 +11795,43 @@ if(HASH==='#chaos'){
   setTimeout(()=>{
     if(state!=='city'||!city)return;
     maybeSpawnChaosIncident(4);
-    maybeSpawnChaosIncident(4);
-    const inc=genChaosIncident(city.seed,4,city.districts,'chase',city.chaos.length);
+    maybeSpawnChaosIncident('shootout');
+    const inc=genChaosIncident(city.seed,4,city.districts,'chase',city.chaos.length,(x,y,r)=>hitsBuilding(x,y,r));
     city.chaos.push(inc);
-    notify('CITY CHAOS — robberies · shootouts · chases · late police & ambulance');
+    notify('CITY CHAOS — intervene on foot or ram from your ship · dispatch always late');
   },500);
+}
+['robbery','rampage','shootout','chase'].forEach(cr=>{
+  const hash='#'+ (cr==='chase'?'chasecrime':cr);
+  if(HASH===hash){
+    SAVE.settings.sound=false;
+    SAVE.settings.visualMode='3d';
+    enterCity(4);
+    for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
+    setTimeout(()=>{
+      if(state!=='city'||!city)return;
+      const inc=genChaosIncident(city.seed,4,city.districts,cr,0,(x,y,r)=>hitsBuilding(x,y,r));
+      cityPos.x=inc.x+40;cityPos.y=inc.y;
+      city.chaos=[inc];
+      notify('INCIDENT — '+CHAOS_CRIME_LABELS[cr]+' · [Space] fight · vehicle ram/boost scares perps');
+    },500);
+  }
+});
+if(HASH==='#wanted'){
+  SAVE.settings.sound=false;
+  enterCity(4);
+  for(const id of DISTRICT_IDS)if(SAVE.discovered.indexOf(id)<0)SAVE.discovered.push(id);
+  setTimeout(()=>{
+    if(state!=='city'||!city)return;
+    disembarkVehicle();
+    const inc=genChaosIncident(city.seed,4,city.districts,'robbery',0,(x,y,r)=>hitsBuilding(x,y,r));
+    city.chaos=[inc];
+    cityPos.x=inc.x;cityPos.y=inc.y;
+    const v=inc.actors.find(a=>a.role==='victim');
+    if(v)chaosPlayerStrike(inc,'actor',inc.actors.indexOf(v),10,'player');
+    sessionWanted=wantedEscalate(sessionWanted,'civilian');
+    notify('WANTED DEMO — attacked a civilian · session-only escalation');
+  },600);
 }
 if(HASH==='#3dvehicle'){
   SAVE.settings.sound=false;
@@ -11724,6 +12155,11 @@ window.__TEST={
   districtStreetLanes,cityStreetTraffic,
   CHAOS_CRIME_IDS,CHAOS_CRIME_LABELS,genChaosIncident,stepChaosIncident,chaosIncidentActive,
   chaosDistrictWeight,pickChaosDistrict,chaosSpawnRoll,chaosFleeOffset,stepCityChaos,maybeSpawnChaosIncident,
+  chaosIsCriminalActor,chaosIsThreatCar,chaosIsProtectedActor,chaosCriminalsAlive,chaosActorMarker,chaosCarMarker,
+  chaosAnchorPosSafe,chaosIncidentDist,chaosNearestIncident,chaosIncidentHud,chaosResolveIncident,
+  chaosInterventionReward,chaosRepShifts,chaosChronicleLine,wantedEscalate,wantedTick,wantedLabel,
+  chaosPlayerStrike,chaosFootMeleeHits,chaosFootRifleHits,chaosVehicleRam,chaosVehicleScare,
+  finishChaosIncident,chaosFootAttack,chaosVehicleInteract,getSessionWanted:()=>sessionWanted,
   getCityPresent:()=>cityPresent,getFootCam:()=>footCam,getParkedVehicle:()=>parkedVehicle,
   getCityMode:()=>cityMode,cityControlHint,r3dPrimeCityView,
   disembarkVehicle,embarkVehicle,enterGarageBay,exitGarageBay,footAttack,
