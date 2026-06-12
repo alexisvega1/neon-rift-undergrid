@@ -30,6 +30,8 @@ new Function(`${m[1]}
     validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
     VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, cockpitCameraPose,
     levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
+    WIN_TIME, defaultShipPerf, sanitizeShipPerf, bossPerfGrant, shipPerfLabel, SHIP_PERF_KEYS,
+    overclockHpScale, shouldOfferOverclock, wmdEliteMult,
     VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
     vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
     heroShipVariant, HERO_SHIP_ROLES,
@@ -68,6 +70,8 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
   VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, cockpitCameraPose,
   levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
+  WIN_TIME, defaultShipPerf, sanitizeShipPerf, bossPerfGrant, shipPerfLabel, SHIP_PERF_KEYS,
+  overclockHpScale, shouldOfferOverclock, wmdEliteMult,
   VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
   vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
   heroShipVariant, HERO_SHIP_ROLES,
@@ -256,6 +260,37 @@ t('mergeSave v10: luxury ground cars valid but not auto-granted', () => {
   assert(!out.garage.owned.includes('ferr488'), '488 must be purchased');
   assert(chassisIsGroundOnly('lapd') && !canRiftDiveWithChassis('lapd'));
 });
+
+t('mergeSave v11: ship performance upgrades sanitize safely', () => {
+  const out = mergeSave({ v: 10, cores: 50, shipPerf: { dmg: 3, hull: 99, spd: -2, junk: 5 } });
+  assert(out.v === SAVE_VERSION, 'v10 did not migrate to v11');
+  assert(out.shipPerf.dmg === 3 && out.shipPerf.hull === 99 && out.shipPerf.spd === 0);
+  assert(typeof out.stats.overclockBest === 'number' && typeof out.stats.overclockKills === 'number');
+});
+
+t('boss performance grants cycle permanent upgrade keys', () => {
+  const g1 = bossPerfGrant(1), g2 = bossPerfGrant(2), g3 = bossPerfGrant(3);
+  assert(g1.key === 'dmg' && g1.levels === 1);
+  assert(g2.key === 'hull' && g2.levels === 1);
+  assert(g3.key === 'spd' && g3.levels === 2);
+  assert(shipPerfLabel(g1.key).indexOf('Reactor') >= 0);
+});
+
+t('overclock scaling rises after the 10:00 seal window', () => {
+  assert(overclockHpScale(600, 600) === 1);
+  assert(overclockHpScale(720, 600) > 1.4);
+  assert(shouldOfferOverclock(600, false, false, 600));
+  assert(!shouldOfferOverclock(599, false, false, 600));
+  assert(!shouldOfferOverclock(700, true, false, 600));
+});
+
+t('WMD weapons hit elites and bosses harder', () => {
+  assert(wmdEliteMult(false, false) === 1);
+  assert(wmdEliteMult(true, false) === 1.65);
+  assert(wmdEliteMult(false, true) === 2.4);
+  assert(wmdEliteMult(true, true, 2) === 4.8);
+});
+
 t('foot patrol hostiles chase and rifle hits', () => {
   const ps = genFootPatrols(42, { id: 'undergrid', x0: 0, y0: 0, x1: 400, cy: 200, danger: 5 }, 2);
   assert(ps.length === 2 && ps[0].role, 'patrols spawn');

@@ -56,7 +56,9 @@ saved.
   shard gathering, level sprints, endurance) ending in that faction's titan.
 - Finished chains roll over into **procedural bounties**, seeded and endless.
 - Finish all three chains and The Broker offers the finale: *Seal the Rift* —
-  survive a full 10:00 dive.
+  survive a full 10:00 dive — then choose **Overclock** to keep fighting with
+  escalating pressure and rack up marathon kill counts, or seal the rift and
+  collect loot immediately.
 
 ### Cursed cyberware
 Twenty rule-breaking systems, each with a real price: Rift Parasite (+120% damage,
@@ -81,9 +83,14 @@ be salvaged into scrap, circuits, and prisms, then upgraded in-place so favorite
 items keep their identity while their affixes scale upward.
 
 ### Combat (the dive)
-Unchanged at its core: WASD to steer, six auto-firing weapons, passive modules,
-level-up drafts, elites, three scheduled bosses, permanent Armory upgrades, win at
-10:00. District modifiers, equipped gear, and mild chassis bonuses now feed into
+Unchanged at its core: WASD to steer, nine auto-firing weapons (including three
+WMD unlocks: Flak Storm, Void Lance, Singularity Bomb), passive modules,
+level-up drafts, elites, three scheduled bosses, permanent Armory upgrades. Survive
+**10:00** to seal the rift — or enter **Overclock** and push for a marathon kill
+count with rising enemy pressure. Boss kills drop richer loot, workshop materials,
+and **permanent ship performance** (Reactor Output, Ablation Plating, Ion
+Thrusters, Coolant Grid, Tractor Array) that stack across all future dives.
+District modifiers, equipped gear, and mild chassis bonuses now feed into
 it. Level scaling continues into extreme levels; if every normal weapon/passive is
 maxed, drafts roll into prestige damage, repairs, rerolls, or core payouts instead
 of dead choices.
@@ -365,8 +372,8 @@ discovered districts, city seed — persists in `localStorage`, and saves are
 ## Development
 
 ```sh
-node tests/pure.test.js    # 111 tests: migrations, vehicle manifest, level chase camera roll lock, city chaos, …
-node tests/smoke.test.js   # 170 tests: 3D apartment zones, emergent street crime, vehicle-relative driving, …
+node tests/pure.test.js    # 115 tests: overclock scaling, ship perf migrations, WMD math, …
+node tests/smoke.test.js   # 173 tests: overclock endurance, boss perf upgrades, disembark cycle, …
 bash tests/run20.sh        # 20 consecutive smoke runs (flake check)
 ```
 

@@ -458,6 +458,14 @@
   <button id="btnMenu">Return to City</button>
 </div>
 
+<div id="overclock" class="screen dimbg">
+  <h2 style="color:#7dff8a">RIFT SEALED</h2>
+  <p class="dim">10:00 survived — the breach is closed. Push into overclock and rack up kills?</p>
+  <div id="overclockStats" class="statline"></div>
+  <button id="btnOverclock" class="big">⚡ Overclock — Keep Fighting</button>
+  <button id="btnSealNow">Seal Rift &amp; Collect Loot</button>
+</div>
+
 <div id="cityhud">
   <div id="districtName"><div class="dn" id="dnName"></div><div class="df" id="dnFaction"></div></div>
   <div id="cityCores" class="cores"></div>
@@ -1355,10 +1363,44 @@ function clampChaseCameraY(camY,camXWorld,camZWorld,hitsBuildingFn){
   if(hitsBuildingFn&&hitsBuildingFn(camXWorld,camZWorld,10))y=Math.max(y,9);
   return y;
 }
+/* ---- overclock endurance + permanent ship performance (pure) ---- */
+const WIN_TIME=600;
+const SHIP_PERF_KEYS=['dmg','hull','spd','cdr','mag'];
+const SHIP_PERF_LABELS={dmg:'Reactor Output',hull:'Ablation Plating',spd:'Ion Thrusters',cdr:'Coolant Grid',mag:'Tractor Array'};
+function defaultShipPerf(){return {dmg:0,hull:0,spd:0,cdr:0,mag:0};}
+function sanitizeShipPerf(raw){
+  const out=defaultShipPerf();
+  if(raw&&typeof raw==='object')for(const k of SHIP_PERF_KEYS){
+    const v=raw[k];
+    if(typeof v==='number'&&isFinite(v))out[k]=clamp(Math.floor(v),0,99);
+  }
+  return out;
+}
+function shipPerfLabel(key){return SHIP_PERF_LABELS[key]||key;}
+function bossPerfGrant(bossKillNum){
+  const n=Math.max(1,Math.floor(bossKillNum)||1);
+  const order=['dmg','hull','spd','cdr','mag'];
+  return {key:order[(n-1)%order.length],levels:n>=3?2:1};
+}
+function overclockHpScale(t,winTime){
+  winTime=winTime==null?WIN_TIME:winTime;
+  if(t<=winTime)return 1;
+  return 1+Math.pow((t-winTime)/120,1.35)*0.85;
+}
+function shouldOfferOverclock(t,offered,overclock,winTime){
+  return t>=(winTime==null?WIN_TIME:winTime)&&!offered&&!overclock;
+}
+function wmdEliteMult(elite,boss,base){
+  base=base==null?1:base;
+  if(boss)return base*2.4;
+  if(elite)return base*1.65;
+  return base;
+}
 /* ---- combat VFX state math (pure) ----
    Every weapon gets charge / firing / projectile / impact states the renderer
    can read. Damage numbers are untouched — this layer is presentation state. */
 const VFX_RAIL_CHARGE=0.5;   /* seconds of railgun wind-up before the beam */
+const VFX_VOID_CHARGE=0.42;
 function railChargeVfx(t01){
   const k=clamp(t01,0,1);
   return {glow:k*k,reticle:1-0.72*k,fire:k>=1};
@@ -1366,6 +1408,10 @@ function railChargeVfx(t01){
 function weaponHudStatus(w,inFlight){
   if(w.id==='rail'&&(w.charge||0)>0)
     return {label:'CHARGING',frac:clamp((w.charge||0)/VFX_RAIL_CHARGE,0,1)};
+  if(w.id==='voidlance'&&(w.charge||0)>0)
+    return {label:'ARMING',frac:clamp((w.charge||0)/VFX_VOID_CHARGE,0,1)};
+  if(w.id==='singularity'&&(w.charge||0)>0)
+    return {label:'COLLAPSING',frac:clamp((w.charge||0)/0.55,0,1)};
   if(w.id==='seeker'&&(inFlight||0)>0)
     return {label:inFlight+' IN FLIGHT',frac:1};
   if(w.id==='orbit')return {label:'ACTIVE',frac:1};
@@ -2038,7 +2084,7 @@ function eliteRaceEntryCost(raceLevel){return Math.max(60,220-(raceLevel||0)*25)
    save step-by-step to the current version; mergeSave() then sanitizes
    field-by-field, filling anything missing with defaults. New features add
    fields and a migration step — they never remove or rename old fields. */
-const SAVE_VERSION=10;
+const SAVE_VERSION=11;
 const MIGRATIONS={
   /* v1 (arena era) -> v2 (city era): cores/meta/stats/settings carry over;
      the RPG fields (inventory, rep, quests, world…) are new and filled with
@@ -2089,6 +2135,16 @@ const MIGRATIONS={
   8:s=>{s.v=9;return s;},
   /* v9 -> v10 (luxury garage + foot patrols): new ground cars; no auto-grant. */
   9:s=>{s.v=10;return s;},
+  /* v10 -> v11 (overclock + ship perf): permanent boss upgrades + endurance stats. */
+  10:s=>{
+    s.v=11;
+    if(!s.shipPerf||typeof s.shipPerf!=='object')s.shipPerf=defaultShipPerf();
+    if(s.stats&&typeof s.stats==='object'){
+      if(typeof s.stats.overclockBest!=='number')s.stats.overclockBest=0;
+      if(typeof s.stats.overclockKills!=='number')s.stats.overclockKills=0;
+    }
+    return s;
+  },
 };
 const CYBER_IDS=['rift_parasite','glass_array','quantum_echo','ghost_protocol','blackout_core',
   'berserker_loop','vampiric_shunt','overclock','tractor_worm','chrono_stutter',
@@ -2109,10 +2165,10 @@ function migrateSave(raw){
   }
   return raw;
 }
-function defaultSave(){return {v:SAVE_VERSION,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0},settings:{sound:true,party:1,visualMode:'classic'},
+function defaultSave(){return {v:SAVE_VERSION,cores:0,meta:{},stats:{best:0,kills:0,runs:0,wins:0,overclockBest:0,overclockKills:0},settings:{sound:true,party:1,visualMode:'classic'},
   citySeed:0,uidc:1,rep:{kessler:0,aurora:0,forge:0},
   inventory:[],equip:{augment:null,shell:null,chip:null},
-  materials:defaultMaterials(),consumables:defaultConsumables(),garage:defaultGarage(),
+  materials:defaultMaterials(),consumables:defaultConsumables(),garage:defaultGarage(),shipPerf:defaultShipPerf(),
   workshop:defaultWorkshop(),cityStats:defaultCityStats(),properties:defaultProperties(),
   quests:{active:{},done:[],bounties:{kessler:0,aurora:0,forge:0}},
   cyberOwned:[],cyberEquipped:[],
@@ -2126,7 +2182,7 @@ function mergeSave(raw){
     const v=raw.meta[k];
     if(typeof v==='number'&&isFinite(v))s.meta[k]=Math.max(0,Math.floor(v));
   }
-  if(raw.stats&&typeof raw.stats==='object')for(const k of['best','kills','runs','wins']){
+  if(raw.stats&&typeof raw.stats==='object')for(const k of['best','kills','runs','wins','overclockBest','overclockKills']){
     const v=raw.stats[k];
     if(typeof v==='number'&&isFinite(v)&&v>=0)s.stats[k]=v;
   }
@@ -2156,6 +2212,7 @@ function mergeSave(raw){
   s.materials=sanitizeMaterials(raw.materials);
   s.consumables=sanitizeConsumables(raw.consumables);
   s.garage=sanitizeGarage(raw.garage);
+  s.shipPerf=sanitizeShipPerf(raw.shipPerf);
   s.workshop=sanitizeWorkshop(raw.workshop);
   s.cityStats=sanitizeCityStats(raw.cityStats);
   s.properties=sanitizeProperties(raw.properties);
@@ -2898,6 +2955,12 @@ const WEAPONS={
     tip:'A piercing lance through everything in a line. Devastating single-direction damage.'},
   seeker:{name:'Seeker Swarm',icon:'➶',color:'#ff9b3d',max:5,unlock:'missiles',
     tip:'Homing missiles that explode on impact. Levels add missiles and blast damage.'},
+  flak:{name:'Flak Storm',icon:'✸',color:'#ff5d5d',max:5,unlock:'flakstorm',wmd:true,
+    tip:'Shrapnel cone shreds swarms and elite escorts. High pierce, short cycle.'},
+  voidlance:{name:'Void Lance',icon:'◈',color:'#b96bff',max:5,unlock:'voidlance',wmd:true,
+    tip:'Wide antimatter lance. Devastating vs elites and bosses.'},
+  singularity:{name:'Singularity Bomb',icon:'◎',color:'#ff2bd6',max:5,unlock:'singularity',wmd:true,
+    tip:'Collapsing gravity well erases heavy formations and bullet curtains.'},
 };
 const PASSIVES={
   power:{name:'Overcharge',icon:'☄',color:'#ff5d5d',max:5,tip:'+12% weapon damage.'},
@@ -2919,6 +2982,9 @@ const META_ITEMS=[
   {id:'reroll',icon:'⟳',name:'Probability Drive',desc:'+1 upgrade reroll per run',max:8,base:60},
   {id:'railgun',icon:'☰',name:'Unlock · Railgun',desc:'Adds the Railgun to the upgrade pool',max:1,base:150},
   {id:'missiles',icon:'➶',name:'Unlock · Seeker Swarm',desc:'Adds homing missiles to the upgrade pool',max:1,base:150},
+  {id:'flakstorm',icon:'✸',name:'Unlock · Flak Storm',desc:'Anti-swarm shrapnel for elite escorts',max:1,base:180},
+  {id:'voidlance',icon:'◈',name:'Unlock · Void Lance',desc:'Wide lance that melts elites and bosses',max:1,base:220},
+  {id:'singularity',icon:'◎',name:'Unlock · Singularity Bomb',desc:'Gravity-collapse ordnance vs heavy fire',max:1,base:260},
 ];
 const CHASSIS_DEFS={
   skiff:{name:'Rift Skiff',tag:'default rift runner',color:'#3df2ff',trail:'#3df2ff',cost:0,bonus:'balanced baseline',mods:{}},
@@ -3873,7 +3939,6 @@ const BOSSES=[
   {at:360,name:'HIEROPHANT',hp:5400,r:46,spd:56,dmg:26,color:'#b96bff',acts:['burst','summon','charge']},
   {at:540,name:'RIFTMAW',hp:11500,r:56,spd:66,dmg:34,color:'#ffe14d',acts:['burst','charge','summon','burst']},
 ];
-const WIN_TIME=600;
 
 /* ---------- game state ---------- */
 let state='menu';
@@ -3901,7 +3966,8 @@ function newPlayer(i,maxhp,party){
 function newRun(){
   const party=clamp(SAVE.settings.party||1,1,4);
   const cyber=SAVE.cyberEquipped.slice(0,3);
-  let maxhp=100+20*(SAVE.meta.vit||0)+Math.round(itemStat('hp'));
+  const perf=SAVE.shipPerf||defaultShipPerf();
+  let maxhp=100+20*(SAVE.meta.vit||0)+Math.round(itemStat('hp'))+8*(perf.hull||0);
   if(cyber.indexOf('glass_array')>=0)maxhp=Math.max(20,Math.round(maxhp*0.4));
   const players=[];
   for(let i=0;i<party;i++)players.push(newPlayer(i,maxhp,party));
@@ -3912,6 +3978,7 @@ function newRun(){
     lazUsed:false,ghostTrail:[],ghostCd:0,
     district:null,salvage:[],
     rerolls:SAVE.meta.reroll||0,choices:[],
+    overclock:false,overclockOffered:false,sealed:false,overclockKills:0,
     party,players,draftIdx:-1,draftPl:null,
     /* aliases so single-player code paths keep reading run.p / run.weapons */
     get p(){return this.players[0];},
@@ -3932,28 +3999,32 @@ function cwDmgMult(pl){
   if(cwHas('adrenal_cascade')&&pl.hp/pl.maxhp<0.3)m*=1.6;
   return m;
 }
-function dmgMult(pl){pl=pl||run.p;return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(pl.passives.power||0)+0.03*(pl.prestige||0))*(1+itemStat('dmg')/100)*(1+chassisMod('dmg'))*cwDmgMult(pl);}
+function dmgMult(pl){pl=pl||run.p;const perf=SAVE.shipPerf||defaultShipPerf();
+  return (1+0.08*(SAVE.meta.pow||0))*(1+0.12*(pl.passives.power||0)+0.03*(pl.prestige||0))*(1+itemStat('dmg')/100)*(1+chassisMod('dmg'))*(1+0.03*(perf.dmg||0))*cwDmgMult(pl);}
 function cdMult(pl){
   pl=pl||run.p;
+  const perf=SAVE.shipPerf||defaultShipPerf();
   let cw=1;
   if(cwHas('overclock'))cw*=1.45;
   if(cwHas('glass_array'))cw*=1.2;
-  return 1/((1+0.1*(pl.passives.haste||0))*(1+itemStat('cdr')/100)*(1+chassisMod('cdr'))*cw);
+  return 1/((1+0.1*(pl.passives.haste||0))*(1+itemStat('cdr')/100)*(1+chassisMod('cdr'))*(1+0.02*(perf.cdr||0))*cw);
 }
 function moveSpeed(pl){
   pl=pl||run.p;
+  const perf=SAVE.shipPerf||defaultShipPerf();
   let cw=1;
   if(cwHas('chrono_stutter'))cw*=0.85;
   if(cwHas('mirror_rig'))cw*=0.8;
   if(cwHas('adrenal_cascade')&&pl.hp/pl.maxhp<0.3)cw*=1.25;
-  return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(pl.passives.boots||0)+itemStat('spd')/100+chassisMod('spd'))*cw;
+  return 232*(1+0.05*(SAVE.meta.swift||0)+0.07*(pl.passives.boots||0)+itemStat('spd')/100+chassisMod('spd'))*(1+0.02*(perf.spd||0))*cw;
 }
 function pickupR(pl){
   pl=pl||run.p;
+  const perf=SAVE.shipPerf||defaultShipPerf();
   let cw=1;
   if(cwHas('ghost_protocol'))cw*=0.6;
   if(cwHas('tractor_worm'))cw*=3;
-  return 72*(1+0.3*(SAVE.meta.mag||0)+0.35*(pl.passives.magnet||0)+itemStat('mag')/100)*cw;
+  return 72*(1+0.3*(SAVE.meta.mag||0)+0.35*(pl.passives.magnet||0)+itemStat('mag')/100)*(1+0.04*(perf.mag||0))*cw;
 }
 function regenRate(pl){
   if(cwHas('vampiric_shunt'))return 0;
@@ -4052,6 +4123,7 @@ function splinterBlast(x,y,dmg){
 }
 function killEnemy(e){
   e.dead=true;run.kills++;
+  if(run.overclock)run.overclockKills++;
   if(cwHas('berserker_loop')){run.rage=Math.min(50,run.rage+1);run.rageT=4;}
   if(cwHas('vampiric_shunt'))for(const pl of run.players)if(!pl.down)cwHeal(pl,1);
   questEvent('kill',e.type);
@@ -4059,8 +4131,11 @@ function killEnemy(e){
   const dropMul=(run.district&&run.district.mod.drop)||1;
   if(e.boss){
     run.salvage.push(genItem(run.bossKills>=1?'epic':'rare'));
+    run.salvage.push(genItem(Math.random()<0.55?'epic':'rare'));
+    if(run.bossKills>=2||Math.random()<0.35)run.salvage.push(genItem('epic'));
     if(cwHas('pale_bargain'))run.salvage.push(genItem('epic'));
     run.caches.push({x:e.x+46,y:e.y});
+    if(Math.random()<0.4)run.caches.push({x:e.x-40,y:e.y+30});
   }
   else if(e.elite&&Math.random()<0.09*dropMul)
     run.salvage.push(genItem(Math.random()<0.25?'rare':'common'));
@@ -4077,12 +4152,17 @@ function killEnemy(e){
     run.hearts.push({x:e.x,y:e.y});
     addText(e.x,e.y,e.name+' DOWN',e.color,22);
     questEvent('boss',e.name);
+    grantBossRewards(run.bossKills);
     SFX.boss();
   } else if(Math.random()<0.022){
     run.hearts.push({x:e.x,y:e.y});
   }
 }
-function hpScale(t){return 1+(t/60)*0.45+Math.pow(t/300,2)*0.8;}
+function hpScale(t){
+  let s=1+(t/60)*0.45+Math.pow(t/300,2)*0.8;
+  if(run&&run.overclock&&t>WIN_TIME)s*=overclockHpScale(t,WIN_TIME);
+  return s;
+}
 function spawnEnemy(type,fx,fy){
   if(run.enemies.length>330)return null;
   const d=ENEMY_TYPES[type];if(!d)return null;
@@ -4211,6 +4291,71 @@ function fireWeaponsFor(p,dt){
       }
       w.cdMax=w.cd=(1.9-0.13*lvl)*cdMult(p);
       SFX.shoot();
+    }
+    else if(w.id==='flak'){
+      const t=nearestEnemy(p.x,p.y,500);
+      const base=t?Math.atan2(t.y-p.y,t.x-p.x):(p.aim||0);
+      const n=8+2*lvl;
+      for(let i=0;i<n;i++){
+        const a=base+(i-(n-1)/2)*0.11;
+        run.bullets.push({x:p.x,y:p.y,vx:Math.cos(a)*460,vy:Math.sin(a)*460,
+          dmg:(11+5*lvl)*M,r:3.5,life:0.85,pierce:lvl>=4?3:lvl>=2?2:1,color:WEAPONS.flak.color,src:'flak'});
+      }
+      run.fx.push({type:'muzzle',x:p.x,y:p.y,a:base,t:0.08,life:0.08,color:WEAPONS.flak.color});
+      w.cdMax=w.cd=(1.05-0.05*lvl)*cdMult(p);
+      run.shake=Math.min(7,run.shake+1.2);
+      SFX.shoot();
+    }
+    else if(w.id==='voidlance'){
+      const t=(w.chargeTgt&&!w.chargeTgt.dead)?w.chargeTgt:nearestEnemy(p.x,p.y,680);
+      if(!t){w.cd=0.25;w.charge=0;w.chargeTgt=null;continue;}
+      w.chargeTgt=t;
+      w.charge=(w.charge||0)+dt;
+      if(w.charge<VFX_VOID_CHARGE)continue;
+      w.charge=0;w.chargeTgt=null;
+      const a=Math.atan2(t.y-p.y,t.x-p.x);
+      const x2=p.x+Math.cos(a)*980,y2=p.y+Math.sin(a)*980;
+      const width=24+5*lvl,dmg=(38+17*lvl)*M;
+      for(const e of run.enemies)
+        if(!e.dead&&segDist(e.x,e.y,p.x,p.y,x2,y2)<width+e.r){
+          damageEnemy(e,dmg*wmdEliteMult(e.elite,e.boss),Math.cos(a)*30,Math.sin(a)*30,'voidlance');
+          burst(e.x,e.y,'#e0c4ff',10,340);
+        }
+      run.fx.push({type:'beam',x1:p.x,y1:p.y,x2,y2,t:0.24,life:0.24,color:'#d8b4ff',w:width});
+      run.fx.push({type:'flash',t:0.14,life:0.14,color:'200,120,255'});
+      run.shake=Math.min(14,run.shake+6);
+      SFX.nova();
+      w.cdMax=w.cd=(2.8-0.18*lvl)*cdMult(p);
+    }
+    else if(w.id==='singularity'){
+      let best=null,bestScore=-1;
+      for(const e of run.enemies){
+        if(e.dead)continue;
+        let score=(e.elite?4:1)+(e.boss?8:0)-Math.hypot(e.x-p.x,e.y-p.y)*0.002;
+        if(score>bestScore){bestScore=score;best=e;}
+      }
+      if(!best){w.cd=0.4;continue;}
+      w.chargeTgt=best;
+      w.charge=(w.charge||0)+dt;
+      if(w.charge<0.55)continue;
+      w.charge=0;
+      const cx=best.x,cy=best.y;
+      for(const e of run.enemies){
+        if(e.dead)continue;
+        const d=Math.hypot(e.x-cx,e.y-cy);
+        if(d<220+e.r){
+          const pull=clamp(1-d/240,0,1);
+          e.x+=(cx-e.x)*pull*0.35;e.y+=(cy-e.y)*pull*0.35;
+        }
+      }
+      run.rings.push({x:cx,y:cy,r:12,maxR:190+48*lvl,spd:480,
+        dmg:(26+13*lvl)*M,hit:new Set(),color:WEAPONS.singularity.color,src:'singularity',eliteMul:2.2});
+      run.rings.push({x:cx,y:cy,r:0,maxR:260+62*lvl,spd:360,delay:0.28,
+        dmg:(34+16*lvl)*M,hit:new Set(),color:'#ff2bd6',src:'singularity',eliteMul:2.6,delayLeft:0.28});
+      run.fx.push({type:'boomring',x:cx,y:cy,t:0.45,life:0.45,maxR:280,color:WEAPONS.singularity.color});
+      run.shake=Math.min(16,run.shake+8);
+      SFX.nova();
+      w.cdMax=w.cd=(6.2-0.32*lvl)*cdMult(p);
     }
     if(w.cd>0&&cwHas('quantum_echo')&&Math.random()<0.3)w.cd*=0.12;
   }
@@ -4341,7 +4486,9 @@ function update(dt){
             if(!e2.dead&&dist2(b.x,b.y,e2.x,e2.y)<b.aoe*b.aoe)damageEnemy(e2,b.dmg,0,0,b.src);
           b.dead=true;
         } else {
-          damageEnemy(e,b.dmg,0,0,b.src);
+          let dmg=b.dmg;
+          if(WEAPONS[b.src]&&WEAPONS[b.src].wmd)dmg*=wmdEliteMult(e.elite,e.boss);
+          damageEnemy(e,dmg,0,0,b.src);
           if(b.pierce>0)b.pierce--;else b.dead=true;
         }
         if(b.dead)break;
@@ -4350,8 +4497,12 @@ function update(dt){
   }
   run.bullets=run.bullets.filter(b=>!b.dead);
 
-  /* nova rings */
+  /* nova / singularity rings */
   for(const ring of run.rings){
+    if(ring.delayLeft!=null){
+      ring.delayLeft-=dt;
+      if(ring.delayLeft>0)continue;
+    }
     ring.r+=ring.spd*dt;
     for(const e of run.enemies){
       if(e.dead||ring.hit.has(e))continue;
@@ -4359,7 +4510,8 @@ function update(dt){
       if(Math.abs(d-ring.r)<e.r+20){
         ring.hit.add(e);
         const a=Math.atan2(e.y-ring.y,e.x-ring.x);
-        damageEnemy(e,ring.dmg,Math.cos(a)*46,Math.sin(a)*46,ring.src||'nova');
+        const mul=ring.eliteMul?wmdEliteMult(e.elite,e.boss,ring.eliteMul):1;
+        damageEnemy(e,ring.dmg*mul,Math.cos(a)*46,Math.sin(a)*46,ring.src||'nova');
       }
     }
   }
@@ -4512,10 +4664,20 @@ function update(dt){
     spawnBoss(BOSSES[run.bossIdx]);run.bossIdx++;
   }
 
-  /* win / lose / level up */
-  if(run.t>=WIN_TIME){endRun(true);return;}
+  /* win / lose / level up / overclock offer */
+  if(shouldOfferOverclock(run.t,run.overclockOffered,run.overclock,WIN_TIME)){
+    run.overclockOffered=true;
+    openOverclockChoice();
+    return;
+  }
   if(run.players.every(pl=>pl.down)){endRun(false);return;}
   if(run.pending>0)openLevelUp();
+  /* overclock pressure: faster spawns + bonus bosses */
+  if(run.overclock&&run.t>WIN_TIME){
+    run.spawnAcc+=dt*(0.75+Math.pow((run.t-WIN_TIME)/100,1.15));
+    if(!run.boss&&Math.random()<dt*0.014)
+      spawnBoss(BOSSES[Math.min(BOSSES.length-1,(run.bossIdx-1+Math.floor((run.t-WIN_TIME)/120))%BOSSES.length)]);
+  }
 }
 function pickType(t){
   const pool=['grunt','grunt'];
@@ -4782,18 +4944,53 @@ function startRun(district){
   if(usedBait)persist();
   SFX.click();
 }
+function grantBossRewards(bossKillNum){
+  const grant=bossPerfGrant(bossKillNum);
+  if(!SAVE.shipPerf)SAVE.shipPerf=defaultShipPerf();
+  SAVE.shipPerf[grant.key]=Math.min(99,(SAVE.shipPerf[grant.key]||0)+grant.levels);
+  if(!QA_MODE){
+    SAVE.materials.scrap=(SAVE.materials.scrap||0)+10+bossKillNum*8;
+    SAVE.materials.circuit=(SAVE.materials.circuit||0)+3+bossKillNum*3;
+    if(bossKillNum>=2)SAVE.materials.prism=(SAVE.materials.prism||0)+1+Math.floor(bossKillNum/2);
+    persist();
+  }
+  notify('BOSS SALVAGE — '+shipPerfLabel(grant.key)+' +'+grant.levels+' (permanent)');
+  if(run&&run.p)addText(run.p.x,run.p.y-58,shipPerfLabel(grant.key)+' +'+grant.levels,'#7dff8a',14);
+}
+function openOverclockChoice(){
+  run.sealed=true;
+  state='overclock';
+  $('overclockStats').innerHTML=
+    'survived <b>'+fmtTime(run.t)+'</b> · level <b>'+run.lvl+'</b> · <b>'+run.kills+'</b> kills'+
+    (run.bossKills?' · <b>'+run.bossKills+'</b> boss'+(run.bossKills>1?'es':'')+' destroyed':'');
+  show('overclock');
+  SFX.win();
+}
+function continueOverclock(){
+  run.overclock=true;
+  state='run';
+  show(null);
+  notify('OVERCLOCK ENGAGED — pressure rising · [P] pause to seal rift');
+  SFX.click();
+}
+function sealRiftNow(){endRun(true);}
 function endRun(won){
+  const sealed=won||run.sealed;
   questEvent('survive',run.t);
-  if(won)questEvent('win',1);
+  if(sealed)questEvent('win',1);
   const coreMul=((run.district&&run.district.mod.cores)||1)*(1+itemStat('cores')/100)
     *(cwHas('blackout_core')?1.6:1)*(cwHas('echo_wallet')?2:1);
-  const earned=Math.round(coresEarned(run.kills,run.t,run.bossKills,SAVE.meta.greed||0,won)*coreMul);
+  const earned=Math.round(coresEarned(run.kills,run.t,run.bossKills,SAVE.meta.greed||0,sealed)*coreMul);
   const passive=propertyPassiveIncome(SAVE.properties);
   SAVE.cores+=earned+passive;
   SAVE.stats.runs++;
   SAVE.stats.kills+=run.kills;
   if(run.t>SAVE.stats.best)SAVE.stats.best=Math.floor(run.t);
-  if(won)SAVE.stats.wins++;
+  if(sealed)SAVE.stats.wins++;
+  if(run.overclock){
+    SAVE.stats.overclockKills=(SAVE.stats.overclockKills||0)+run.overclockKills;
+    if(run.kills>(SAVE.stats.overclockBest||0))SAVE.stats.overclockBest=run.kills;
+  }
   advanceWorld();
   let salvageHtml='';
   const lootSet=new Set(run.salvage.map(it=>it.uid));
@@ -4803,8 +5000,8 @@ function endRun(won){
   const autoLine=auto.sold.length?'<br><span style="color:#ffe14d">Autosold '+auto.sold.length+' lower-value item'+(auto.sold.length>1?'s':'')+' for '+auto.cores+' cores</span>':'';
   persist();
   state='over';
-  $('overTitle').textContent=won?'RIFT SEALED':'SIGNAL LOST';
-  $('overTitle').style.color=won?'#7dff8a':'#ff3b6b';
+  $('overTitle').textContent=sealed?'RIFT SEALED':'SIGNAL LOST';
+  $('overTitle').style.color=sealed?'#7dff8a':'#ff3b6b';
   /* post-run systems report: which systems carried the dive */
   let report='';
   const entries=Object.keys(run.dmgBy).map(k=>[k,run.dmgBy[k]]).sort((a,b)=>b[1]-a[1]);
@@ -4824,6 +5021,7 @@ function endRun(won){
   $('overStats').innerHTML=
     'survived <b>'+fmtTime(run.t)+'</b> · level <b>'+run.lvl+'</b> · <b>'+run.kills+'</b> kills'+
     (run.bossKills?' · <b>'+run.bossKills+'</b> boss'+(run.bossKills>1?'es':'')+' destroyed':'')+
+    (run.overclock?'<br>overclock phase <b>'+run.overclockKills+'</b> kills · marathon best <b>'+(SAVE.stats.overclockBest||0)+'</b>':'')+
     '<br>best: <b>'+fmtTime(SAVE.stats.best)+'</b>'+
 	    cyberLine+
 	    (salvageHtml?'<br><br>SALVAGE — '+salvageHtml.slice(0,-3):'')+
@@ -4831,12 +5029,13 @@ function endRun(won){
 	    report;
   $('overEarn').textContent='+ '+earned+' ⬡ cores'+(passive?(' · +'+passive+' business income'):'');
   show('over');
-  won?SFX.win():SFX.die();
+  sealed?SFX.win():SFX.die();
 }
 function togglePause(){
   if(state==='run'){
     state='pause';
     let info='LV '+run.lvl+' · '+fmtTime(run.t)+' · '+run.kills+' kills';
+    if(run.overclock)info+=' · <span style="color:#ffe14d">OVERCLOCK</span>';
     for(const pl of run.players){
       info+='<br><br>';
       if(run.party>1)info+='<b style="color:'+pl.color+'">P'+(pl.i+1)+(pl.down?' · DOWN':'')+'</b><br>';
@@ -4844,8 +5043,10 @@ function togglePause(){
       const pas=Object.keys(pl.passives);
       if(pas.length)info+='<br>'+pas.map(id=>PASSIVES[id].icon+' '+PASSIVES[id].name+' <b>LV'+pl.passives[id]+'</b>').join('<br>');
     }
-    $('pauseInfo').innerHTML=info;
+    $('pauseInfo').innerHTML=info+(run.sealed&&!run.overclock?'<br><br><button id="btnPauseSeal" class="sbuy">Seal Rift (collect loot)</button>':'')+
+      (run.overclock?'<br><br><button id="btnPauseSeal" class="sbuy">Seal Rift &amp; exit overclock</button>':'');
     show('pause');
+    const ps=$('btnPauseSeal');if(ps)ps.onclick=()=>{sealRiftNow();};
   } else if(state==='pause'){
     state='run';show(null);
   }
@@ -5296,6 +5497,8 @@ $('btnParty').addEventListener('click',()=>{
   persist();refreshMenu();SFX.click();
 });
 $('btnAgain').addEventListener('click',()=>startRun(lastDistrict));
+$('btnOverclock').addEventListener('click',continueOverclock);
+$('btnSealNow').addEventListener('click',sealRiftNow);
 $('btnShop').addEventListener('click',()=>{shopFromCity=false;refreshShop();show('shop');SFX.click();});
 $('btnGarage').addEventListener('click',openGarage);
 $('btnShopBack').addEventListener('click',()=>{
@@ -5367,7 +5570,7 @@ function updateHUD(){
   }
   $('xpbar').style.width=clamp(run.xp/run.xpNext*100,0,100)+'%';
   $('lvltext').textContent='LV '+run.lvl;
-  $('timer').textContent=fmtTime(run.t);
+  $('timer').textContent=run.overclock?fmtTime(run.t)+' ⚡':fmtTime(run.t);
   $('kills').textContent=run.kills;
   $('cyberRow').textContent=run.cyber.map(id=>CYBERWARE[id].icon).join(' ')
     +(weaponsJammed()?' ⚠':'');
@@ -6148,7 +6351,19 @@ function disembarkVehicle(){
   cityPresent='foot';
   footCam='third';
   drive3d.spd=0;
-  if(use3D()){R3D.cam='chase';R3D.footCamSnap=true;r3dBuildAvatar();}
+  if(use3D()){
+    R3D.cam='chase';R3D.footCamSnap=true;
+    /* repurpose the active hull as the parked ship — never spawn a duplicate mesh */
+    if(R3D.vehicle){
+      R3D.parkedMesh=R3D.vehicle;
+      R3D.vehicle=null;
+      const py=r3dVehicleHoverY(parkedVehicle.chassis);
+      R3D.parkedMesh.position.set(sx*S3,py,sy*S3);
+      R3D.parkedMesh.rotation.y=Math.PI/2-aim;
+      R3D.parkedKey=r3dParkedVehicleKey();
+    }else r3dBuildParkedVehicle(true);
+    r3dBuildAvatar();
+  }
   notify('ON FOOT — [F] enter ship · [V] third person · [Space] katana · [E] interact');
   SFX.click();
 }
@@ -6161,7 +6376,16 @@ function embarkVehicle(){
   cityPresent='vehicle';
   parkedVehicle=null;
   drive3d.spd=0;
-  if(use3D())r3dBuildVehicle();
+  if(use3D()){
+    /* re-enter the parked hull mesh instead of spawning a second ship */
+    if(R3D.parkedMesh){
+      R3D.vehicle=R3D.parkedMesh;
+      R3D.parkedMesh=null;
+      R3D.parkedKey=null;
+      R3D.vehChassis=SAVE.garage.chassis;
+      R3D.vehTrail=SAVE.garage.trail;
+    }else r3dBuildVehicle();
+  }
   notify('SHIP ONLINE — WASD drive · [C] cockpit · [F] disembark');
   SFX.click();
 }
@@ -6240,7 +6464,7 @@ function exitGarageBay(embark){
     cityPresent='vehicle';
     parkedVehicle=null;
     drive3d.spd=0;
-    if(use3D())r3dBuildVehicle();
+    if(use3D()){r3dClearParkedMesh();r3dBuildVehicle();}
     notify('LAUNCHING '+selectedChassis().name);
   }else{
     cityPresent=ret.present||'foot';
@@ -7941,6 +8165,9 @@ function renderBuild(){
   const gear=SLOT_NAMES.map(s=>SAVE.equip[s]).filter(Boolean);
   html+='<div class="qentry"><span class="dim" style="letter-spacing:.25em">RIG GEAR</span><br>'+
     (gear.map(it=>'<span style="color:'+RARITIES[it.rarity].color+'">'+SLOT_INFO[it.slot].icon+' '+it.name+'</span>').join(' · ')||'<span class="dim">none</span>')+'</div>';
+  const perf=SAVE.shipPerf||defaultShipPerf();
+  html+='<div class="qentry"><span class="dim" style="letter-spacing:.25em">PERMANENT SHIP PERF</span><br>'+
+    SHIP_PERF_KEYS.map(k=>shipPerfLabel(k)+' <b>'+(perf[k]||0)+'</b>').join(' · ')+'</div>';
   html+='<div class="qentry cursed"><span class="cursedtext" style="letter-spacing:.25em">CURSED CYBERWARE · '+run.cyber.length+'/3</span><br>'+
     (run.cyber.length
       ?run.cyber.map(id=>'<b class="cursedtext">'+CYBERWARE[id].icon+' '+CYBERWARE[id].name+'</b><br><span style="color:#7dff8a;font-size:12px">'+CYBERWARE[id].power+'</span> · <span style="color:#ff5d7d;font-size:12px">'+CYBERWARE[id].curse+'</span>').join('<br>')
@@ -9718,10 +9945,21 @@ function r3dHighlightGaragePick(){
     if(p.lbl)p.lbl.material.opacity=sel?1:0.55;
   });
 }
-function r3dBuildParkedVehicle(){
+function r3dParkedVehicleKey(){
+  if(!parkedVehicle)return '';
+  const pv=parkedVehicle;
+  return pv.x+'|'+pv.y+'|'+pv.aim+'|'+pv.chassis+'|'+pv.trail;
+}
+function r3dClearParkedMesh(){
+  if(!R3D.parkedMesh)return;
+  if(R3D.parkedMesh!==R3D.vehicle)R3D.scene.remove(R3D.parkedMesh);
+  R3D.parkedMesh=null;R3D.parkedKey=null;
+}
+function r3dBuildParkedVehicle(force){
   if(!parkedVehicle||cityPresent!=='foot')return;
-  const T=R3D.T;
-  if(R3D.parkedMesh){R3D.scene.remove(R3D.parkedMesh);R3D.parkedMesh=null;}
+  const key=r3dParkedVehicleKey();
+  if(!force&&R3D.parkedMesh&&R3D.parkedKey===key)return;
+  if(R3D.parkedMesh&&R3D.parkedMesh!==R3D.vehicle){R3D.scene.remove(R3D.parkedMesh);R3D.parkedMesh=null;}
   r3dLoadHeroShip();
   r3dLoadGameGlbs();
   const id=parkedVehicle.chassis,tr=parkedVehicle.trail;
@@ -9734,6 +9972,7 @@ function r3dBuildParkedVehicle(){
   mesh.position.set(parkedVehicle.x*S3,py,parkedVehicle.y*S3);
   mesh.rotation.y=Math.PI/2-parkedVehicle.aim;
   R3D.parkedMesh=mesh;
+  R3D.parkedKey=key;
   R3D.scene.add(mesh);
 }
 function r3dOnGlbAssetReady(key){
@@ -9932,6 +10171,7 @@ function r3dAnimateHeroShip(g,t,thrust){
 }
 function r3dBuildVehicle(){
   const T=R3D.T;
+  r3dClearParkedMesh();
   if(R3D.vehicle)R3D.scene.remove(R3D.vehicle);
   r3dLoadHeroShip();
   r3dLoadGameGlbs();
@@ -10713,12 +10953,16 @@ function r3dFrame(dt){
     return;
   }
   if(R3D.citySeedBuilt!==city.seed)r3dBuildCity();
-  if(cityPresent==='vehicle'&&(!R3D.vehicle||R3D.vehChassis!==SAVE.garage.chassis||R3D.vehTrail!==SAVE.garage.trail))
-    r3dBuildVehicle();
+  if(cityPresent==='vehicle'){
+    if(R3D.parkedMesh)r3dClearParkedMesh();
+    if(!R3D.vehicle||R3D.vehChassis!==SAVE.garage.chassis||R3D.vehTrail!==SAVE.garage.trail)
+      r3dBuildVehicle();
+  }
   if(cityPresent==='foot'){
     if(!R3D.avatar)r3dBuildAvatar();
-    if(parkedVehicle)r3dBuildParkedVehicle();
-    else if(R3D.parkedMesh){R3D.scene.remove(R3D.parkedMesh);R3D.parkedMesh=null;}
+    if(parkedVehicle){
+      if(!R3D.parkedMesh||R3D.parkedKey!==r3dParkedVehicleKey())r3dBuildParkedVehicle();
+    }else r3dClearParkedMesh();
     if(R3D.vehicle){R3D.scene.remove(R3D.vehicle);R3D.vehicle=null;}
   }else if(R3D.avatar){R3D.scene.remove(R3D.avatar);R3D.avatar=null;R3D.katana=null;}
   /* vehicle pose from game state */
@@ -11411,8 +11655,10 @@ window.__TEST={
   ckProject,ckSpawnX,ckPickClass,CK_ENEMY_STATS,CK_ENEMY_IDS,
   startRun,update,render,updateHUD,
   spawnEnemy,spawnBoss,gainXP,buildChoices,applyChoice,pickCard,doReroll,
-  endRun,togglePause,buyMeta,refreshShop,keys,
-  BOSSES,WEAPONS,PASSIVES,META_ITEMS,
+  endRun,sealRiftNow,continueOverclock,openOverclockChoice,grantBossRewards,togglePause,buyMeta,refreshShop,keys,
+  BOSSES,WEAPONS,PASSIVES,META_ITEMS,WIN_TIME,
+  defaultShipPerf,sanitizeShipPerf,bossPerfGrant,shipPerfLabel,SHIP_PERF_KEYS,
+  overclockHpScale,shouldOfferOverclock,wmdEliteMult,VFX_VOID_CHARGE,
   /* RPG layer */
   genCity,enterCity,exitToTitle,cityUpdate,cityRender,interact,cityPos,
   getCity:()=>city,getCityPanel:()=>cityPanel,getNear:()=>nearThing,

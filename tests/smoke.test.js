@@ -233,20 +233,52 @@ t('surviving to 10:00 wins and pays the bonus', () => {
   const r = T.getRun();
   r.t = 599.99; r.p.hp = 99999; r.p.maxhp = 99999;
   step(5);
-  assert(T.state === 'over', 'run did not end at the win time');
+  assert(T.state === 'overclock', 'rift seal choice not offered at 10:00');
+  T.sealRiftNow();
+  assert(T.state === 'over', 'run did not end after sealing');
   assert(save.stats.wins === 1, 'win not counted');
   assert(save.cores - cores0 >= 250, 'win bonus not paid');
 });
 
+t('overclock mode keeps the run alive and tracks post-10:00 kills', () => {
+  T.startRun();
+  const r = T.getRun();
+  r.t = 600; r.overclockOffered = true; r.sealed = true;
+  T.continueOverclock();
+  assert(T.state === 'run' && r.overclock, 'overclock did not engage');
+  const k0 = r.kills;
+  T.spawnEnemy('grunt', r.p.x + 40, r.p.y);
+  for (let i = 0; i < 30; i++) {
+    const e = r.enemies[r.enemies.length - 1];
+    if (e && !e.dead) e.hp = 1;
+    step(1);
+  }
+  assert(r.kills > k0, 'overclock run should keep killing');
+  assert(r.overclockKills > 0, 'overclock kill counter missing');
+  T.sealRiftNow();
+});
+
+t('boss kills grant permanent ship performance upgrades', () => {
+  const perf0 = (T.getSave().shipPerf || T.defaultShipPerf()).dmg || 0;
+  T.startRun();
+  const r = T.getRun();
+  const b = T.spawnBoss(T.BOSSES[0]);
+  b.x = r.p.x + 20; b.y = r.p.y; b.hp = 0.01;
+  step(180);
+  assert(r.bossKills === 1, 'boss not killed');
+  assert((T.getSave().shipPerf.dmg || 0) >= perf0 + 1, 'boss did not grant permanent perf');
+  T.endRun(false);
+});
+
 t('save survives a reload (mergeSave round-trip through localStorage)', () => {
   const raw = JSON.parse(store.get('neonrift_save_v1'));
-  assert(raw.meta.vit === 1 && raw.stats.wins === 1 && raw.stats.runs >= 2);
+  assert(raw.meta.vit === 1 && raw.stats.wins >= 1 && raw.stats.runs >= 2);
 });
 
 t('long stress run: 30 simulated seconds with all weapons, no crash', () => {
   T.startRun();
   const r = T.getRun();
-  for (const id of ['orbit', 'bolt', 'nova', 'rail', 'seeker'])
+  for (const id of ['orbit', 'bolt', 'nova', 'rail', 'seeker', 'flak', 'voidlance', 'singularity'])
     T.applyChoice({ kind: 'w', id, lvl: 1 });
   for (const id of ['power', 'haste', 'magnet']) T.applyChoice({ kind: 'p', id, lvl: 1 });
   // unlock-gated weapons are applied directly here on purpose: stress every code path
@@ -460,11 +492,11 @@ t('boss kills always drop salvage into the run', () => {
   b.hp = 0.01; b.x = r.p.x + 120; b.y = r.p.y;
   step(120);
   assert(r.bossKills === 1, 'boss not killed');
-  assert(r.salvage.length === 1, 'boss dropped no salvage');
-  assert(r.salvage[0].rarity === 'rare', 'first boss should drop rare, got ' + r.salvage[0].rarity);
+  assert(r.salvage.length >= 1, 'boss dropped no salvage');
+  assert(r.salvage.some(it => it.rarity === 'rare' || it.rarity === 'epic'), 'boss loot should be valuable');
   const inv0 = T.getSave().inventory.length;
   T.endRun(false);
-  assert(T.getSave().inventory.length === inv0 + 1, 'salvage not banked at run end');
+  assert(T.getSave().inventory.length >= inv0 + 1, 'salvage not banked at run end');
 });
 
 t('autosell keeps stronger loot and sells weak items', () => {
@@ -2273,6 +2305,28 @@ t('enterCity restores vehicle presence after prior disembark', () => {
   T.enterCity(2);
   assert(T.getCityPresent() === 'vehicle', 're-enters driving');
   if (T.r3dPrimeCityView) T.r3dPrimeCityView(); /* no-op headless, must not throw */
+});
+
+t('disembark and re-embark return to the parked ship without leaving orphans', () => {
+  T.enterCity(2);
+  T.getDrive3d().spd = 0;
+  const sx = T.cityPos.x, sy = T.cityPos.y, sa = T.cityPos.aim || 0;
+  T.disembarkVehicle();
+  const pv = T.getParkedVehicle();
+  assert(pv && pv.x === sx && pv.y === sy && pv.aim === sa, 'parked ship recorded at exit point');
+  assert(T.getCityPresent() === 'foot', 'now on foot');
+  T.cityPos.x = pv.x;
+  T.cityPos.y = pv.y;
+  T.embarkVehicle();
+  assert(!T.getParkedVehicle(), 'parked record cleared on embark');
+  assert(T.getCityPresent() === 'vehicle', 'back in the ship');
+  assert(Math.abs(T.cityPos.x - sx) < 0.01 && Math.abs(T.cityPos.y - sy) < 0.01, 're-entered at parked coords');
+  T.disembarkVehicle();
+  assert(T.getParkedVehicle().x === sx, 'second disembark keeps the same parked spot');
+  T.cityPos.x = sx;
+  T.cityPos.y = sy;
+  T.embarkVehicle();
+  assert(T.getCityPresent() === 'vehicle', 'second embark works');
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
