@@ -7710,7 +7710,7 @@ function disembarkVehicle(){
     r3dBuildAvatar();
     r3dSyncVehicleMeshVisibility();
   }
-  notify('ON FOOT — [F] enter ship · [V] third person · [Space] katana · [E] interact');
+  notify('ON FOOT — [F] enter ship · [V] third person · [C] face cam · [G] swap weapon · [Space] attack · [E] interact');
   SFX.click();
 }
 function embarkVehicle(){
@@ -11392,23 +11392,38 @@ function r3dBuildAvatar(){
       body.userData.avatarMaterialsFlattened=true;
       body.traverse(o=>{
         if(o.isMesh&&o.material){
-          const conv=std=>new T.MeshLambertMaterial({
-            map:std.map||null,
-            color:std.color?std.color.clone():new T.Color(0xffffff),
-            transparent:!!std.transparent,
-            opacity:std.opacity!=null?std.opacity:1,
-            alphaMap:std.alphaMap||null,
-            alphaTest:std.alphaTest||0,
-            side:std.side!=null?std.side:T.FrontSide,
-            emissive:std.emissiveMap?new T.Color(0xffffff):(std.emissive?std.emissive.clone():new T.Color(0x000000)),
-            emissiveMap:std.emissiveMap||null,
-          });
+          const meshName=(o.name||'').toLowerCase();
+          const conv=std=>{
+            const isFace=/face_mat|eyes_inner|eyes_outer|eyelash/i.test(meshName);
+            const isGlow=/body_glow|cloth_glow|hair.*glow/i.test(meshName);
+            const m=new T.MeshLambertMaterial({
+              map:std.map||null,
+              color:std.color?std.color.clone():new T.Color(0xffffff),
+              transparent:!!std.transparent,
+              opacity:std.opacity!=null?std.opacity:1,
+              alphaMap:std.alphaMap||null,
+              alphaTest:std.alphaTest||0,
+              side:std.side!=null?std.side:T.FrontSide,
+              emissive:(isFace||!std.emissiveMap)?(std.emissive?std.emissive.clone():new T.Color(0x000000)):new T.Color(0xffffff),
+              emissiveMap:isFace?null:(std.emissiveMap||null),
+            });
+            m.emissiveIntensity=isFace?0.12:isGlow?0.55:0.35;
+            if(/eyelash|hair|cloth_alpha|eyes_outer/i.test(meshName)){
+              m.alphaTest=0.22;m.transparent=true;m.depthWrite=false;
+            }else if(m.transparent&&!m.alphaTest)m.depthWrite=false;
+            if(/eyes|eyelash/i.test(meshName))m.side=T.DoubleSide;
+            if(isFace)m.depthWrite=true;
+            return m;
+          };
           o.material=Array.isArray(o.material)?o.material.map(conv):conv(o.material);
           o.frustumCulled=false; /* skinned bbox doesn't track the animation */
         }
       });
     }
     g.add(body);
+    R3D.avatarIsGlb=true;
+    R3D.avatarHand=null;
+    body.traverse(o=>{if(!R3D.avatarHand&&o.isBone&&/wrist_r/i.test(o.name||''))R3D.avatarHand=o;});
     const clips=a.anims||[];
     if(clips.length){
       R3D.avatarMixer=new T.AnimationMixer(body);
@@ -11421,28 +11436,57 @@ function r3dBuildAvatar(){
     }
   }else{
     R3D.avatarMixer=null;
+    R3D.avatarIsGlb=false;
+    R3D.avatarHand=null;
     r3dGlbLog('player_avatar','warn','procedural runner fallback in use',{state:R3D.avatarState});
     g.add(r3dBuildCitizen(playerCitizenFor3D(),1.15));
   }
-  R3D.katana=r3dBuildKatana(g,trail);
-  R3D.rifle=r3dBuildFootRifle(g,trail);
+  const weaponParent=R3D.avatarHand||g;
+  R3D.katana=r3dBuildKatana(weaponParent,trail,!!R3D.avatarHand);
+  R3D.rifle=r3dBuildFootRifle(weaponParent,trail,!!R3D.avatarHand);
   R3D.muzzleFX=null;R3D.beamFX=null;
   const rim=new T.PointLight(trail||0x3df2ff,22,5);
   rim.position.set(0,1.15,0.25);g.add(rim);
   R3D.avatar=g;
   R3D.scene.add(g);
 }
-function r3dBuildKatana(parent,trail){
-  const T=R3D.T,g=new T.Group();
-  const blade=r3dBox(g,0.04,0.04,0.9,trail||0x3df2ff,true,0,0,0.45);
-  blade.material=new T.MeshBasicMaterial({color:trail||0x3df2ff,transparent:true,opacity:0.95});
-  r3dBox(g,0.07,0.07,0.14,0x1a1018,false,0,0,0.02);
-  g.position.set(0.28,0.95,0.15);
-  g.rotation.y=-0.4;
+function r3dBuildKatana(parent,trail,onHand){
+  /* Katana: group origin = grip center, blade along +Z (swing math rotates the
+     group, so the layout must keep blade=children[0] for the pulse). Flat
+     tapered blade + bright edge + tsuba + wrapped grip — not a square stick. */
+  onHand=!!onHand;
+  const T=R3D.T,g=new T.Group(),col=trail||0x3df2ff;
+  const blade=new T.Mesh(new T.BoxGeometry(0.014,0.05,0.72),
+    new T.MeshBasicMaterial({color:col,transparent:true,opacity:0.92}));
+  blade.position.set(0,0,0.52);
+  g.add(blade); /* children[0]: swing code pulses this material */
+  const edge=new T.Mesh(new T.BoxGeometry(0.005,0.016,0.72),
+    new T.MeshBasicMaterial({color:0xeaffff,transparent:true,opacity:0.8,depthWrite:false}));
+  edge.position.set(0,0.03,0.52);g.add(edge);
+  const tip=new T.Mesh(new T.ConeGeometry(0.024,0.085,4),
+    new T.MeshBasicMaterial({color:col,transparent:true,opacity:0.92}));
+  tip.rotation.x=Math.PI/2;tip.position.set(0,0,0.92);g.add(tip);
+  const tsuba=new T.Mesh(new T.CylinderGeometry(0.05,0.05,0.014,14),
+    new T.MeshLambertMaterial({color:0x232838}));
+  tsuba.rotation.x=Math.PI/2;tsuba.position.z=0.15;g.add(tsuba);
+  const grip=new T.Mesh(new T.CylinderGeometry(0.016,0.019,0.24,10),
+    new T.MeshLambertMaterial({color:0x100c16}));
+  grip.rotation.x=Math.PI/2;grip.position.z=0.02;g.add(grip);
+  for(let i=0;i<3;i++){
+    const band=new T.Mesh(new T.CylinderGeometry(0.0195,0.0195,0.012,10),
+      new T.MeshLambertMaterial({color:col}));
+    band.rotation.x=Math.PI/2;band.position.z=-0.04+i*0.07;g.add(band);
+  }
+  const pommel=new T.Mesh(new T.CylinderGeometry(0.021,0.021,0.026,10),
+    new T.MeshLambertMaterial({color:0x2c3344}));
+  pommel.rotation.x=Math.PI/2;pommel.position.z=-0.105;g.add(pommel);
+  if(onHand){g.position.set(0,0,0.04);g.rotation.set(-0.55,-0.3,0.12);}
+  else{g.position.set(0.28,0.95,0.15);g.rotation.y=-0.4;}
   parent.add(g);
   return g;
 }
-function r3dBuildFootRifle(parent,trail){
+function r3dBuildFootRifle(parent,trail,onHand){
+  onHand=!!onHand;
   const T=R3D.T,g=new T.Group();
   r3dLoadGlbAsset('weapon_bullpup');
   const a=R3D.glbAssets&&R3D.glbAssets.weapon_bullpup;
@@ -11451,21 +11495,26 @@ function r3dBuildFootRifle(parent,trail){
     const box=new T.Box3().setFromObject(gun);
     const sz=box.getSize(new T.Vector3());
     const longest=Math.max(sz.x,sz.y,sz.z,0.01);
-    if(longest>0.75)gun.scale.multiplyScalar(0.62/longest);
-    gun.position.set(0.18,0.05,0.08);
-    gun.rotation.set(0.1,0.35,0.05);
+    /* bullpup ~0.85 m at character scale — the old 0.62 cap read as a toy */
+    gun.scale.multiplyScalar(0.85/longest);
+    gun.updateMatrixWorld(true);
+    const b2=new T.Box3().setFromObject(gun);
+    const c2=b2.getCenter(new T.Vector3());
+    gun.position.sub(c2); /* center the hull: group origin = mid-gun, barrel ±Z */
     g.add(gun);
   }else{
-    r3dBox(g,0.42,0.1,0.1,0x141820,false,0.12,0,0);
-    r3dBox(g,0.06,0.06,0.28,trail||0x3df2ff,true,0.34,0,0);
+    g.userData.fallbackGun=true; /* upgraded by r3dOnGlbAssetReady when the GLB lands */
+    r3dBox(g,0.1,0.12,0.6,0x141820,false,0,0,0);
+    r3dBox(g,0.05,0.05,0.3,trail||0x3df2ff,true,0,0.02,0.4);
   }
-  g.position.set(0.24,0.92,0.2);
-  g.rotation.y=-0.25;
+  if(onHand){g.position.set(0,-0.02,0.05);g.rotation.set(0.08,0,0);}
+  else{g.position.set(0.24,0.92,0.2);g.rotation.y=-0.12;}
   parent.add(g);
   return g;
 }
 function r3dUpdateAvatar(dt,px,pz,aim){
-  if(!R3D.avatar)return;
+  const T=R3D.T; /* missing T here froze the game on the first slash/muzzle sprite */
+  if(!T||!R3D.avatar)return;
   const mvx=px-(R3D.avPrevX==null?px:R3D.avPrevX),mvz=pz-(R3D.avPrevZ==null?pz:R3D.avPrevZ);
   R3D.avPrevX=px;R3D.avPrevZ=pz;
   R3D.avatar.position.set(px,0,pz);
@@ -11509,14 +11558,14 @@ function r3dUpdateAvatar(dt,px,pz,aim){
           transparent:true,opacity:0.95,depthWrite:false}));
         spr.scale.set(0.55,0.55,1);
         R3D.rifle.add(spr);
-        spr.position.set(0.55,0.02,0.05);
+        spr.position.set(0,0.02,0.46); /* barrel runs +Z since the grip rework */
         R3D.muzzleFX=spr;
       }
       if(!R3D.beamFX){
         const beam=new T.Mesh(new T.CylinderGeometry(0.04,0.04,1,6),
           new T.MeshBasicMaterial({color:0xffe14d,transparent:true,opacity:0.85}));
         beam.rotation.x=Math.PI/2;
-        beam.position.set(0.95,0.02,0.05);
+        beam.position.set(0,0.02,0.95);
         R3D.rifle.add(beam);
         R3D.beamFX=beam;
       }
@@ -11622,10 +11671,17 @@ function r3dOnGlbAssetReady(key){
     if(R3D.garageScene)r3dBuildGarageBay();
     if(R3D.showroom){R3D.showroom=false;r3dBuildShowroom();}
   }
+  if(key==='weapon_bullpup'&&R3D.avatar&&R3D.rifle&&R3D.rifle.userData.fallbackGun){
+    /* the rifle built before its GLB landed — swap the placeholder for the real gun */
+    const vis=R3D.rifle.visible;
+    const wp=R3D.avatarHand||R3D.avatar;
+    if(R3D.rifle.parent)R3D.rifle.parent.remove(R3D.rifle);
+    R3D.rifle=r3dBuildFootRifle(wp,parseInt(selectedTrail().color.slice(1),16),!!R3D.avatarHand);
+    R3D.rifle.visible=vis;
+  }
   if(key==='npc_lila'||key==='npc_knight'){
     if(use3D()&&cityMode==='apartment')R3D.aptKeyBuilt=null;
   }
-  if(key==='weapon_bullpup'&&use3D()&&cityPresent==='foot'&&R3D.avatar)r3dBuildAvatar();
   if(key==='player_avatar'&&use3D()&&(cityPresent==='foot'||cityMode==='garage'))r3dBuildAvatar();
 }
 function r3dLoadHeroShip(){
@@ -13049,7 +13105,9 @@ function r3dFrame(dt){
       r3dBuildVehicle();
   }
   if(cityPresent==='foot'){
-    if(!R3D.avatar)r3dBuildAvatar();
+    /* self-heal: a fallback runner built during the GLB load race upgrades to
+       the real character the moment the asset is ready */
+    if(!R3D.avatar||(R3D.avatarState==='ready'&&!R3D.avatarIsGlb))r3dBuildAvatar();
     if(parkedVehicle){
       if(!R3D.parkedMesh||R3D.parkedKey!==r3dParkedVehicleKey())r3dBuildParkedVehicle();
     }else r3dClearParkedMesh();
@@ -13186,16 +13244,30 @@ function r3dFrame(dt){
   }
   if(cityPresent==='foot'){
     if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
-    const back=footCam==='first'?0.12:4.2;
-    const eye=footCam==='first'?1.58:2.65;
-    const side=footCam==='first'?0:1.8;
+    /* hold [C]: the camera swings around to face the character (portrait view) */
+    const faceCam=footCam!=='first'&&!!(keys&&keys.c);
+    if(faceCam){
+      if(!R3D.faceCamActive){R3D.footCamSnap=true;R3D.faceCamActive=true;}
+      if(!R3D.faceFillLight){
+        R3D.faceFillLight=new T.PointLight(0xfff0e8,38,5);
+        R3D.avatar.add(R3D.faceFillLight);
+      }
+      R3D.faceFillLight.visible=true;
+      R3D.faceFillLight.position.set(0,1.52,0.45);
+    }else{
+      R3D.faceCamActive=false;
+      if(R3D.faceFillLight)R3D.faceFillLight.visible=false;
+    }
+    const back=(footCam==='first'?0.12:4.2)*(faceCam?-0.82:1);
+    const eye=footCam==='first'?1.58:(faceCam?1.6:2.65);
+    const side=footCam==='first'?0:(faceCam?0:1.8);
     const want=new T.Vector3(px-dx*back+dz*side,eye,pz-dz*back-dx*side);
     if(R3D.footCamSnap){R3D.camera.position.copy(want);R3D.footCamSnap=false;}
     else R3D.camera.position.lerp(want,1-Math.exp(-dt*9));
     if(footCam==='first'){
       r3dCameraLookLevel(R3D.camera,px+dx*14,1.52,pz+dz*14);
     }else{
-      r3dCameraLookLevel(R3D.camera,px,1.05,pz);
+      r3dCameraLookLevel(R3D.camera,px,faceCam?1.42:1.05,pz);
     }
   }else if(vCam==='first'){
     if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
