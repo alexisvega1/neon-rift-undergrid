@@ -9307,6 +9307,9 @@ function cockpitTheme(){
 function startCockpit(damageDemo){
   closePanel();
   show(null);
+  /* classic sortie renders on #cv — hide the frozen 3D layer if it was active */
+  if(R3D&&R3D.ready)r3dShow(false);
+  const hud3d=$('hud3d');if(hud3d)hud3d.style.display='none';
   $('hud').classList.remove('on');
   $('cityhud').classList.remove('on');
   state='cockpit';
@@ -10381,7 +10384,7 @@ function r3dResize(){
 function r3dShow(on){
   if(!R3D.ready)return;
   R3D.shown=on;
-  R3D.canvas.style.display=on?'block':'none';
+  if(R3D.canvas)R3D.canvas.style.display=on?'block':'none';
   cv.style.visibility=on?'hidden':'visible';
   cv.style.pointerEvents=on?'none':'auto';
   const hud=$('hud3d');if(hud)hud.style.display='none'; /* interior uses parented 3D dash, not floating HTML */
@@ -12763,6 +12766,7 @@ function frame(ts){
   menuT+=dt;
   if(characterDemo){renderCharacterLineup();return;}
   if(state==='cockpit'&&cockpit){
+    if(R3D&&R3D.ready&&R3D.shown)r3dShow(false);
     cockpitStep(dt);
     cockpitRender();
     refreshTouchHUD();

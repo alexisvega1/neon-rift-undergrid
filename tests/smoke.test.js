@@ -2451,6 +2451,31 @@ t('rift gate camera routes cockpit sortie vs classic dive', () => {
   assert(T.getCockpit() && T.getCockpit().from === 'gate' && T.getCockpit().district);
   T.getSave().settings.vehicleCam = 'first';
   assert(!T.diveUsesCockpitSortie(T.getSave().settings.vehicleCam, T.getSave().garage.chassis));
+  T.exitCockpit();
+});
+
+t('cockpit sortie from 3D city hides WebGL and boots the mission canvas', () => {
+  T.enterCity(2);
+  const prevVis = T.getSave().settings.visualMode;
+  T.getSave().settings.visualMode = '3d';
+  const r3 = T.getR3D();
+  const snap = { ready: r3.ready, shown: r3.shown };
+  r3.ready = true;
+  r3.shown = true;
+  r3.canvas = { style: { display: 'block' } };
+  try {
+    T.startCockpitRun(T.getSave().garage.chassis, 'gate', T.getCity().districts[2]);
+    assert(T.getCockpit() && T.getCockpit().mode === 'mission', 'sortie did not boot');
+    assert(!r3.shown, '3D layer must hide so the sortie canvas is visible');
+    assert(r3.canvas.style.display === 'none', 'WebGL canvas must be hidden');
+  } finally {
+    T.getSave().settings.visualMode = 'classic';
+    T.exitCockpit();
+    r3.ready = snap.ready;
+    r3.shown = snap.shown;
+    delete r3.canvas;
+    T.getSave().settings.visualMode = prevVis;
+  }
 });
 
 t('enterCity restores vehicle presence after prior disembark', () => {
