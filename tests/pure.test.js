@@ -28,8 +28,9 @@ new Function(`${m[1]}
     stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
     driveStep, DRIVE3D,
     validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
-    VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, cockpitCameraPose,
-    levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
+    glbVehiclePlanAlign, glbVehicleForwardFlip, r3dVehicleFxLayout,
+    VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, chaseCameraBehindDot, chaseCameraFollowStep,
+    cockpitCameraPose, levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
     WIN_TIME, defaultShipPerf, sanitizeShipPerf, bossPerfGrant, shipPerfLabel, SHIP_PERF_KEYS,
     overclockHpScale, shouldOfferOverclock, wmdEliteMult,
     VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
@@ -79,8 +80,9 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   stepBoostEnergy, boostSpeedMul, sanitizeVisualMode, damageVisualTier,
   driveStep, DRIVE3D,
   validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
-  VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, cockpitCameraPose,
-  levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
+  glbVehiclePlanAlign, glbVehicleForwardFlip, r3dVehicleFxLayout,
+  VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, chaseCameraBehindDot, chaseCameraFollowStep,
+  cockpitCameraPose, levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
   WIN_TIME, defaultShipPerf, sanitizeShipPerf, bossPerfGrant, shipPerfLabel, SHIP_PERF_KEYS,
   overclockHpScale, shouldOfferOverclock, wmdEliteMult,
   VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
@@ -1056,6 +1058,37 @@ t('vehicle manifest validates required fields', () => {
   assert(entry && entry.path.indexOf('space_fighter.glb') >= 0, 'hero path missing');
 });
 
+t('glbVehiclePlanAlign maps wide exports to local +Z forward', () => {
+  const wide = glbVehiclePlanAlign(5.8, 2.2);
+  assert(wide.extraRotY < 0, 'widebody GLB should spin −π/2 so +X nose becomes +Z');
+  assert(Math.abs(wide.halfLen - 2.9) < 0.01, 'length half preserved');
+  const forced = glbVehiclePlanAlign(2.1, 5.6, { planForward: 'x' });
+  assert(forced.extraRotY < 0, 'planForward x should force −π/2');
+  const long = glbVehiclePlanAlign(2.1, 5.6);
+  assert(long.extraRotY === 0, 'already Z-long cars need no spin');
+  assert(!glbVehicleForwardFlip({ forward: '+z' }));
+  assert(glbVehicleForwardFlip({ forward: '-z' }));
+});
+
+t('vehicle manifest forward flips reversed ground imports', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'vehicles', 'manifest.json'), 'utf8'));
+  for (const id of ['porsche_930', 'car_rx7', 'car_lapd', 'car_p911turbo77', 'car_p918spyder', 'car_ferr488']) {
+    const e = vehicleManifestById(manifest, id);
+    assert(e && e.forward === '-z', id + ' should declare −z forward');
+    assert(glbVehicleForwardFlip(e), id + ' should flip');
+  }
+  const ok = vehicleManifestById(manifest, 'car_laferrari');
+  assert(ok && !glbVehicleForwardFlip(ok), 'laferrari stays canonical +z');
+});
+
+t('r3dVehicleFxLayout places GLB headlights at the bbox nose', () => {
+  const g = { userData: { glbAligned: true, vNoseZ: 2.6, vTailZ: -2.4, vHalfW: 1.1, vHeadY: 0.62 } };
+  const fx = r3dVehicleFxLayout(g, { bodyL: 5.6, bodyW: 2.3 }, { ground: true, isGlb: true, isHero: false });
+  assert(fx.headZ > fx.tailZ, 'headlights must sit ahead of exhaust');
+  assert(fx.groundFx, 'ground GLB uses car FX layout');
+  assert(fx.headLightX > 0.15, 'dual headlights spaced across the nose');
+});
+
 t('vehicleDriveMove advances along heading with collider slide', () => {
   const open = () => false;
   const m = vehicleDriveMove(100, 100, Math.PI / 2, 200, 0.1, 0, open);
@@ -1129,6 +1162,32 @@ t('A/D steer changes heading without introducing camera roll', () => {
     assert(Math.abs(cameraHorizonRollRad(ang.pitch, ang.yaw)) < 0.001, 'steer step ' + i + ' rolled the horizon');
     assert(cameraUpWorldAlignment(ang.pitch, ang.yaw) < 0.001, 'steer step ' + i + ' tilted world up');
   }
+});
+
+t('chase camera follow stays behind vehicle through east/west turns', () => {
+  let state = { snap: true };
+  const px = 200, pz = 160, offsets = { back: 11, lookAhead: 14, height: 5.2 };
+  let prevAim = -Math.PI / 2;
+  for (let step = 0; step <= 120; step++) {
+    const aim = -Math.PI / 2 + (step / 120) * Math.PI * 2;
+    const turnRate = clamp((aim - prevAim) * 30, -6, 6);
+    prevAim = aim;
+    const f = chaseCameraFollowStep(state, px, pz, aim, turnRate, false, offsets, 1 / 30);
+    state = f.state;
+    const behind = chaseCameraBehindDot(f.camX, f.camZ, px, pz, aim);
+    assert(behind < -2, 'camera drifted in front at step ' + step + ' aim=' + aim + ' behind=' + behind);
+    const ang = levelCameraAngles(f.camX, f.camY, f.camZ, f.lookX, f.lookY, f.lookZ);
+    assert(Math.abs(ang.roll) < 1e-9, 'roll at step ' + step);
+  }
+});
+
+t('chase follow snaps when a spring would swing through the nose', () => {
+  const px = 0, pz = 0, offsets = { back: 11, lookAhead: 14, height: 5.2 };
+  const aim = 0; /* facing east — camera should sit west (negative X) */
+  const stale = { x: 12, y: 5.2, z: 0, snap: false }; /* stale cam east of vehicle = in front */
+  assert(chaseCameraBehindDot(stale.x, stale.z, px, pz, aim) > 0, 'stale rig starts ahead');
+  const f = chaseCameraFollowStep(stale, px, pz, aim, 0, false, offsets, 1 / 30);
+  assert(chaseCameraBehindDot(f.camX, f.camZ, px, pz, aim) < -5, 'follow must snap behind the nose');
 });
 
 t('clampChaseCameraY lifts the rig above buildings and clamps height', () => {

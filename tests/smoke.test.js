@@ -35,6 +35,7 @@ function makeEl() {
     listeners: {},
     addEventListener(ev, fn) { (el.listeners[ev] = el.listeners[ev] || []).push(fn); },
     appendChild: () => el,
+    querySelectorAll: () => [],
     getContext: () => anything(),
   };
   let _inner = '', _text = '';
@@ -2326,6 +2327,53 @@ t('on-foot disembark, katana, garage bay, and embark cycle without save writes i
   assert(T.getCityMode() === 'garage', 'in garage');
   T.exitGarageBay(true);
   assert(T.getCityPresent() === 'vehicle', 'embarked from garage');
+  assert(T.getSave().settings.vehicleCam === 'chase', 'garage launch defaults to chase cam');
+});
+
+t('enterCity in 3d defaults chase cam so the hull is visible while driving', () => {
+  T.getSave().settings.visualMode = '3d';
+  T.getSave().settings.vehicleCam = 'cockpit';
+  T.enterCity(2);
+  assert(T.getSave().settings.vehicleCam === 'chase', 'city entry must reset to chase in 3D');
+  assert(T.vehicleCamShowsMesh(T.getSave().settings.vehicleCam));
+  assert(!T.vehicleCamShowsMesh('cockpit'));
+});
+
+t('embark from foot forces chase cam after cockpit driving', () => {
+  T.enterCity(2);
+  T.getSave().settings.visualMode = '3d';
+  T.getDrive3d().spd = 0;
+  T.setVehicleCam('cockpit', true);
+  T.disembarkVehicle();
+  const pv = T.getParkedVehicle();
+  T.cityPos.x = pv.x;
+  T.cityPos.y = pv.y;
+  T.getSave().settings.vehicleCam = 'cockpit';
+  T.embarkVehicle();
+  assert(T.getSave().settings.vehicleCam === 'chase', 'embark must switch to chase in 3D');
+  assert(T.vehicleCamShowsMesh('chase'));
+});
+
+t('garage exit on foot restores vehicle presence for 3d rebuild', () => {
+  T.enterCity(2);
+  T.getSave().settings.visualMode = '3d';
+  T.getDrive3d().spd = 0;
+  const spot = T.garageSpotFor(T.getCity().districts[2]);
+  T.cityPos.x = spot.x;
+  T.cityPos.y = spot.y;
+  T.enterGarageBay();
+  assert(T.getCityMode() === 'garage');
+  T.exitGarageBay(false);
+  assert(T.getCityPresent() === 'vehicle', 'returns to driving after walking out of the bay');
+});
+
+t('garage menu renders animated chassis preview canvases', () => {
+  T.renderGarage();
+  document.getElementById('garage').classList.add('on');
+  const html = document.getElementById('garageGrid').innerHTML;
+  assert(html.indexOf('garage-preview') >= 0, 'chassis cards include preview canvas');
+  assert(html.indexOf('data-gpreview="chassis"') >= 0, 'chassis preview marker missing');
+  T.renderGaragePreviews();
 });
 
 t('vehicle manifest validates committed assets/vehicles/manifest.json', () => {
@@ -2551,6 +2599,47 @@ t('armed ship weapons populate combat HUD and spawn projectiles', () => {
   assert(rack.innerHTML.indexOf('L') >= 0, 'weapon rack shows loadout');
   T.stepCityCombat(0.05);
   assert(T.getCityCombat().bullets.length > 0, 'visible projectiles spawn when armed');
+});
+
+function fireKeyDown(key, repeat) {
+  for (const fn of windowListeners.keydown || []) {
+    fn({ key, preventDefault() {}, repeat: !!repeat });
+  }
+}
+
+t('armed ship weapons do not block vehicle throttle', () => {
+  T.setQAMode(true);
+  T.setTouchEnabled(false);
+  T.enterCity(2);
+  const d = T.getCity().districts[2];
+  T.cityPos.x = d.cx;
+  T.cityPos.y = d.cy;
+  T.cityPos.aim = 0;
+  T.cityPos.d = 2;
+  const d3 = T.getDrive3d();
+  d3.spd = 0;
+  T.toggleCityWeapons();
+  assert(T.getCityCombat().armed, 'weapons armed');
+  const x0 = T.cityPos.x;
+  T.keys['w'] = true;
+  cstep(40);
+  T.keys['w'] = false;
+  assert(d3.spd > 50, 'throttle builds while armed: ' + d3.spd);
+  assert(T.cityPos.x - x0 > 5, 'vehicle moves while armed');
+  d3.spd = 0;
+});
+
+t('space key repeat does not flip ship weapons off after arming', () => {
+  T.setQAMode(true);
+  T.enterCity(2);
+  T.getCityCombat().armed = false;
+  fireKeyDown(' ', false);
+  assert(T.getCityCombat().armed, 'single space arms weapons');
+  fireKeyDown(' ', true);
+  fireKeyDown(' ', true);
+  assert(T.getCityCombat().armed, 'repeat events must not disarm');
+  const hint = document.getElementById('cityHint');
+  assert(hint && hint.textContent.indexOf('weapons ON') >= 0, 'control hint shows armed state');
 });
 
 console.log(`\nsmoke.test: ${passed} passed, ${failed} failed`);
