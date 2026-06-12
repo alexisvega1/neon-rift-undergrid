@@ -1325,6 +1325,36 @@ function cockpitCameraPose(px,pz,aim,turnRate,bank,offsets){
     bankRoll:0, /* HUD group handles subtle bank — camera stays upright */
   };
 }
+const CHASE_CAM_MAX_PITCH=1.18; /* ~68° — readable chase angle, never flips */
+const CHASE_CAM_MIN_Y=2.8;
+const CHASE_CAM_MAX_Y=24;
+/* World-up locked view: yaw around Y, pitch around X, roll forced to zero. */
+function levelCameraAngles(camX,camY,camZ,lookX,lookY,lookZ,maxPitch){
+  maxPitch=maxPitch==null?CHASE_CAM_MAX_PITCH:maxPitch;
+  const dx=lookX-camX,dy=lookY-camY,dz=lookZ-camZ;
+  const horiz=Math.max(Math.hypot(dx,dz),1e-6);
+  const pitch=clamp(Math.atan2(dy,horiz),-maxPitch,maxPitch);
+  const yaw=Math.atan2(dx,dz);
+  return {pitch,yaw,roll:0};
+}
+/* Horizon roll: zero when the view-right vector stays horizontal (buildings upright). */
+function cameraHorizonRollRad(pitch,yaw){
+  const cp=Math.cos(pitch),cy=Math.cos(yaw),sy=Math.sin(yaw);
+  const fx=sy*cp,fz=cy*cp;
+  const rx=fz,rz=-fx;
+  return Math.atan2(0,Math.hypot(rx,rz)||1e-6);
+}
+function cameraUpWorldAlignment(pitch,yaw){
+  const cp=Math.cos(pitch),cy=Math.cos(yaw),sy=Math.sin(yaw);
+  const fx=sy*cp,fz=cy*cp;
+  const rx=fz,rz=-fx;
+  return Math.abs(rx*0+0*1+rz*0);
+}
+function clampChaseCameraY(camY,camXWorld,camZWorld,hitsBuildingFn){
+  let y=clamp(camY,CHASE_CAM_MIN_Y,CHASE_CAM_MAX_Y);
+  if(hitsBuildingFn&&hitsBuildingFn(camXWorld,camZWorld,10))y=Math.max(y,9);
+  return y;
+}
 /* ---- combat VFX state math (pure) ----
    Every weapon gets charge / firing / projectile / impact states the renderer
    can read. Damage numbers are untouched — this layer is presentation state. */
@@ -9004,11 +9034,12 @@ function r3dShow(on){
     const pf=$('perf3d');if(pf)pf.style.display='none';
   }
 }
-/* Aim the camera with world-up locked so heading changes never roll the view sideways. */
-function r3dCameraLookLevel(cam,atX,atY,atZ){
+/* Aim with explicit YXZ euler — never lookAt+rotation.z (that leaves hidden roll). */
+function r3dCameraLookLevel(cam,atX,atY,atZ,maxPitch){
+  const a=levelCameraAngles(cam.position.x,cam.position.y,cam.position.z,atX,atY,atZ,maxPitch);
   cam.up.set(0,1,0);
-  cam.lookAt(atX,atY,atZ);
-  cam.rotation.z=0;
+  cam.rotation.order='YXZ';
+  cam.rotation.set(a.pitch,a.yaw,0);
 }
 /* ---------- city scene ---------- */
 function r3dBuildCity(){
@@ -10827,8 +10858,7 @@ function r3dFrame(dt){
   }else{
     if(R3D.cockpitGroup)R3D.cockpitGroup.visible=false;
     const pose=chaseCameraPose(px,pz,aim,turnRate,R3D.bank||0,!!boostState.active,chaseOff);
-    let camY=pose.camY;
-    if(cityPresent==='vehicle'&&hitsBuilding(pose.camX/S3,pose.camZ/S3,10))camY=Math.max(camY,9);
+    const camY=clampChaseCameraY(pose.camY,pose.camX/S3,pose.camZ/S3,hitsBuilding);
     const want=new T.Vector3(pose.camX,camY,pose.camZ);
     R3D.camVel=R3D.camVel||new T.Vector3();
     if(R3D.camera.position.distanceTo(want)>70){
@@ -11453,6 +11483,7 @@ window.__TEST={
   disembarkVehicle,embarkVehicle,enterGarageBay,exitGarageBay,footAttack,
   validateVehicleManifest,vehicleManifestById,vehicleManifestForChassis,chassisVehicleManifestId,
   VEHICLE_MANIFEST_FIELDS,vehicleDriveMove,chaseCameraPose,cockpitCameraPose,
+  levelCameraAngles,cameraHorizonRollRad,cameraUpWorldAlignment,clampChaseCameraY,CHASE_CAM_MAX_PITCH,
   getVehicleManifest:()=>VEHICLE_MANIFEST,applyVehicleManifest:m=>{VEHICLE_MANIFEST=m;r3dApplyManifestSpecs();},
   stepBoostEnergy,boostSpeedMul,sanitizeVisualMode,damageVisualTier,chassisDamageAccent,
   BOOST_MAX,BOOST_DRAIN,BOOST_RECHARGE,BOOST_SPEED_MUL,

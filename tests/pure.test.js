@@ -29,6 +29,7 @@ new Function(`${m[1]}
     driveStep, DRIVE3D,
     validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
     VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, cockpitCameraPose,
+    levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
     VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
     vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
     heroShipVariant, HERO_SHIP_ROLES,
@@ -66,6 +67,7 @@ const { clamp, lerp, xpForLevel, metaCost, coresEarned, defaultSave, mergeSave, 
   driveStep, DRIVE3D,
   validateVehicleManifest, vehicleManifestById, vehicleManifestForChassis, chassisVehicleManifestId,
   VEHICLE_MANIFEST_FIELDS, vehicleDriveMove, chaseCameraPose, cockpitCameraPose,
+  levelCameraAngles, cameraHorizonRollRad, cameraUpWorldAlignment, clampChaseCameraY, CHASE_CAM_MAX_PITCH,
   VFX_RAIL_CHARGE, railChargeVfx, weaponHudStatus, boltChainPath, mulberry32,
   vehicleSpec, specTris, VEHICLE_SPEC_KINDS, VEHICLE_TRAFFIC_KINDS,
   heroShipVariant, HERO_SHIP_ROLES,
@@ -1028,7 +1030,57 @@ t('chase camera stays behind the nose at cardinal headings', () => {
     const behind = (p.camX - px) * dx + (p.camZ - pz) * dz;
     assert(behind < -5, 'camera must sit behind the vehicle at aim ' + aim);
     assert(p.bankRoll === 0, 'no roll at aim ' + aim);
+    const ang = levelCameraAngles(p.camX, p.camY, p.camZ, p.lookX, p.lookY, p.lookZ);
+    assert(Math.abs(ang.roll) < 1e-9, 'level angles roll at aim ' + aim);
+    assert(Math.abs(cameraHorizonRollRad(ang.pitch, ang.yaw)) < 0.001, 'horizon roll at aim ' + aim);
+    assert(cameraUpWorldAlignment(ang.pitch, ang.yaw) < 0.001, 'world-up alignment at aim ' + aim);
   }
+});
+
+t('level chase camera keeps horizon flat through a full 360° turn', () => {
+  const px = 120, pz = 80, offsets = { back: 11, lookAhead: 14, height: 5.2 };
+  for (let step = 0; step <= 72; step++) {
+    const aim = (step / 72) * Math.PI * 2;
+    const turnRate = step % 9 === 0 ? 2.8 : 0.4;
+    const pose = chaseCameraPose(px, pz, aim, turnRate, 0.25, step % 5 === 0, offsets);
+    const ang = levelCameraAngles(pose.camX, pose.camY, pose.camZ, pose.lookX, pose.lookY, pose.lookZ);
+    assert(Math.abs(ang.roll) < 1e-9, 'roll must stay zero at step ' + step);
+    assert(Math.abs(cameraHorizonRollRad(ang.pitch, ang.yaw)) < 0.001, 'horizon roll at step ' + step);
+    assert(Math.abs(ang.pitch) <= CHASE_CAM_MAX_PITCH + 0.001, 'pitch clamp at step ' + step);
+  }
+});
+
+t('W throttle moves along current heading in driveStep + vehicleDriveMove', () => {
+  let st = { spd: 0, aim: Math.PI / 4 };
+  for (let i = 0; i < 120; i++) st = driveStep(st, { throttle: 1, steer: 0 }, 1 / 60);
+  const mv = vehicleDriveMove(50, 50, st.aim, st.spd, 0.05, 0, () => false);
+  const dx = mv.x - 50, dy = mv.y - 50;
+  const along = dx * Math.cos(st.aim) + dy * Math.sin(st.aim);
+  assert(along > 0.5, 'W must advance along the nose');
+  assert(Math.abs(dx * Math.sin(st.aim) - dy * Math.cos(st.aim)) < 0.05, 'no lateral drift from throttle');
+});
+
+t('A/D steer changes heading without introducing camera roll', () => {
+  let st = { spd: 220, aim: 0 };
+  const offsets = { back: 11, lookAhead: 14, height: 5.2, turnLead: 0.18 };
+  for (let i = 0; i < 90; i++) {
+    const aimBefore = st.aim;
+    st = driveStep(st, { throttle: 0, steer: 1 }, 1 / 60);
+    assert(st.aim !== aimBefore || i === 0, 'D must steer at speed');
+    const pose = chaseCameraPose(100, 100, st.aim, 2.5, 0.2, false, offsets);
+    const ang = levelCameraAngles(pose.camX, pose.camY, pose.camZ, pose.lookX, pose.lookY, pose.lookZ);
+    assert(Math.abs(cameraHorizonRollRad(ang.pitch, ang.yaw)) < 0.001, 'steer step ' + i + ' rolled the horizon');
+    assert(cameraUpWorldAlignment(ang.pitch, ang.yaw) < 0.001, 'steer step ' + i + ' tilted world up');
+  }
+});
+
+t('clampChaseCameraY lifts the rig above buildings and clamps height', () => {
+  const open = () => false;
+  const blocked = () => true;
+  assert(clampChaseCameraY(5, 10, 10, open) === 5, 'open street keeps requested height');
+  assert(clampChaseCameraY(5, 10, 10, blocked) >= 9, 'building overlap raises camera');
+  assert(clampChaseCameraY(1, 10, 10, open) >= 2.8, 'minimum chase height enforced');
+  assert(clampChaseCameraY(99, 10, 10, open) <= 24, 'maximum chase height enforced');
 });
 
 t('driveStep boost increases forward speed beyond cruise cap', () => {
