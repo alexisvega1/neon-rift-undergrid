@@ -73,7 +73,7 @@ Then add its path to your block in `stronghold/mods/index.js`. If a mod fails to
 
 `stronghold/mods/claude/incursion.js` is a complete worked example.
 
-### The `api` object (version 2)
+### The `api` object (version 3)
 
 | Group | Members |
 |---|---|
@@ -84,6 +84,8 @@ Then add its path to your block in `stronghold/mods/index.js`. If a mod fails to
 | Rewards | `give({scrap,cells,shards,c1,c5})`, `score(action, amount)`, `shave(seconds, x, z)` to cut build timers, `daily(contractId, n)` to credit a daily contract (added in version 2) |
 | State | `store(id)` returns your own object inside the save; `persist()` writes the save |
 | Info | `crew()`, `stage()`, `fmtT`, `fmtN`, `KIND`, `closePanel()`, `version` |
+| Look (v3) | `world`: live handles to `hemi` and `sun` (lights), `sky` (shader uniforms `top`, `hor`, `glow`, `stars`), `fog` and `fogColor`, `ground`, `buildings` (shader uniforms `wall`, `glow`), `strips`, `lamps`, `rain`. Also `camera`, `renderer`, and `fx` (set `fx.on=false` to turn off the bloom pass). A look mod restyles the scene through these and adds its own props to `scene`. |
+| Models (v3) | `loadGLB(url)` resolves to a glTF loaded with the vendored loader, or rejects, so keep a procedural fallback. `setCarModel(object3D)` swaps the player's car body (nose = local +Z, wheels on y = 0, about 4.3 long); `setCarModel(null)` restores the procedural car. |
 | Events | `on(name, fn)`, `emit(name, ...args)` |
 
 Events the core emits: `kill (enemy, src)`, `liberate (outpost)`, `down ()`, `claim (buildingId, powerGained)`, `stage (index, n)`, `run (medal)`, `echo (index)`. Mods may emit their own, prefixed with their name; Incursion emits `incursion:wave (n)` and `incursion:end (wavesCleared)`.

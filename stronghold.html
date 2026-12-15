@@ -410,15 +410,18 @@ const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64
   r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.25,'rgba(255,255,255,.55)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c);})();
 const uTime={value:0};
 function buildWorld(){
-  scene.add(new THREE.HemisphereLight(0x6a5cff,0x1a0a24,0.9));
-  const dl=new THREE.DirectionalLight(0xff7ad9,0.7);dl.position.set(-60,120,40);scene.add(dl);
+  /* G.world: handles a look mod may restyle through api.world (lights, sky, fog, ground, buildings) */
+  const W=G.world={fog:scene.fog,fogColor:FOGC};
+  W.hemi=new THREE.HemisphereLight(0x6a5cff,0x1a0a24,0.9);scene.add(W.hemi);
+  const dl=new THREE.DirectionalLight(0xff7ad9,0.7);dl.position.set(-60,120,40);scene.add(dl);W.sun=dl;
   /* sky */
   const sky=new THREE.Mesh(new THREE.SphereGeometry(1000,24,12),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+    uniforms:{top:{value:new THREE.Color(0.012,0.012,0.045)},hor:{value:new THREE.Color(0.30,0.07,0.36)},glow:{value:new THREE.Color(1,0.25,0.5)},stars:{value:1}},
     vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`precision highp float;varying vec3 vP;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-     void main(){vec3 d=normalize(vP);float y=max(d.y,0.);vec3 c=mix(vec3(.30,.07,.36),vec3(.012,.012,.045),pow(y,.42));
-     c+=vec3(1.,.25,.5)*.22*exp(-y*9.);vec2 g=floor(d.xz/max(d.y,.05)*42.);c+=step(.992,h(g))*y*1.6;gl_FragColor=vec4(c,1.);}`}));
-  sky.frustumCulled=false;scene.add(sky);G.sky=sky;
+    fragmentShader:`precision highp float;varying vec3 vP;uniform vec3 top,hor,glow;uniform float stars;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+     void main(){vec3 d=normalize(vP);float y=max(d.y,0.);vec3 c=mix(hor,top,pow(y,.42));
+     c+=glow*.22*exp(-y*9.);vec2 g=floor(d.xz/max(d.y,.05)*42.);c+=step(.992,h(g))*y*1.6*stars;gl_FragColor=vec4(c,1.);}`}));
+  sky.frustumCulled=false;scene.add(sky);G.sky=sky;W.sky=sky;
   /* ground tile */
   const cv=document.createElement('canvas');cv.width=cv.height=512;const g=cv.getContext('2d'),k=512/PITCH,R=ROAD*k;
   g.fillStyle='#0c0b16';g.fillRect(0,0,512,512);
@@ -432,7 +435,7 @@ function buildWorld(){
   const gt=new THREE.CanvasTexture(cv);gt.wrapS=gt.wrapT=THREE.RepeatWrapping;gt.repeat.set(N+1,N+1);gt.colorSpace=THREE.SRGBColorSpace;gt.anisotropy=4;
   const span=(N+1)*PITCH;
   const ground=new THREE.Mesh(new THREE.PlaneGeometry(span,span),new THREE.MeshStandardMaterial({map:gt,emissiveMap:gt,emissive:0xffffff,emissiveIntensity:0.7,roughness:0.45,metalness:0.25}));
-  ground.rotation.x=-Math.PI/2;ground.position.set(-HALF+span/2,0,-HALF+span/2);scene.add(ground);
+  ground.rotation.x=-Math.PI/2;ground.position.set(-HALF+span/2,0,-HALF+span/2);scene.add(ground);W.ground=ground;
   const apron=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000),new THREE.MeshBasicMaterial({color:0x06050c}));apron.rotation.x=-Math.PI/2;apron.position.y=-0.2;scene.add(apron);
   /* buildings: one instanced draw, windows drawn in the shader from world position */
   const list=[],strips=[];
@@ -448,7 +451,7 @@ function buildWorld(){
     }
   }
   const bg=new THREE.BoxGeometry(1,1,1);bg.translate(0,0.5,0);
-  const bm=new THREE.ShaderMaterial({uniforms:{time:uTime,fogC:{value:FOGC},fogD:{value:scene.fog.density}},
+  const bm=new THREE.ShaderMaterial({uniforms:{time:uTime,fogC:{value:FOGC},fogD:{value:scene.fog.density},glow:{value:1},wall:{value:new THREE.Color(0.022,0.026,0.05)}},
     vertexShader:`varying vec3 vW,vN,vC;varying float vH;void main(){
       #ifdef USE_INSTANCING
       vec4 wp=modelMatrix*instanceMatrix*vec4(position,1.);vH=instanceMatrix[1][1];
@@ -461,34 +464,34 @@ function buildWorld(){
       vC=vec3(.2,.9,1.);
       #endif
       vW=wp.xyz;vN=normal;gl_Position=projectionMatrix*viewMatrix*wp;}`,
-    fragmentShader:`precision highp float;varying vec3 vW,vN,vC;varying float vH;uniform float time,fogD;uniform vec3 fogC;
+    fragmentShader:`precision highp float;varying vec3 vW,vN,vC;varying float vH;uniform float time,fogD,glow;uniform vec3 fogC,wall;
       float h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-      void main(){vec3 col=vec3(.022,.026,.05)+vC*.02;
+      void main(){vec3 col=wall+vC*.02;
        if(abs(vN.y)<.5){float u=abs(vN.x)>.5?vW.z:vW.x;vec2 gq=vec2(u/2.4,vW.y/3.1);vec2 id=floor(gq),f=fract(gq);
         float sd=h21(id+floor(vC.xy*91.)+vN.xz*7.);float win=step(.16,f.x)*step(f.x,.84)*step(.28,f.y)*step(f.y,.82);
         float lit=step(.6,sd);vec3 wc=mix(vec3(1.,.74,.42),vC,step(.82,sd));wc=mix(wc,vec3(.4,.92,1.),step(.94,sd));
-        col+=win*lit*wc*(1.25+.25*sin(time*2.+sd*50.));col+=win*(1.-lit)*vec3(.012,.018,.035);
+        col+=win*lit*wc*(1.25+.25*sin(time*2.+sd*50.))*glow;col+=win*(1.-lit)*vec3(.012,.018,.035);
         col+=smoothstep(vH-1.5,vH-.7,vW.y)*vC*2.4;col+=vC*.22*exp(-vW.y*.22);
-       }else col=vec3(.012,.014,.03)+vC*.05;
+       }else col=wall*.6+vC*.05;
        float d=length(vW-cameraPosition);col=mix(col,fogC,1.-exp(-fogD*fogD*d*d));gl_FragColor=vec4(col,1.);}`});
   const im=new THREE.InstancedMesh(bg,bm,list.length);const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),c3=new THREE.Color();
   list.forEach((b,n)=>{m4.compose(new THREE.Vector3(b.x,0,b.z),q,new THREE.Vector3(b.w,b.h,b.d));im.setMatrixAt(n,m4);im.setColorAt(n,c3.setHex(b.col));});
-  im.frustumCulled=false;scene.add(im);
+  im.frustumCulled=false;scene.add(im);W.buildings=im;
   const sm=new THREE.InstancedMesh(bg,new THREE.MeshBasicMaterial({toneMapped:false}),strips.length);
   strips.forEach((s,n)=>{m4.compose(new THREE.Vector3(s.x,1.5,s.z),q,new THREE.Vector3(0.5,s.h,0.5));sm.setMatrixAt(n,m4);sm.setColorAt(n,c3.setHex(s.col).multiplyScalar(1.6));});
-  sm.frustumCulled=false;scene.add(sm);
+  sm.frustumCulled=false;scene.add(sm);W.strips=sm;
   /* street lamps as glow points */
   const lp=[],lc=[];for(let i=0;i<=N;i++)for(let j=0;j<=N;j++)for(const[ox,oz]of[[ROAD/2+1,ROAD/2+1],[-ROAD/2-1,-ROAD/2-1]]){
     lp.push(roadMid(i)+ox,6,roadMid(j)+oz);c3.setHex((i+j)%2?0x3df2ff:0xff5fa2);lc.push(c3.r,c3.g,c3.b);}
   const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));lg.setAttribute('color',new THREE.Float32BufferAttribute(lc,3));
-  scene.add(new THREE.Points(lg,new THREE.PointsMaterial({size:11,map:glowTex,vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true})));
+  scene.add(W.lamps=new THREE.Points(lg,new THREE.PointsMaterial({size:11,map:glowTex,vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true})));
   /* perimeter fence */
   const fm=new THREE.MeshBasicMaterial({color:0x3df2ff,transparent:true,opacity:0.07,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide});
   for(let s=0;s<4;s++){const f=new THREE.Mesh(new THREE.PlaneGeometry(HALF*2,40),fm);f.position.set(s<2?(s?HALF:-HALF):0,20,s<2?0:(s===2?HALF:-HALF));f.rotation.y=s<2?Math.PI/2:0;scene.add(f);}
   /* rain */
   const rn=900,rpz=new Float32Array(rn*3);for(let n=0;n<rn;n++){rpz[n*3]=(Math.random()-.5)*90;rpz[n*3+1]=Math.random()*50;rpz[n*3+2]=(Math.random()-.5)*90;}
   const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.BufferAttribute(rpz,3));
-  G.rain=new THREE.Points(rg,new THREE.PointsMaterial({size:0.16,color:0x9fc4ff,transparent:true,opacity:0.55,depthWrite:false}));G.rain.frustumCulled=false;scene.add(G.rain);
+  G.rain=new THREE.Points(rg,new THREE.PointsMaterial({size:0.16,color:0x9fc4ff,transparent:true,opacity:0.55,depthWrite:false}));G.rain.frustumCulled=false;scene.add(G.rain);W.rain=G.rain;
 }
 function beam(col,r,h,op){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,8,1,true),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:op,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,toneMapped:false,fog:false}));m.position.y=h/2;return m;}
 const stdDark=new THREE.MeshStandardMaterial({color:0x15151f,roughness:0.55,metalness:0.4});
@@ -1026,7 +1029,7 @@ function updateCamera(dt){
   G.sky.position.copy(camPos);
 }
 function animateWorld(dt){
-  uTime.value=G.rt;G.core.halo.rotation.z+=dt*0.6;G.core.rings.forEach((r,n)=>{r.rotation.z+=dt*(n%2?0.9:-0.9);});
+  uTime.value=G.rt;G.world.buildings.material.uniforms.fogD.value=scene.fog.density;G.core.halo.rotation.z+=dt*0.6;G.core.rings.forEach((r,n)=>{r.rotation.z+=dt*(n%2?0.9:-0.9);});
   for(const q of G.echo)if(q.m.visible){q.m.rotation.y+=dt*2;q.m.position.y=1.5+Math.sin(G.rt*2+q.x)*0.25;}
   for(const c of G.cour)c.r.scale.setScalar(1+Math.sin(G.rt*3)*0.08);
   const rp=G.rain.geometry.attributes.position.array;for(let i=1;i<rp.length;i+=3){rp[i]-=44*dt;if(rp[i]<0)rp[i]+=50;}G.rain.geometry.attributes.position.needsUpdate=true;G.rain.position.set(camPos.x,0,camPos.z);
@@ -1050,13 +1053,17 @@ function step(dtR){
 }
 /* ---------- mods: each contributor builds in stronghold/mods/<name>/ (see docs/COLLAB.md) ---------- */
 function modStatus(id,text){G.modStat=G.modStat||{};if(text)G.modStat[id]=text;else delete G.modStat[id];$('modline').innerHTML=Object.values(G.modStat).join('<br>');}
-const API={version:2,THREE,scene,G,IN,SFX,KIND,get S(){return S;},grid:{N,BLOCK,ROAD,PITCH,HALF,blockMin,blockMid,roadMid},
+const API={version:3,THREE,scene,camera,renderer,G,IN,SFX,KIND,get S(){return S;},get world(){return G.world;},fx:FX,grid:{N,BLOCK,ROAD,PITCH,HALF,blockMin,blockMid,roadMid},
   on,emit,toast,feed,floatText,sparks,beam,score,shave,hits,dist2,fmtT,fmtN,hitEnemy,persist,closePanel,status:modStatus,
   headingForward,headingToYaw,makeFigure,poseFigure,makeCar,
   spawnEnemyAt:(site,kind,x,z)=>spawnEnemy(site,kind,0,1,x,z),
   store:id=>(S.mods[id]=S.mods[id]||{}),
   give(r){for(const k of['scrap','cells','shards'])if(r[k])S.res[k]+=r[k];if(r.c1)S.chips.c1+=r.c1;if(r.c5)S.chips.c5+=r.c5;},
-  crew:()=>crewRoster(S),daily,stage:()=>stageAt(S,Date.now())};
+  crew:()=>crewRoster(S),daily,
+  /* models: load a committed .glb (repo copy only; the loader is vendored in lib/). Rejects if it cannot load, so keep the procedural version as the fallback. */
+  async loadGLB(url){const {GLTFLoader}=await import('./lib/GLTFLoader.js');return new Promise((res,rej)=>new GLTFLoader().load(url,res,undefined,rej));},
+  /* swap the player's car body. The model must be nose = local +Z, wheels resting on y = 0, about 4.3 long. Pass null to restore the procedural car. */
+  setCarModel(obj){const C=G.C;if(C.model){C.g.remove(C.model);C.model=null;}for(const ch of C.g.children)ch.visible=!obj;if(obj){C.g.add(obj);C.model=obj;}},stage:()=>stageAt(S,Date.now())};
 async function loadMods(){
   let list=[];try{list=(await import('./stronghold/mods/index.js')).default||[];}catch(e){console.warn('no mods loaded',e);return 0;}
   for(const p of list){try{const m=(await import('./stronghold/mods/'+p)).default;if(!m||!m.id||MODS.some(q=>q.id===m.id))continue;if(m.init)m.init(API);MODS.push(m);if(m.tab)TABS.push(m.tab.label);}
