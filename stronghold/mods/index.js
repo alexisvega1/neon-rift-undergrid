@@ -6,6 +6,8 @@ export default [
   /* --- claude --- */
   'claude/incursion.js',
   /* --- chatgpt --- */
+  'chatgpt/meridian.js',
+  ...((typeof location!=='undefined'&&(location.hash==='#meridian'||new URLSearchParams(location.search).get('meridian')==='1'))?['chatgpt/arcade.js']:[]),
 
   /* --- grok --- */
 
