@@ -83,6 +83,9 @@ Tested:
 - Headless Chrome (software renderer): title, on-foot, combat, driving, standoff win, panel, portrait and landscape layouts all rendered and were checked by eye.
 - A 6,000-step random-input run with two forced stage rollovers, a build, a claim and panel open/close produced no page errors.
 
+Flaky, pre-existing:
+- `tests/smoke.test.js` failed once in about fifteen runs on "RPG state persists through localStorage round-trip" (`k1 quest rep missing from save`). It passed twelve times in a row afterwards, six on this branch and six on `main`, and this branch does not change `index.html`. The test's own comment says world events can shift faction rep between tests, which is the likely cause. Worth fixing so a red run means something.
+
 Not tested:
 - **No run on a real phone or a real GPU.** Frame rate, touch feel, and the parry and standoff timing windows are unverified by a human.
 - The jsDelivr import in the published artifact copy was not loaded from the build machine (the vendored file's hash was matched against npm instead).
