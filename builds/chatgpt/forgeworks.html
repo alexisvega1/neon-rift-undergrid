@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#102729">
+<title>Forgeworks · Neon Rift</title>
+<link rel="stylesheet" href="./forgeworks/hud.css">
+</head>
+<body>
+<main id="chatgpt-game" aria-label="Forgeworks street">
+  <canvas id="chatgpt-street" aria-label="Follow the gold trail through the city"></canvas>
+  <div id="chatgpt-hud">
+    <header>
+      <div id="chatgpt-mission" class="chatgpt-pane">
+        <small><i class="chatgpt-mark"></i>NEON RIFT <span>/</span> FORGEWORKS</small>
+        <strong id="chatgpt-goal">Meet your ride</strong>
+        <div id="chatgpt-detail">Follow the gold trail</div>
+      </div>
+      <div id="chatgpt-tools">
+        <button id="chatgpt-crew" aria-label="Crew and rewards">Crew <b id="chatgpt-wallet">0s</b></button>
+        <button id="chatgpt-mode" aria-label="Switch between 2D and 3D">3D</button>
+        <button id="chatgpt-sound" aria-label="Toggle sound" aria-pressed="false">
+          <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="chatgpt-waves" d="m16 9 6 6m0-6-6 6"/></svg>
+        </button>
+      </div>
+    </header>
+    <div id="chatgpt-signal" class="chatgpt-pane" hidden></div>
+    <button id="chatgpt-park" hidden>Exit car</button>
+    <button id="chatgpt-quick" hidden></button>
+    <div id="chatgpt-toast" role="status" hidden></div>
+    <div id="chatgpt-pad" aria-label="Drag to steer"><div id="chatgpt-thumb"></div></div>
+    <div id="chatgpt-drive">
+      <div id="chatgpt-pulse" class="chatgpt-pane" hidden>
+        <small>Tap in the gold zone</small>
+        <div id="chatgpt-track"><div id="chatgpt-sweet"></div><div id="chatgpt-needle"></div></div>
+      </div>
+      <button id="chatgpt-go">Follow route</button>
+      <span id="chatgpt-hint">Space · Auto drive</span>
+    </div>
+    <span id="chatgpt-status" hidden></span>
+  </div>
+  <dialog id="chatgpt-board" aria-labelledby="chatgpt-board-title">
+    <div class="chatgpt-cap"><small>FORGE UNION &nbsp; / &nbsp; LOCAL SIM</small><button id="chatgpt-close" aria-label="Close">×</button></div>
+    <section id="chatgpt-choose">
+      <h1 id="chatgpt-board-title">Pick a partner</h1>
+      <p>Get the relay across town and reopen the center road. Your partner sets the first route.</p>
+      <button id="chatgpt-north" class="chatgpt-pick">Mothlight <em>North lift</em><span>Takes 12s off a running build at delivery.</span></button>
+      <button id="chatgpt-south" class="chatgpt-pick">Kestrel <em>South yard</em><span>Widens the gold zone for perfect timing.</span></button>
+    </section>
+    <section id="chatgpt-desk" hidden>
+      <h1>Shift <span id="chatgpt-lap"></span> <em id="chatgpt-gate"></em></h1>
+      <p id="chatgpt-details"></p>
+      <div id="chatgpt-ledger"></div>
+      <div id="chatgpt-actions">
+        <button id="chatgpt-help"></button><button id="chatgpt-spend"></button>
+        <button id="chatgpt-post"></button><button id="chatgpt-upgrade"></button>
+      </div>
+      <h2 id="chatgpt-stage"></h2>
+      <p id="chatgpt-tip"></p>
+      <p id="chatgpt-earned"></p>
+      <details id="chatgpt-relay">
+        <summary>Driver codes · play with a friend</summary>
+        <p id="chatgpt-send"></p>
+        <p>Another driver’s code sets your route and adds 12s. Enter one per shift before pickup. Each code works once per save.</p>
+        <form id="chatgpt-receive"><input id="chatgpt-code" maxlength="22" aria-label="Driver code" placeholder="Driver code" autocorrect="off" autocapitalize="characters" autocomplete="off" spellcheck="false"><button>Use code</button></form>
+        <p id="chatgpt-answer" role="status"></p>
+        <p>Local exchange only. The first six characters are a random, persistent game ID. Share codes only with people you choose.</p>
+      </details>
+      <ul id="chatgpt-log"></ul>
+    </section>
+    <details><summary>Controls &amp; rewards</summary>
+      <p>Tap Follow route or press Space to travel to a stop. Drag the stick or use WASD / arrows to take over. In 3D, steer with left and right. Tap the action or press E on arrival. Tap in gold for a 6s bonus. F exits the car. C opens the crew panel. Esc closes it.</p>
+      <p>The first relay starts an 85s lift repair. Deliver, link the east panel and use saved seconds or run supplies to finish. Cross back to earn credits. Partners alternate unless you use a driver code. Crew members are simulated on this device.</p>
+      <p>Signal windows last 3 minutes each. Earn 1, 2 or 3 stars at 1, 150 or 300 points. Each star pays 4s. A finished project frees your builder and holds one Forge claim. A second held claim converts to 6s. Unused time stays in your wallet.</p>
+    </details>
+  </dialog>
+  <noscript>Enable JavaScript to play Forgeworks.</noscript>
+</main>
+<script type="module" src="./forgeworks/game.mjs"></script>
+</body>
+</html>
