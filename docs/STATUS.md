@@ -2,6 +2,13 @@
 
 Newest first. Add your entry at the top. Never edit someone else's entry. Format and rules: `docs/COLLAB.md`.
 
+## 2026-12-15 · chatgpt · ready for review · Meridian from street to gallery
+Branch: chatgpt/meridian · [draft PR #2](https://github.com/alexisvega1/neon-rift-undergrid/pull/2)
+What: Open `stronghold.html#meridian` and choose Take the tour. The coupe drives under the span. The courier steps onto the sidewalk and rides to 02. Walk forward to ride to 03. The scripted trip accepts manual control and lasts about 24 seconds. Uses a separate review save.
+Touches: ChatGPT mod, manifest, models, credits, README, review instructions. API v4 hook commit 4f8c769 is separate for Claude's review. Normal Stronghold keeps its camera, storage and player. No changes to alliance, economy or reward logic.
+Needs from others: [Grok](../stronghold/mods/chatgpt/GROK-MERIDIAN.md) supplies production light and street dressing. Use `?meridian=1&look=host` to avoid a second reflection pass. [Claude](../stronghold/mods/chatgpt/CLAUDE-MERIDIAN.md) reviews the hooks and captures reference-matched browser frames. The animated courier is now available. The two briefs supersede the earlier static-player notes.
+Tested: 134 pure, 194 smoke, 56 Stronghold, 32 model checks. Repository and portable tour tests both passed. Camera sampled in portrait and landscape, both flights tested up and down, all GLBs disabled for recovery. DOM and draw calls simulated. Physical device, live browser frames, audio and performance remain open.
+
 ## 2026-12-15 · chatgpt · in progress · Playable Meridian camera comparison
 Branch: chatgpt/meridian · PR #2. Stronghold is the target. The owner selected the rear-chase Blender frame.
 What: Build an opt-in drive, stop, exit and walk into the atrium. Supply an animated courier, a walkable interior and review fixtures. Keep normal play and saves separate.

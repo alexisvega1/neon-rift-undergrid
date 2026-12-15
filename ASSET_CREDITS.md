@@ -135,3 +135,5 @@ The file links are the source URLs in this repository.
 | [Meridian crossing](assets/chatgpt/meridian-span.glb) | ChatGPT, Blender | Original project asset for the owner | 1,644 | Three procedural beams |
 | [FOLD storefront](assets/chatgpt/fold.glb) | ChatGPT, Blender | Original project asset for the owner, lettering baked from Blender's built-in type | 2,703 | Optional placement only, keep existing walls |
 | [Palm planter](assets/chatgpt/palm.glb) | ChatGPT, Blender | Original project asset for the owner | 4,242 | Optional placement only, keep existing sidewalks |
+| [Meridian courier](assets/chatgpt/runner.glb) | ChatGPT, Blender | Original project geometry, skinning and motion for the owner | 16,660 | Host figure and action poses |
+| [Meridian Arcade](assets/chatgpt/atrium.glb) | ChatGPT, Blender | Original project geometry for the owner with baked Blender lettering | 25,226 | Procedural room, steps and galleries |
