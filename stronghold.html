@@ -310,13 +310,15 @@ function sanitizeSave(o,now){
 /* ---------- boot, save, audio ---------- */
 const $=id=>document.getElementById(id);
 const QA=location.hash==='#qa';
+const review=location.hash==='#meridian'||new URLSearchParams(location.search).get('meridian')==='1';
+const activeSaveKey=review?'chatgpt:meridian:tour:v1':SAVE_KEY;
 /* event bus: core emits, mods listen (see docs/COLLAB.md) */
 const BUS={};
 function on(ev,fn){(BUS[ev]=BUS[ev]||[]).push(fn);}
 function emit(ev,...a){for(const f of BUS[ev]||[])try{f(...a);}catch(e){console.error('listener failed: '+ev,e);}}
 let S;
-function loadSave(){let o=null;try{o=JSON.parse(localStorage.getItem(SAVE_KEY));}catch(e){}S=sanitizeSave(o,Date.now());}
-function persist(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));}catch(e){}}
+function loadSave(){let o=null;try{o=JSON.parse(localStorage.getItem(activeSaveKey));}catch(e){}S=sanitizeSave(o,Date.now());}
+function persist(){try{localStorage.setItem(activeSaveKey,JSON.stringify(S));}catch(e){}}
 loadSave();
 
 let AC=null;
@@ -377,6 +379,7 @@ function resize(){
   for(const k of['rtB','rtC']){FX[k].texture.minFilter=FX[k].texture.magFilter=THREE.LinearFilter;}
 }
 function renderFrame(time){
+  emit('beforeRender',time);
   if(!FX.on){renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.setRenderTarget(null);renderer.render(scene,camera);return;}
   renderer.toneMapping=THREE.NoToneMapping;
   renderer.setRenderTarget(FX.rtA);renderer.render(scene,camera);
@@ -732,7 +735,7 @@ function updatePlayer(dt){
     P.aim=lerpAngle(P.aim,Math.atan2(dz,dx),Math.min(1,dt*13));const s=(P.parryT>=0?2.2:6.4)*mv.l;vx=dx*s;vz=dz*s;P.walk=mv.l;
   }
   if(P.parryT>=0){P.parryT+=dt;if(P.parryT>0.38)P.parryT=-1;}
-  const nx=P.x+vx*dt,nz=P.z+vz*dt;if(!hits(nx,P.z,0.45))P.x=nx;if(!hits(P.x,nz,0.45))P.z=nz;
+  const nx=P.x+vx*dt,nz=P.z+vz*dt;const blocked=G.world.footHits||hits;if(!blocked(nx,P.z,0.45))P.x=nx;if(!blocked(P.x,nz,0.45))P.z=nz;
   P.f.g.position.set(P.x,0,P.z);P.f.g.rotation.y=headingToYaw(P.aim);
   poseFigure(P.f,{t:G.t,walk:P.walk,atk:P.atkT>=0?P.atkT/[0.3,0.3,0.44][P.combo]:-1,parry:P.parryT>=0,dodge:P.dodgeT>0});
   P.f.g.visible=true;
@@ -1038,6 +1041,7 @@ function animateWorld(dt){
   const C=G.C;C.g.position.set(C.x,0,C.z);C.g.rotation.y=headingToYaw(C.aim);G.P.light.position.set(G.P.x,2.4,G.P.z);
 }
 function step(dtR){
+  emit('beforeStep',dtR);
   G.rt+=dtR;tickMeta(dtR);
   G.ts+=(1-G.ts)*Math.min(1,dtR*3.2);FX.slow*=Math.exp(-dtR*3);FX.hurt*=Math.exp(-dtR*3.5);FX.flash*=Math.exp(-dtR*5);$('flash').style.opacity=FX.flash>0.02?FX.flash*0.55:0;
   if(G.started&&!G.panel){
@@ -1048,12 +1052,12 @@ function step(dtR){
     pickups();updateWind();
     for(const m of MODS)if(m.update&&!m.dead)try{m.update(dt,API);}catch(e){m.dead=true;console.error('mod disabled: '+m.id,e);}
   }
-  IN.edge={};updateFx(dtR);animateWorld(dtR);updateCamera(dtR);
+  IN.edge={};updateFx(dtR);animateWorld(dtR);updateCamera(dtR);emit('afterCamera',dtR);
   G.hudT-=dtR;if(G.hudT<=0){G.hudT=0.2;updateHud();}
 }
 /* ---------- mods: each contributor builds in stronghold/mods/<name>/ (see docs/COLLAB.md) ---------- */
 function modStatus(id,text){G.modStat=G.modStat||{};if(text)G.modStat[id]=text;else delete G.modStat[id];$('modline').innerHTML=Object.values(G.modStat).join('<br>');}
-const API={version:3,THREE,scene,camera,renderer,G,IN,SFX,KIND,get S(){return S;},get world(){return G.world;},fx:FX,grid:{N,BLOCK,ROAD,PITCH,HALF,blockMin,blockMid,roadMid},
+const API={version:4,review,start,chaseCameraPose,THREE,scene,camera,renderer,G,IN,SFX,KIND,get S(){return S;},get world(){return G.world;},fx:FX,grid:{N,BLOCK,ROAD,PITCH,HALF,blockMin,blockMid,roadMid},
   on,emit,toast,feed,floatText,sparks,beam,score,shave,hits,dist2,fmtT,fmtN,hitEnemy,persist,closePanel,status:modStatus,
   headingForward,headingToYaw,makeFigure,poseFigure,makeCar,
   spawnEnemyAt:(site,kind,x,z)=>spawnEnemy(site,kind,0,1,x,z),
