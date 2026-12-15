@@ -407,7 +407,7 @@ the main game. It does not read or write the main game's save, and nothing in
 - **Mods:** features load from `stronghold/mods/<contributor>/` through a small
   API, so several contributors can build without editing the same file. The
   first mod is Incursion, a five-wave defence event. Rules: `docs/COLLAB.md`.
-- **Tests:** `node tests/stronghold.test.mjs` (49 pure-logic tests).
+- **Tests:** `node tests/stronghold.test.mjs` (56 pure-logic tests).
   `stronghold.html#qa` stops the render loop and exposes `window.__NR` for
   headless stepping.
 - **Notes for the next contributor:** `docs/STRONGHOLD_HANDOFF.md`.

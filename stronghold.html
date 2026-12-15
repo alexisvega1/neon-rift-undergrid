@@ -237,9 +237,13 @@ function totalPower(S){
 }
 const dmgMult=S=>(1+0.08*(S.lv.dojo-1))*(setDone(S,1)?1.08:1);
 const maxHp=S=>Math.round(100*(setDone(S,2)?1.12:1)+S.lv.core*5);
-const incomeRate=S=>(0.4+0.5*liberated(S))*(1+0.1*(S.lv.lab-1))*(setDone(S,0)?1.1:1);
+const incomeRate=S=>(0.2+0.25*liberated(S))*(1+0.1*(S.lv.lab-1))*(setDone(S,0)?1.1:1);
 const VAULT_CAP_S=7200;
-function vaultAmount(S,now){return Math.floor(incomeRate(S)*Math.min(VAULT_CAP_S,Math.max(0,(now-S.vaultT)/1000)));}
+/* The vault fills for VAULT_CAP_S after each claim (vaultC). Call vaultSettle before anything changes the rate,
+   so time already accrued is paid at the rate it was earned at. */
+const vaultRaw=(S,now)=>S.vaultBank+incomeRate(S)*Math.max(0,Math.min(now,S.vaultC+VAULT_CAP_S*1000)-S.vaultT)/1000;
+function vaultAmount(S,now){return Math.floor(vaultRaw(S,now));}
+function vaultSettle(S,now){S.vaultBank=vaultRaw(S,now);S.vaultT=Math.max(S.vaultT,Math.min(now,S.vaultC+VAULT_CAP_S*1000));}
 
 /* The Signal: staged scoring windows. Same actions, different days — save for the stage. */
 const STAGE_LEN=180;
@@ -255,7 +259,7 @@ function stageAt(S,now){
 }
 function stagePoints(idx,action,amt){const p=STAGES[idx].pts[action];return p?Math.round(p*(amt==null?1:amt)):0;}
 const RIVALS=['KESTREL','MOTHLIGHT','VANTA','OKO-9','HALCYON','RUE','TALLOW','SABLE','QUILL','NOCT','EMBER'];
-const CREW_N=5; /* first five rivals are your crew */
+const CREW_N=5; /* kept for older callers; the live roster is crewRoster(S) */
 function rivalStageScore(i,n,frac){
   const r=mulberry32(hashStr(RIVALS[i])^(n*2654435761))();
   const target=(350+2900*r*r)*(1+0.06*Math.min(n,20));
@@ -265,6 +269,9 @@ function rivalPower(i,tSec){
   const r=mulberry32(hashStr(RIVALS[i]))();
   return Math.round(700+1400*r+(1.2+3.6*r)*tSec*0.5);
 }
+const crewRoster=S=>RIVALS.slice(0,Math.min(RIVALS.length,crewSize(S)));
+/* A stage pays only if you scored in it. */
+function stageReward(n,score){if(!(score>0))return null;const rank=rankOf(score,RIVALS.map((_,i)=>rivalStageScore(i,n,1)));return {rank,b:bandFor(rank)};}
 function rankOf(my,others){let r=1;for(const o of others)if(o>my)r++;return r;}
 function bandFor(rank){
   if(rank===1)return {c5:3,c1:0,shards:3,cells:200,label:'1st'};
@@ -275,12 +282,12 @@ function bandFor(rank){
 const CONTRACTS=[
   {id:'kill',name:'Drop 12 hostiles',need:12},
   {id:'parry',name:'Land 4 perfect parries',need:4},
-  {id:'duel',name:'Win a standoff',need:1},
+  {id:'duel',name:'Win a standoff or hold a defence wave',need:1},
   {id:'run',name:'Finish a courier run',need:1},
   {id:'vault',name:'Claim the vault',need:1}];
 const SAVE_KEY='nr_stronghold_v1';
 function newSave(now){return {v:1,t0:now,lv:{core:1,dojo:1,garage:1,lab:1},res:{scrap:120,cells:0,shards:0},chips:{c1:1,c5:0},
-  jobs:[],out:[0,0,0,0,0,0],echo:new Array(12).fill(0),vaultT:now,kills:0,runs:0,helpsGiven:0,
+  jobs:[],out:[0,0,0,0,0,0],echo:new Array(12).fill(0),vaultT:now,vaultC:now,vaultBank:0,credit:0,spare:0,kills:0,runs:0,helpsGiven:0,
   stage:{n:0,score:0},daily:{date:'',prog:{},claimed:{},chest:0},seen:{},mods:{}};}
 function sanitizeSave(o,now){
   const d=newSave(now);if(!o||o.v!==1)return d;
@@ -290,6 +297,7 @@ function sanitizeSave(o,now){
   d.jobs=(Array.isArray(o.jobs)?o.jobs:[]).filter(j=>j&&BUILDINGS[j.id]&&isFinite(j.end)&&isFinite(j.dur)).slice(0,2);
   d.out=d.out.map((_,i)=>o.out&&o.out[i]?1:0);d.echo=d.echo.map((_,i)=>o.echo&&o.echo[i]?1:0);
   d.t0=isFinite(o.t0)&&o.t0<=now?o.t0:now;d.vaultT=isFinite(o.vaultT)&&o.vaultT<=now?o.vaultT:now;
+  d.vaultC=isFinite(o.vaultC)&&o.vaultC<=d.vaultT?o.vaultC:d.vaultT;d.vaultBank=Math.max(0,+o.vaultBank||0);d.credit=Math.max(0,Math.floor(+o.credit||0));d.spare=Math.max(0,Math.floor(+o.spare||0));
   d.kills=Math.max(0,Math.floor(+o.kills||0));d.runs=Math.max(0,Math.floor(+o.runs||0));d.helpsGiven=Math.max(0,Math.floor(+o.helpsGiven||0));
   if(o.stage&&isFinite(o.stage.n))d.stage={n:o.stage.n,score:Math.max(0,+o.stage.score||0)};
   if(o.daily&&typeof o.daily.date==='string')d.daily={date:o.daily.date,prog:o.daily.prog||{},claimed:o.daily.claimed||{},chest:o.daily.chest?1:0};
@@ -689,10 +697,10 @@ function killEnemy(e,src){
   emit('kill',e,src);const o=e.o;if(!o.free&&!G.en.some(q=>q.o===o&&!q.dead))liberate(o);
 }
 function liberate(o){
-  o.free=true;S.out[o.i]=1;o.beam.material.color.setHex(0x3df2ff);const first=liberated(S)===1;
+  vaultSettle(S,Date.now());o.free=true;S.out[o.i]=1;o.beam.material.color.setHex(0x3df2ff);const first=liberated(S)===1;
   const r={scrap:80+40*o.tier,cells:15+10*o.tier,shards:o.tier>=2?1:0};S.res.scrap+=r.scrap;S.res.cells+=r.cells;S.res.shards+=r.shards;S.chips.c1++;
   score('liberate');FX.flash=1;SFX.win();toast('OUTPOST LIBERATED',(first?'Second builder unlocked · ':'')+'Crew +1 · income up · +'+r.scrap+' scrap +'+r.cells+' cells');
-  feed('<em>'+RIVALS[o.i%CREW_N]+'</em> joined your crew channel');persist();emit('liberate',o);
+  feed('<em>'+crewRoster(S).slice(-1)[0]+'</em> joined your crew channel');persist();emit('liberate',o);
 }
 function updatePlayer(dt){
   const P=G.P,E=IN.edge,mv=readMove(),f=headingForward(G.camAim);
@@ -843,33 +851,41 @@ function updateRun(dt){
 
 /* ---------- meta: builds, signal, crew, contracts, album ---------- */
 function startUpgrade(id){const c=canUpgrade(S,id);if(!c.ok)return false;S.res.scrap-=c.cost.scrap;S.res.cells-=c.cost.cells;S.res.shards-=c.cost.shards;
-  const dur=buildTime(id,S.lv[id],crewSize(S));S.jobs.push({id,end:Date.now()+dur*1000,dur});S.seen.up=1;SFX.buy();persist();return true;}
-function claimJob(id){const k=S.jobs.findIndex(j=>j.id===id&&Date.now()>=j.end);if(k<0)return false;S.jobs.splice(k,1);const b=totalPower(S);S.lv[id]++;const gain=totalPower(S)-b;
-  score('power',gain);emit('claim',id,gain);refreshCore();SFX.win();toast(BUILDINGS[id].name+' LV.'+S.lv[id],'+'+gain+' power');persist();return true;}
+  const dur=buildTime(id,S.lv[id],crewSize(S));S.jobs.push({id,end:Date.now()+dur*1000,dur});S.seen.up=1;
+  const cut=Math.min(S.spare,dur);if(cut>0){S.jobs[S.jobs.length-1].end-=cut*1000;S.spare-=cut;score('sped',cut);}SFX.buy();persist();return true;}
+/* A build finishes by itself and frees its builder. Outside FORGE HOUR the power it added is banked as one
+   scoring credit (the largest wins) and scores when FORGE HOUR opens. */
+function completeJob(id){
+  const now=Date.now(),st=stageAt(S,now);vaultSettle(S,now);const b=totalPower(S);S.lv[id]++;const gain=totalPower(S)-b,forge=st.idx===0&&S.stage.n===st.n;
+  if(forge)score('power',gain);else S.credit=Math.max(S.credit,gain);
+  emit('claim',id,gain);refreshCore();if(G.started){SFX.win();toast(BUILDINGS[id].name+' LV.'+S.lv[id],'+'+gain+' power'+(forge?' · scored':' · credit banked for FORGE HOUR'));}persist();
+}
+function claimJob(id){const k=S.jobs.findIndex(j=>j.id===id&&Date.now()>=j.end);if(k<0)return false;S.jobs.splice(k,1);completeJob(id);return true;}
 function useChip(id,type){const j=S.jobs.find(q=>q.id===id),now=Date.now();if(!j||j.end<=now||S.chips[type]<1)return false;const sec=type==='c5'?300:60,act=Math.min(sec,(j.end-now)/1000);
-  j.end-=sec*1000;S.chips[type]--;score('sped',Math.round(act));SFX.pickup();persist();return true;}
-function claimVault(){const now=Date.now(),a=vaultAmount(S,now);if(a<1)return false;S.res.scrap+=a;S.vaultT=now;score('vault',a);daily('vault');SFX.buy();toast('VAULT','+'+a+' scrap');persist();return true;}
+  j.end-=act*1000;S.spare+=Math.round(sec-act);S.chips[type]--;score('sped',Math.round(act));SFX.pickup();persist();return true;}
+function claimVault(){const now=Date.now(),a=vaultAmount(S,now);if(a<1)return false;S.res.scrap+=a;S.vaultBank=0;S.vaultT=S.vaultC=now;score('vault',a);daily('vault');SFX.buy();toast('VAULT','+'+a+' scrap');persist();return true;}
 function ensureDaily(){const d=new Date().toDateString();if(S.daily.date!==d)S.daily={date:d,prog:{},claimed:{},chest:0};}
 function claimContract(id){const d=S.daily,c=CONTRACTS.find(q=>q.id===id);if(!c||d.claimed[id]||(d.prog[id]||0)<c.need)return;d.claimed[id]=1;S.res.scrap+=60;S.chips.c1++;score('contract');SFX.buy();persist();}
 function claimChest(){const d=S.daily;if(d.chest||!CONTRACTS.every(c=>d.claimed[c.id]))return;d.chest=1;S.chips.c5++;S.res.shards++;SFX.win();toast('DAILY CHEST','+1 five-minute chip · +1 shard');persist();}
 function helpAll(){if(!G.helpReq)return;const n=G.helpReq;G.helpReq=0;S.res.scrap+=6*n;S.helpsGiven+=n;SFX.buy();feed('You helped <em>'+n+'</em> crew builds · +'+(6*n)+' scrap');}
 function settleStage(n,my){
-  const idx=n%STAGES.length,rank=rankOf(my,RIVALS.map((_,i)=>rivalStageScore(i,n,1))),b=bandFor(rank);
-  S.chips.c5+=b.c5;S.chips.c1+=b.c1;S.res.shards+=b.shards;S.res.cells+=b.cells;G.last={name:STAGES[idx].name,rank,b,my};
-  toast(STAGES[idx].name+' OVER · RANK '+rank,'Band '+b.label+': '+rewardText(b));SFX.win();
+  const r=stageReward(n,my);if(!r)return;const idx=n%STAGES.length,b=r.b;
+  S.chips.c5+=b.c5;S.chips.c1+=b.c1;S.res.shards+=b.shards;S.res.cells+=b.cells;G.last={name:STAGES[idx].name,rank:r.rank,b,my};
+  if(G.started){toast(STAGES[idx].name+' OVER · RANK '+r.rank,'Band '+b.label+': '+rewardText(b));SFX.win();}
 }
+const pick=a=>a[Math.floor(Math.random()*a.length)];
 const rewardText=b=>[b.c5?b.c5+'× 5m chip':'',b.c1?b.c1+'× 1m chip':'',b.shards?b.shards+' shard'+(b.shards>1?'s':''):'',b.cells+' cells'].filter(Boolean).join(' · ');
 function tickMeta(dtR){
-  const now=Date.now(),st=stageAt(S,now);
-  if(S.stage.n!==st.n){if(S.stage.n===st.n-1&&G.started)settleStage(S.stage.n,S.stage.score);S.stage={n:st.n,score:0};emit('stage',st.idx,st.n);
+  const now=Date.now(),st=stageAt(S,now);ensureDaily();
+  /* settle the saved stage once, whenever it is found to be over: on load, after a gap, or in play */
+  if(S.stage.n!==st.n){if(S.stage.n<st.n)settleStage(S.stage.n,S.stage.score);S.stage={n:st.n,score:0};emit('stage',st.idx,st.n);
+    if(st.idx===0&&S.credit>0){const c=S.credit;S.credit=0;score('power',c);if(G.started)feed('<em>SIGNAL</em> · banked credit scored: '+c+' power');}
     if(G.started){setTimeout(()=>toast(STAGES[st.idx].name,STAGES[st.idx].tip),G.last?2700:0);feed('<em>SIGNAL</em> · '+STAGES[st.idx].name+' is live');}persist();}
   if(st.remain<30&&G.stageWarn!==st.n&&G.started){G.stageWarn=st.n;const nx=STAGES[(st.idx+1)%STAGES.length];feed('<em>'+RIVALS[1]+'</em>: '+nx.name+' in 0:30. '+nx.tip);}
-  for(const j of S.jobs)if(now>=j.end&&!j.tip){j.tip=1;if(!G.started)continue;SFX.buy();const forge=st.idx===0;
-    toast(BUILDINGS[j.id].name+' READY',forge?'FORGE HOUR is live. Claim it now.':'Claim in Stronghold');
-    if(!forge)feed('<em>'+RIVALS[0]+'</em>: hold that claim. FORGE opens in '+fmtT(st.remain+(STAGES.length-st.idx-1)*STAGE_LEN));}
+  for(let k=S.jobs.length-1;k>=0;k--)if(now>=S.jobs[k].end){const id=S.jobs[k].id;S.jobs.splice(k,1);completeJob(id);}
   G.helpT-=dtR;if(G.helpT<=0){G.helpT=(7+Math.random()*9)*3/Math.max(3,crewSize(S));const j=S.jobs.find(q=>q.end>now);
-    if(j&&G.started){const cut=3+S.lv.lab;j.end-=cut*1000;feed('<em>'+RIVALS[Math.floor(Math.random()*Math.min(CREW_N,crewSize(S)))]+'</em> helped your '+BUILDINGS[j.id].name+' −'+cut+'s');}}
-  G.reqT-=dtR;if(G.reqT<=0){G.reqT=22+Math.random()*30;if(G.started)G.helpReq=Math.min(6,G.helpReq+1);}
+    if(j&&G.started){const cut=3+S.lv.lab;j.end-=cut*1000;feed('<em>'+pick(crewRoster(S))+'</em> helped your '+BUILDINGS[j.id].name+' −'+cut+'s');}}
+  G.reqT-=dtR;if(G.reqT<=0){G.reqT=22+Math.random()*30;if(G.started&&G.helpReq<6){G.helpReq++;feed('<em>'+pick(crewRoster(S))+'</em> asks for help on their '+pick(Object.values(BUILDINGS)).name);}}
 }
 
 /* ---------- panel ---------- */
@@ -890,22 +906,21 @@ function renderPanel(){
   const now=Date.now(),st=stageAt(S,now);let h='';
   const need=(have,n,u)=>n?`<span class="${have>=n?'ok':'no'}">${fmtN(n)} ${u}</span> `:'';
   if(tab===0){
-    const va=vaultAmount(S,now),cap=Math.floor(incomeRate(S)*VAULT_CAP_S);
-    h+=`<div class="card"><h3>VAULT <span>${fmtN(va)} / ${fmtN(cap)} scrap</span></h3><p>Held ground pays ${incomeRate(S).toFixed(1)} scrap a second, even while you are away.</p>
-      <div class="row"><button class="act ${va>0?'go':''}" data-a="vault" ${va>0?'':'disabled'}>CLAIM</button><span>Builders ${S.jobs.length}/${builderSlots(S)} · Chips 1m ×${S.chips.c1} · 5m ×${S.chips.c5}</span></div></div>`;
+    const va=vaultAmount(S,now),left=(S.vaultC+VAULT_CAP_S*1000-now)/1000;
+    h+=`<div class="card"><h3>VAULT <span>${fmtN(va)} scrap · ${left>0?'fills for '+fmtT(left):'FULL'}</span></h3><p>Held ground pays ${incomeRate(S).toFixed(1)} scrap a second, even while you are away.</p>
+      <div class="row"><button class="act ${va>0?'go':''}" data-a="vault" ${va>0?'':'disabled'}>CLAIM</button><span>Builders ${S.jobs.length}/${builderSlots(S)} · Chips 1m ×${S.chips.c1} · 5m ×${S.chips.c5}${S.spare?' · spare '+fmtT(S.spare):''}</span></div>${S.credit?`<p>Forge credit banked: ${S.credit} power. It scores when FORGE HOUR opens.</p>`:''}</div>`;
     for(const id in BUILDINGS){const B=BUILDINGS[id],lv=S.lv[id],j=S.jobs.find(q=>q.id===id);
       h+=`<div class="card"><h3>${B.name} <span>LV.${lv}</span></h3><p>${B.desc}</p>`;
       if(j){const rem=(j.end-now)/1000;
-        if(rem<=0)h+=`<div class="row"><button class="act go" data-a="claim:${id}">CLAIM +${buildPower(id,lv+1)-buildPower(id,lv)} POWER</button><span>${st.idx===0?'<span class="ok">FORGE HOUR is live: this scores.</span>':'Scores only in FORGE HOUR.'}</span></div>`;
-        else h+=`<div class="bar"><i style="width:${clamp(100-rem/j.dur*100,0,100)}%"></i></div><div class="row"><span>${fmtT(rem)} left</span>
-          <button class="act" data-a="c1:${id}" ${S.chips.c1?'':'disabled'}>−1m (${S.chips.c1})</button><button class="act" data-a="c5:${id}" ${S.chips.c5?'':'disabled'}>−5m (${S.chips.c5})</button></div><p>Kills cut 2s each. Crew help cuts ${3+S.lv.lab}s.</p>`;
+        h+=`<div class="bar"><i style="width:${clamp(100-rem/j.dur*100,0,100)}%"></i></div><div class="row"><span>${fmtT(rem)} left</span>
+          <button class="act" data-a="c1:${id}" ${S.chips.c1?'':'disabled'}>−1m (${S.chips.c1})</button><button class="act" data-a="c5:${id}" ${S.chips.c5?'':'disabled'}>−5m (${S.chips.c5})</button></div><p>Kills cut 2s each. Crew help cuts ${3+S.lv.lab}s. Finishing in FORGE HOUR scores at once.</p>`;
       }else if(lv>=MAXLV)h+='<p class="ok">Max level for this demo.</p>';
       else{const c=buildCost(id,lv),u=canUpgrade(S,id);
         h+=`<div class="row"><span>${need(S.res.scrap,c.scrap,'scrap')}${need(S.res.cells,c.cells,'cells')}${need(S.res.shards,c.shards,'shards')}· ${fmtT(buildTime(id,lv,crewSize(S)))}</span></div>
           <div class="row"><button class="act ${u.ok?'go':''}" data-a="up:${id}" ${u.ok?'':'disabled'}>UPGRADE</button>${u.ok?'':'<span class="no">'+u.why+'</span>'}</div>`;}
       h+='</div>';}
   }else if(tab===1){
-    const sc=RIVALS.map((n,i)=>({n,s:rivalStageScore(i,st.n,st.frac),crew:i<CREW_N}));sc.push({n:'YOU',s:S.stage.score,me:1});sc.sort((a,b)=>b.s-a.s);
+    const sc=RIVALS.map((n,i)=>({n,s:rivalStageScore(i,st.n,st.frac),crew:i<crewSize(S)}));sc.push({n:'YOU',s:S.stage.score,me:1});sc.sort((a,b)=>b.s-a.s);
     const crewTot=sc.filter(r=>r.crew||r.me).reduce((a,r)=>a+r.s,0),S0=STAGES[st.idx];
     h+=`<div class="card"><h3>${S0.name} <span>${fmtT(st.remain)}</span></h3><p>${S0.tip}</p><p>${Object.entries(S0.pts).map(([k,v])=>k+' '+v).join(' · ')}</p>
       <p>Next: ${STAGES[(st.idx+1)%4].name}, then ${STAGES[(st.idx+2)%4].name}. Bank what scores later.</p></div>`;
@@ -917,7 +932,7 @@ function renderPanel(){
     const tS=(now-S.t0)/1000;
     h+=`<div class="card"><h3>CREW <span>${crewSize(S)} / 8</span></h3><p>Each outpost you free adds a member. Crew tap your builds to cut time, and ask for the same back.</p>
       <div class="row"><button class="act ${G.helpReq?'go':''}" data-a="help" ${G.helpReq?'':'disabled'}>HELP ALL (${G.helpReq})</button><span>Helps given ${S.helpsGiven}</span></div></div>`;
-    h+='<div class="card"><h3>POWER BOARD</h3>'+[...RIVALS.map((n,i)=>({n,s:rivalPower(i,tS),crew:i<CREW_N})),{n:'YOU',s:totalPower(S),me:1}].sort((a,b)=>b.s-a.s)
+    h+='<div class="card"><h3>POWER BOARD</h3>'+[...RIVALS.map((n,i)=>({n,s:rivalPower(i,tS),crew:i<crewSize(S)})),{n:'YOU',s:totalPower(S),me:1}].sort((a,b)=>b.s-a.s)
       .map((r,i)=>`<div class="lb ${r.me?'me':''} ${r.crew?'crew':''}"><span>${i+1}. <b>${r.n}</b>${r.crew?' ·crew':''}</span><span>${fmtN(r.s)}</span></div>`).join('')+'</div>';
     h+='<div class="card"><p>Sample data: crew and rivals are simulated in this demo. They sit behind one small interface so real players can replace them.</p></div>';
   }else if(tab===3){
@@ -951,7 +966,7 @@ function updateWind(){
     W.p[i*3]=P.x+ux*r-uz*s;W.p[i*3+1]=0.7+ph*1.6+Math.sin(i*1.7+G.rt*3)*0.25;W.p[i*3+2]=P.z+uz*r+ux*s;}
   W.pts.geometry.attributes.position.needsUpdate=true;
 }
-function pickups(){const P=G.P;G.echo.forEach((q,i)=>{if(S.echo[i]||dist2(P.x,P.z,q.x,q.z)>2.8)return;S.echo[i]=1;q.m.visible=false;const k=Math.floor(i/4);score('echo');emit('echo',i);SFX.perfect();sparks(q.x,1.5,q.z,0xb96bff,30,8);
+function pickups(){const P=G.P;G.echo.forEach((q,i)=>{if(S.echo[i]||dist2(P.x,P.z,q.x,q.z)>2.8)return;vaultSettle(S,Date.now());S.echo[i]=1;q.m.visible=false;const k=Math.floor(i/4);score('echo');emit('echo',i);SFX.perfect();sparks(q.x,1.5,q.z,0xb96bff,30,8);
   toast('ECHO '+S.echo.filter(Boolean).length+'/12',ALBUM[k].name+(setDone(S,k)?' complete · '+ALBUM[k].bonus:''));persist();});}
 function contextAct(){
   if(G.mode==='car')return Math.abs(G.C.spd)<11?{l:'EXIT'}:null;if(G.mode!=='foot')return null;
@@ -968,7 +983,7 @@ function hintText(st){
   if(S.kills<4)return 'Blue glint: PARRY. Red glint: DODGE. Match your blade colour to theirs with STANCE.';
   if(!liberated(S))return 'Clear the outpost to unlock a second builder.';
   if(!S.runs)return 'Take the car to a yellow beacon. Courier runs pay time chips.';
-  if(st.idx!==0&&S.jobs.some(j=>Date.now()>=j.end))return 'A build is ready. Claim now, or hold it for FORGE HOUR to score.';
+  if(st.idx!==0&&S.credit>0)return 'Forge credit banked: '+S.credit+' power. It scores when FORGE HOUR opens.';
   return '';
 }
 function updateHud(){
@@ -1035,13 +1050,13 @@ function step(dtR){
 }
 /* ---------- mods: each contributor builds in stronghold/mods/<name>/ (see docs/COLLAB.md) ---------- */
 function modStatus(id,text){G.modStat=G.modStat||{};if(text)G.modStat[id]=text;else delete G.modStat[id];$('modline').innerHTML=Object.values(G.modStat).join('<br>');}
-const API={version:1,THREE,scene,G,IN,SFX,KIND,get S(){return S;},grid:{N,BLOCK,ROAD,PITCH,HALF,blockMin,blockMid,roadMid},
+const API={version:2,THREE,scene,G,IN,SFX,KIND,get S(){return S;},grid:{N,BLOCK,ROAD,PITCH,HALF,blockMin,blockMid,roadMid},
   on,emit,toast,feed,floatText,sparks,beam,score,shave,hits,dist2,fmtT,fmtN,hitEnemy,persist,closePanel,status:modStatus,
   headingForward,headingToYaw,makeFigure,poseFigure,makeCar,
   spawnEnemyAt:(site,kind,x,z)=>spawnEnemy(site,kind,0,1,x,z),
   store:id=>(S.mods[id]=S.mods[id]||{}),
   give(r){for(const k of['scrap','cells','shards'])if(r[k])S.res[k]+=r[k];if(r.c1)S.chips.c1+=r.c1;if(r.c5)S.chips.c5+=r.c5;},
-  crew:()=>RIVALS.slice(0,Math.min(CREW_N,crewSize(S))),stage:()=>stageAt(S,Date.now())};
+  crew:()=>crewRoster(S),daily,stage:()=>stageAt(S,Date.now())};
 async function loadMods(){
   let list=[];try{list=(await import('./stronghold/mods/index.js')).default||[];}catch(e){console.warn('no mods loaded',e);return 0;}
   for(const p of list){try{const m=(await import('./stronghold/mods/'+p)).default;if(!m||!m.id||MODS.some(q=>q.id===m.id))continue;if(m.init)m.init(API);MODS.push(m);if(m.tab)TABS.push(m.tab.label);}

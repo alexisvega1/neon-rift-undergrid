@@ -56,7 +56,7 @@ export default {
     }
     if(!alive.length){
       const w=r.wave,rw={scrap:30*w,cells:5*w,c1:w%2===0?1:0};if(w===WAVES){rw.c5=1;rw.shards=1;}
-      api.give(rw);api.SFX.win();
+      api.give(rw);api.SFX.win();if(api.daily)api.daily('duel');
       if(w>=WAVES)end(true);
       else{r.phase='rest';r.t=6;api.toast('WAVE '+w+' CLEARED','+'+rw.scrap+' scrap · +'+rw.cells+' cells'+(rw.c1?' · +1 one-minute chip':''));}
     }

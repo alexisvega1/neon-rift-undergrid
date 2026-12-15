@@ -10,7 +10,7 @@ if(!m){console.error('PURE block not found');process.exit(1);}
 const names=['mulberry32','hashStr','lerpAngle','headingForward','headingToYaw','chaseCameraPose','vehicleDriveMove','FACTIONS','clamp','fmtT','fmtN',
   'N','BLOCK','ROAD','PITCH','HALF','blockMin','blockMid','roadMid','OUTPOST_BLOCKS','COURIER_STARTS','BUILDINGS','MAXLV','buildTime','buildCost','buildPower','corePartner','canUpgrade',
   'liberated','builderSlots','crewSize','ALBUM','setDone','totalPower','dmgMult','maxHp','incomeRate','VAULT_CAP_S','vaultAmount','STAGE_LEN','STAGES','stageAt','stagePoints',
-  'RIVALS','CREW_N','rivalStageScore','rivalPower','rankOf','bandFor','CONTRACTS','newSave','sanitizeSave'];
+  'RIVALS','CREW_N','crewRoster','stageReward','vaultSettle','rivalStageScore','rivalPower','rankOf','bandFor','CONTRACTS','newSave','sanitizeSave'];
 const P=new Function(m[0]+'\nreturn {'+names.join(',')+'};')();
 let pass=0,fail=0;
 const ok=(c,msg)=>{if(c)pass++;else{fail++;console.error('FAIL: '+msg);}};
@@ -69,6 +69,15 @@ ok(P.crewSize(P.newSave(now))===2&&P.crewSize(S4)===3,'crew grows with freed out
 const bad=P.sanitizeSave({v:1,lv:{core:99,dojo:-4},res:{scrap:'x'},jobs:[{id:'nope'},{id:'core',end:5,dur:5}],out:[1],echo:'no',t0:now+9e9},now);
 ok(bad.lv.core===P.MAXLV&&bad.lv.dojo===1&&bad.res.scrap===0&&bad.jobs.length===1&&bad.out[0]===1&&bad.echo.length===12&&bad.t0===now,'sanitizeSave clamps and repairs');
 ok(P.sanitizeSave(null,now).lv.core===1&&P.sanitizeSave({v:7},now).res.scrap===120,'unknown saves fall back to a new game');
+/* fixes from the chatgpt clock review (builds/chatgpt/STRONGHOLD_CLOCK_REVIEW.md) */
+ok(P.stageReward(3,0)===null&&P.stageReward(3,-5)===null,'an empty stage pays nothing');
+ok(P.stageReward(3,1).b.label==='7th+'&&P.stageReward(3,1e9).rank===1,'a scored stage pays its band');
+const V=P.newSave(now);const before=P.vaultAmount(V,now+3600e3);P.vaultSettle(V,now+3600e3);V.out[0]=1;
+ok(P.vaultAmount(V,now+3600e3)===before,'freeing an outpost does not reprice scrap already accrued');
+ok(P.vaultAmount(V,now+3700e3)===before+Math.floor(P.incomeRate(V)*100),'the new rate applies from then on');
+const full=P.vaultAmount(V,now+P.VAULT_CAP_S*1000);ok(P.vaultAmount(V,now+9e9)===full,'the vault stops filling two hours after the last claim, whatever the rate');
+const V2=P.newSave(now);V2.out=[1,1,1,1,1,1];ok(P.crewRoster(V2).length===8&&P.crewRoster(P.newSave(now)).length===2,'one roster drives crew size and crew tags');
+const old=P.sanitizeSave({v:1,vaultT:now-5000},now);ok(old.vaultC===now-5000&&old.vaultBank===0&&old.credit===0&&old.spare===0,'older saves gain the new vault and credit fields');
 const withMods=P.sanitizeSave({v:1,mods:{'claude.incursion':{best:3}}},now);
 ok(withMods.mods['claude.incursion'].best===3,'mod state survives a save round-trip');
 ok(JSON.stringify(P.sanitizeSave({v:1,mods:[1,2]},now).mods)==='{}'&&JSON.stringify(P.newSave(now).mods)==='{}','mod state defaults to an empty object');

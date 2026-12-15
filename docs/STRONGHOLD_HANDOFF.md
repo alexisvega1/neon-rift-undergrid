@@ -31,7 +31,7 @@ A copy is also published as a private Claude artifact for phone testing. That co
 python3 -m http.server 8000        # the page uses an ES module import, so file:// will not work
 # open http://localhost:8000/stronghold.html
 
-node tests/stronghold.test.mjs     # 49 passed
+node tests/stronghold.test.mjs     # 56 passed
 node tests/pure.test.js            # 134 passed (original game, unchanged)
 node tests/smoke.test.js           # 194 passed (original game, unchanged)
 ```
