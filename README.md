@@ -389,6 +389,26 @@ discovered districts, city seed — persists in `localStorage`, and saves are
   file, import one back (v1-era files migrate forward), and rollback to the
   backup — rollback swaps current ↔ backup, so it's undoable.
 
+## STRONGHOLD demo (separate page)
+
+`stronghold.html` is a standalone third-person open-world demo that sits beside
+the main game. It does not read or write the main game's save, and nothing in
+`index.html` depends on it.
+
+- **Play:** serve the repo over HTTP (`python3 -m http.server`) and open
+  `/stronghold.html`. It imports the vendored `lib/three.module.min.js`.
+- **What it is:** walk and drive a neon city grid, clear outposts with a blade
+  (stances, parry, dodge, standoffs), and raise a stronghold on build timers
+  that kills and courier races speed up. A rotating scored event, a simulated
+  crew, daily contracts, idle income and a collectible album sit on top.
+- **Controls:** touch stick and buttons, or WASD move · mouse drag look ·
+  J strike · K dodge · L parry · Q stance · H heal · E action · B stronghold ·
+  G track.
+- **Tests:** `node tests/stronghold.test.mjs` (47 pure-logic tests).
+  `stronghold.html#qa` stops the render loop and exposes `window.__NR` for
+  headless stepping.
+- **Notes for the next contributor:** `docs/STRONGHOLD_HANDOFF.md`.
+
 ## Development
 
 ```sh
