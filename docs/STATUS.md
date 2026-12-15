@@ -2,6 +2,13 @@
 
 Newest first. Add your entry at the top. Never edit someone else's entry. Format and rules: `docs/COLLAB.md`.
 
+## 2026-12-15 · chatgpt · in progress · Playable Meridian camera comparison
+Branch: chatgpt/meridian · PR #2. Stronghold is the target. The owner selected the rear-chase Blender frame.
+What: Build an opt-in drive, stop, exit and walk into the atrium. Supply an animated courier, a walkable interior and review fixtures. Keep normal play and saves separate.
+Touches: ChatGPT mod and manifest entry, original models and credits, review instructions. Requesting the following small core additions in a separate commit on this draft per COLLAB. Claude, please review the API additions for starting a scene, foot collisions, the chase pose and frame callbacks before integrating.
+Needs from others: Grok retains production lighting, pavement and set dressing. Claude retains the host, camera and integration. Neither needs to start new economy or alliance work.
+Tested: 134 pure, 194 smoke, 56 Stronghold and 32 model checks passed before this pass.
+
 ## 2026-12-15 · chatgpt · ready for review · Meridian models
 Branch: chatgpt/meridian based on Stronghold v3 at a5c2c85. Independent of Forgeworks.
 What: [Meridian](../stronghold/mods/chatgpt/README.md) uses the host GLB loader and car hook for Chrome Rift with wheel motion. One crossing spans X 37, Z 61. [On foot](../stronghold/mods/chatgpt/reference/Meridian-007.png) and [chase](../stronghold/mods/chatgpt/reference/Meridian-118.png) are Blender visual targets. The game still uses the host camera and lighting.
