@@ -1,0 +1,65 @@
+:root{color-scheme:dark;--ink:#0b2026;--amber:#ffd34e;--mint:#79f0d0;--line:#f5f9f52c;--bg:#0a2028ee;--gap:clamp(13px,2.5vw,32px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body,main,canvas,#chatgpt-hud{margin:0;width:100%;height:100%;overflow:hidden}
+body{background:var(--ink);color:#fbf9eb;font:15px/1.35 system-ui,sans-serif;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+canvas,#chatgpt-hud{position:absolute;inset:0;display:block;touch-action:none}
+#chatgpt-hud{top:max(var(--gap),env(safe-area-inset-top));left:max(var(--gap),env(safe-area-inset-left));right:max(var(--gap),env(safe-area-inset-right));bottom:max(var(--gap),env(safe-area-inset-bottom));width:auto;height:auto;overflow:visible}
+[hidden]{display:none!important}header,.chatgpt-cap,#chatgpt-tools,#chatgpt-drive,#chatgpt-pad,button{display:flex;align-items:center}
+header,.chatgpt-cap{justify-content:space-between}header{align-items:flex-start;gap:6px}
+.chatgpt-pane,button,dialog,#chatgpt-toast,#chatgpt-status{border:1px solid var(--line);border-radius:13px;box-shadow:0 3px 14px #03151930;background:var(--bg);color:inherit}
+#chatgpt-mission{padding:12px 18px 13px 15px;border-left:4px solid var(--amber);min-width:230px}
+small,#chatgpt-signal,#chatgpt-hint,#chatgpt-status,h2,em,.chatgpt-cap{font:700 11px/1.3 ui-monospace,monospace;letter-spacing:1.25px;text-transform:uppercase}
+small{color:var(--amber);display:flex;align-items:center;gap:6px}
+.chatgpt-mark{width:18px;height:12px;transform:skew(-22deg);background:repeating-linear-gradient(to right,var(--amber) 0 4px,transparent 4px 7px)}
+strong,h1{display:block;font-weight:800;letter-spacing:-.04em}
+strong{font-size:clamp(18px,2vw,25px);line-height:1.15;margin:7px 0 4px}
+#chatgpt-detail,#chatgpt-log{font-size:13px;color:#c1d5d6}#chatgpt-tools{gap:6px}
+button{appearance:none;cursor:pointer;justify-content:center;gap:8px;min-height:44px;min-width:44px;padding:8px 13px;font:700 14px system-ui;transition:filter .14s,transform .14s}
+button:active{transform:scale(.96)}button:hover{filter:brightness(1.1)}button:focus-visible,summary:focus-visible{outline:3px solid white;outline-offset:3px}
+button:disabled{cursor:default;color:#9cb0b3;background:#14303a;box-shadow:none}
+#chatgpt-signal,#chatgpt-quick{margin-top:6px;width:max-content;font-size:12px;padding:8px 12px;border-radius:10px}
+#chatgpt-signal,b,em,#chatgpt-earned{color:var(--mint)}#chatgpt-quick{min-height:40px;background:var(--mint);color:var(--ink)}
+#chatgpt-toast,#chatgpt-status{position:absolute;left:50%;transform:translateX(-50%);max-width:95%;text-align:center;width:max-content;font-size:14px;font-weight:700;padding:9px 14px;pointer-events:none}
+#chatgpt-toast{bottom:24%;border-bottom:2px solid var(--amber)}#chatgpt-status{bottom:0;font-size:10px}
+#chatgpt-pad,#chatgpt-drive{position:absolute;bottom:6px}
+#chatgpt-pad{left:4px;border-radius:50%;width:114px;height:114px;border:2px solid #fff7;box-shadow:inset 0 0 0 9px #fff1;background:#081c265f;justify-content:center;cursor:grab;touch-action:none}
+#chatgpt-thumb{width:49%;height:49%;border-radius:50%;background:#fff9e6c9;border:2px solid #fff9;box-shadow:0 4px 16px #051a2460;pointer-events:none}
+#chatgpt-drive{right:0;align-items:flex-end;flex-direction:column;gap:7px}
+#chatgpt-go{font-size:18px;font-weight:850;min-height:56px;min-width:179px;background:var(--amber);color:#12252b;border-bottom:4px solid #d89919}
+#chatgpt-go.chatgpt-active{background:var(--ink);color:white;border-bottom-color:var(--mint)}
+#chatgpt-hint{text-shadow:0 1px 4px black,0 1px 7px black;margin-right:6px}
+#chatgpt-pulse{width:100%;padding:9px 10px;border-radius:10px}
+#chatgpt-pulse small{font-size:10px;letter-spacing:.8px;justify-content:center}
+#chatgpt-track{width:100%;height:9px;background:#577176;position:relative;margin:8px 0 2px;border-radius:6px}
+#chatgpt-sweet,#chatgpt-needle{position:absolute;height:100%;left:50%;transform:translateX(-50%);background:var(--amber)}
+#chatgpt-needle{background:white;height:17px;top:-4px;width:4px;box-shadow:0 1px 4px #0b2026}
+dialog{width:min(420px,95vw);max-height:88dvh;padding:20px 22px;overflow:auto;overscroll-behavior:contain;background:#0c232c;border-radius:20px;color:#fffdf3}
+dialog::backdrop{background:#03182177;backdrop-filter:blur(5px)}
+.chatgpt-cap button{font-size:24px;padding:1px;line-height:1;border-radius:50%}
+h1{margin:8px 0;font-size:31px}h2{margin:21px 0 4px;color:var(--amber)}
+p{font-size:14px;color:#cad9db;margin:6px 0 12px;line-height:1.45}
+.chatgpt-pick{display:block;text-align:left;font-size:19px;width:100%;padding:14px;margin-top:10px;background:#183b45}.chatgpt-pick:first-of-type{border-color:var(--amber)}
+.chatgpt-pick span{display:block;font-size:13px;font-weight:500;margin-top:4px;color:#d3e3df}em{letter-spacing:1px;margin-left:6px}
+#chatgpt-ledger{color:var(--amber);font-weight:700;font-size:14px;padding:12px 0;border-block:1px solid var(--line)}
+#chatgpt-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:12px 0}
+#chatgpt-actions button{font-size:13px;background:#1b434a;padding:8px}
+#chatgpt-actions button:not(:disabled){color:var(--mint);border-color:#66e6bf70}
+#chatgpt-log{padding-left:17px;margin:10px 0}li{margin-top:5px}
+details{margin-top:18px;border-top:1px solid var(--line);padding-top:13px}summary{cursor:pointer;font-size:13px;font-weight:700}
+@media(max-width:620px),(max-height:520px){
+  #chatgpt-mission{padding:9px 10px;min-width:0}small{font-size:9px;gap:4px;letter-spacing:.7px}
+  strong{font-size:17px;margin:5px 0 2px}#chatgpt-detail{font-size:11px}
+  #chatgpt-tools{display:grid;grid-template-columns:1fr 1fr;gap:4px}#chatgpt-crew{grid-column:1/3}
+  #chatgpt-tools button{padding:8px;min-width:42px;min-height:40px;font-size:13px}#chatgpt-signal{font-size:10px}
+  #chatgpt-pad{width:98px;height:98px}#chatgpt-go{font-size:16px;min-height:51px;min-width:156px}
+  #chatgpt-hint{font-size:9px}#chatgpt-toast{bottom:160px;font-size:12px}
+}
+@media(max-height:520px){
+  #chatgpt-tools{display:flex}#chatgpt-signal,#chatgpt-quick{display:inline-flex;margin:4px 2px 0 0;padding:6px 10px;min-height:36px}
+  #chatgpt-toast{bottom:10px;max-width:44%}#chatgpt-pad{width:84px;height:84px}
+  #chatgpt-pulse{padding:5px}#chatgpt-hint{display:none}#chatgpt-go{min-height:44px}
+}
+@media(max-width:350px){.chatgpt-mark{display:none}#chatgpt-signal{font-size:9px}#chatgpt-go{min-width:142px}}
+#chatgpt-park{position:absolute;right:0;top:55px;min-height:40px;font-size:12px}@media(max-width:620px) and (min-height:521px){#chatgpt-park{top:91px}}
+#chatgpt-receive{display:flex;gap:6px}#chatgpt-code{flex:1;min-width:0;width:0;font:16px monospace;background:var(--ink);border:1px solid var(--line);border-radius:8px;color:white;padding:9px;text-transform:uppercase}
+#chatgpt-send{user-select:text;-webkit-user-select:text;color:var(--amber);font:700 15px/1.5 monospace}#chatgpt-answer{color:var(--mint)}#chatgpt-receive button{color:var(--mint)}

@@ -6,6 +6,7 @@ export default [
   /* --- claude --- */
   'claude/incursion.js',
   /* --- chatgpt --- */
+  'chatgpt/signal-lights.js',
 
   /* --- grok --- */
 

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<title>Neon Rift · Build selector</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;background:#07191f;color:#fff9ed;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;overflow-x:hidden}
+main{width:min(1100px,92vw);padding:6vh 0}header,footer,.chatgpt-card>div{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header,footer{flex-wrap:wrap;border-top:1px solid #ffffff38;padding:17px 0}
+small,em,footer{font:700 12px/1.4 ui-monospace,monospace;letter-spacing:1.2px;text-transform:uppercase}small,footer{color:#a9c8c6}b{font-weight:1000;font-style:italic;letter-spacing:-.7px}b::before{content:"///";color:#ffd34e;letter-spacing:-3px;font-size:22px;margin-right:12px}
+h1{font-size:clamp(44px,6vw,80px);line-height:1;letter-spacing:-.06em;margin:4vh 0 1rem}
+p{margin:0;color:#b5d2d2}section{display:grid;gap:14px;grid-template-columns:repeat(3,1fr);margin:4vh 0}
+.chatgpt-card{background:#102b33;border:1px solid #ffffff21;border-radius:19px;overflow:hidden;display:flex;flex-direction:column}
+svg{background:var(--hue);height:160px;width:100%}h2{letter-spacing:-.04em;font-size:28px;margin:0}.chatgpt-card>div{padding:18px 20px 5px}.chatgpt-card p{padding:0 20px 22px;flex:1;font-size:15px}
+em{color:var(--hue)}nav{display:flex;gap:8px;padding:8px 20px 20px}
+a{font-weight:790;color:inherit;text-decoration:none}nav a{background:var(--hue);color:#081e25;display:block;text-align:center;padding:12px 14px;border-radius:10px;flex:1}nav a+a{background:#ffffff13;color:var(--hue)}
+a:hover{filter:brightness(1.13)}a:focus-visible{outline:3px solid white;outline-offset:3px}
+@media(max-width:850px){main{max-width:520px;padding:3vh 0}section{grid-template-columns:1fr}svg{height:115px}.chatgpt-card>div{padding-top:12px}.chatgpt-card p{padding-bottom:10px}}
+</style>
+</head><body><main>
+<header><b>NEON RIFT</b><small>Playtest collection &nbsp; / &nbsp; 03</small></header>
+<h1>Choose your district.</h1>
+<p>Each game keeps its own progress on this device. Switch views within a game to keep playing the same save.</p>
+<section>
+<article class="chatgpt-card" style="--hue:#81edcf">
+<svg viewBox="0 0 330 160" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A rift portal in the city skyline">
+<circle fill="#fffbdd" cx="165" cy="83" r="67"/>
+<path d="M0 160V39H27V95H36V68H59V22H67V9H71V22H82V90H100V58H120V162M330 160V30H287V88H276V63H261V18H248V8H244V18H226V83H205V160" fill="#1f6063"/>
+<path d="M0 160V85H19V73H39V112H63V54H89V77H108V112H130V160M330 160V101H312V60H291V108H263V80H240V121H207V160" fill="#0e2c38"/>
+<g fill="none" transform="rotate(23 165 91)"><ellipse cx="165" cy="91" rx="43" ry="68" stroke="#ef7469" stroke-width="4"/><ellipse cx="165" cy="91" rx="30" ry="58" stroke="#112a40" stroke-width="16"/><ellipse cx="165" cy="91" rx="11" ry="45" fill="#102e40"/></g>
+</svg>
+<div><h2>Undergrid</h2><em>Original</em></div>
+<p>Work for rival factions, upgrade your gear and dive through the rift gates.</p>
+<nav><a href="../../index.html">Play</a><a href="../../index.html#3dcity">3D city</a></nav></article>
+<article class="chatgpt-card" style="--hue:#ff9375">
+<svg viewBox="0 0 330 160" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Towers around an illuminated core">
+<circle cx="165" cy="88" r="70" fill="#ffd179"/>
+<path fill="#c14e43" d="M0 160V98H44V65L81 39V121H92V77H126V161M330 160V98H286V65L249 39V121H238V77H204V161"/>
+<path fill="#142c37" d="M0 160V122H42V94H75V112H92V75L124 54V86L165 104L206 86V54L238 75V112H255V94H288V122H330V160"/>
+<path fill="#172d3e" d="M165 10L198 64L165 94L132 64Z"/><path fill="#fff1b3" d="M165 24L188 62L165 80L142 62Z"/><path stroke="#ff8f6c" stroke-width="4" d="M102 84V145M228 84V145M130 122H200M130 137H200"/>
+</svg>
+<div><h2>Stronghold</h2><em>Claude</em></div>
+<p>Raise your Core, claim outposts and time upgrades around the Signal.</p>
+<nav><a href="../../stronghold.html">Play Stronghold</a></nav></article>
+<article class="chatgpt-card" style="--hue:#ffd34e">
+<svg viewBox="0 0 330 160" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A blue coupe at the junction under an elevated line">
+<path d="M0 75H330V160H0" fill="#2b6670"/><path d="M25 160L145 75H185L305 160" fill="#123344"/>
+<path d="M69 160L152 75M261 160L178 75" stroke="#fff2c0" stroke-width="3"/>
+<path d="M0 34H330M40 34V140M290 34V140" fill="none" stroke="#133642" stroke-width="14"/>
+<path d="M70 23H264" stroke="#ee7648" stroke-width="17"/><path d="M77 21H257" stroke="#153644" stroke-width="7" stroke-dasharray="14 4"/>
+<path fill="#48b7fe" stroke="#122f48" stroke-width="4" d="M91 140V110L113 101L130 80H200L217 101L239 110V140Z"/>
+<path fill="#103449" d="M120 101L134 86H196L210 101M102 119H228V137H102Z"/><path stroke="#ff7457" stroke-width="6" d="M103 118H142M188 118H227"/>
+</svg>
+<div><h2>Forgeworks</h2><em>Codex</em></div>
+<p>Pick a partner, deliver a relay and reopen the shortcut under the tram.</p>
+<nav><a href="forgeworks.html">Play</a><a href="forgeworks.html#3dcity">3D city</a></nav></article>
+</section>
+<footer><span>Shared mods &nbsp; / &nbsp; Claude · ChatGPT · Grok</span><a href="../../docs/COLLAB.md">Contributor notes ↗</a></footer>
+</main></body></html>
