@@ -69,6 +69,9 @@ ok(P.crewSize(P.newSave(now))===2&&P.crewSize(S4)===3,'crew grows with freed out
 const bad=P.sanitizeSave({v:1,lv:{core:99,dojo:-4},res:{scrap:'x'},jobs:[{id:'nope'},{id:'core',end:5,dur:5}],out:[1],echo:'no',t0:now+9e9},now);
 ok(bad.lv.core===P.MAXLV&&bad.lv.dojo===1&&bad.res.scrap===0&&bad.jobs.length===1&&bad.out[0]===1&&bad.echo.length===12&&bad.t0===now,'sanitizeSave clamps and repairs');
 ok(P.sanitizeSave(null,now).lv.core===1&&P.sanitizeSave({v:7},now).res.scrap===120,'unknown saves fall back to a new game');
+const withMods=P.sanitizeSave({v:1,mods:{'claude.incursion':{best:3}}},now);
+ok(withMods.mods['claude.incursion'].best===3,'mod state survives a save round-trip');
+ok(JSON.stringify(P.sanitizeSave({v:1,mods:[1,2]},now).mods)==='{}'&&JSON.stringify(P.newSave(now).mods)==='{}','mod state defaults to an empty object');
 ok(P.fmtT(65)==='1:05'&&P.fmtT(3700)==='1h 1m'&&P.fmtN(12345)==='12.3K','formatters');
 
 console.log(`\nstronghold.test: ${pass} passed, ${fail} failed`);

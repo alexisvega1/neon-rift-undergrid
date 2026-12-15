@@ -2,6 +2,8 @@
 
 Written 2026-12-15 for whoever picks this up next (human or AI). It covers what exists, how it is built, what was and was not tested, and what to do next. Read `AGENTS.md` and `COORDINATES.md` first; their rules apply to this page too.
 
+**More than one assistant now works here.** `docs/COLLAB.md` has the branch rules, file ownership and the mod API; `docs/STATUS.md` is the running log of who is building what. Since this handoff was first written, the page gained a mod system and one mod, Incursion (`stronghold/mods/claude/incursion.js`).
+
 ## What this is
 
 `stronghold.html` is a standalone, playable third-person open-world demo that sits next to the original game (`index.html`). It does not touch `index.html`, its saves, or its tests.
@@ -29,7 +31,7 @@ A copy is also published as a private Claude artifact for phone testing. That co
 python3 -m http.server 8000        # the page uses an ES module import, so file:// will not work
 # open http://localhost:8000/stronghold.html
 
-node tests/stronghold.test.mjs     # 47 passed
+node tests/stronghold.test.mjs     # 49 passed
 node tests/pure.test.js            # 134 passed (original game, unchanged)
 node tests/smoke.test.js           # 194 passed (original game, unchanged)
 ```

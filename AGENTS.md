@@ -56,6 +56,14 @@ These invariants apply to all future agent work in this repository.
 
 - Update `README.md` when controls, test counts, or feature behavior change.
 
+## Multi-Agent Work
+
+- More than one AI assistant works in this repository. Before changing anything,
+  read `docs/COLLAB.md` (branches, file ownership, the STRONGHOLD mod API) and
+  the newest entries in `docs/STATUS.md`.
+- Add a `docs/STATUS.md` entry when you start and when you finish a piece of work.
+- Stay inside your own folders unless `docs/COLLAB.md` says otherwise.
+
 ## Git Safety
 
 - Do not use `rm -rf`.
