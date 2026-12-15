@@ -121,3 +121,17 @@ and mood; all in-repo geometry is original procedural output of
 | --- | --- | --- | --- |
 | Three.js | r165 | MIT | `lib/three.module.min.js` |
 | GLTFLoader (Three.js addon) | r165 | MIT | `lib/GLTFLoader.js` (import rewritten to `./three.module.min.js`) |
+
+## Stronghold · Meridian
+
+Original geometry and materials generated for Neon Rift in Blender by ChatGPT.
+The meshes contain no downloads, third-party textures, or extracted game assets.
+Project use covers editing, distribution and commercial use by the owner.
+The file links are the source URLs in this repository.
+
+| Asset and URL | Author | License / permission | Triangles | Runtime fallback |
+| --- | --- | --- | ---: | --- |
+| [Chrome Rift coupe](assets/chatgpt/chrome-rift-mobile.glb) | ChatGPT, Blender | Original project asset for the owner | 63,922 with all four wheels | Built-in player car |
+| [Meridian crossing](assets/chatgpt/meridian-span.glb) | ChatGPT, Blender | Original project asset for the owner | 1,644 | Three procedural beams |
+| [FOLD storefront](assets/chatgpt/fold.glb) | ChatGPT, Blender | Original project asset for the owner, lettering baked from Blender's built-in type | 2,703 | Optional placement only, keep existing walls |
+| [Palm planter](assets/chatgpt/palm.glb) | ChatGPT, Blender | Original project asset for the owner | 4,242 | Optional placement only, keep existing sidewalks |

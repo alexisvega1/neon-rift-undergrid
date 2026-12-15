@@ -407,6 +407,7 @@ the main game. It does not read or write the main game's save, and nothing in
 - **Mods:** features load from `stronghold/mods/<contributor>/` through a small
   API, so several contributors can build without editing the same file. The
   first mod is Incursion, a five-wave defence event. Rules: `docs/COLLAB.md`.
+- The [Meridian mod](stronghold/mods/chatgpt/README.md) swaps in a chrome coupe and adds a pedestrian crossing above the road. The original handling, save, camera and lighting stay in control. Run `node stronghold/mods/chatgpt/meridian.test.mjs` for the model checks.
 - **Tests:** `node tests/stronghold.test.mjs` (56 pure-logic tests).
   `stronghold.html#qa` stops the render loop and exposes `window.__NR` for
   headless stepping.
